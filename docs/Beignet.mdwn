@@ -46,6 +46,22 @@ local memory, barriers, atomics) found more. With it, 58 of 190 kernels were sti
   components with a computed number, stopped the compiler or gave wrong results;
 - branches and loops longer than about 256 KB of machine code did not compile.
 
+Then the math functions and the images were compared with the specification:
+
+- LLVM did not know that the hardware flushes denormal floats. It turned operations on their
+  bits into float operations, so `as_int(x) & 0x7fffffff` returned 0 and `frexp`, `cbrt`, `pow`
+  and `nextafter` failed for denormal numbers;
+- `clamp` with a NaN, `lgamma` of tiny negative numbers and signs of zero were wrong; the largest
+  error of `rootn` went from 15 to 4 ulp;
+- with `-cl-fast-relaxed-math`, `cbrt(-8)` was +2, `logb` and `ilogb` failed for negative numbers,
+  `tanh` and `asinh` for large negative numbers;
+- `mul24` and `mad24` were wrong if the product overflows and its sign is used;
+- integer images with a constant `CLK_ADDRESS_CLAMP` sampler returned the wrong pixels, and
+  coordinates just below 0 a pixel instead of the border;
+- `image1d_buffer_t` had a wrong width and could not use a part of a large buffer;
+- 1D images and arrays of images could not be copied to and from buffers, nor to 2D or 1D images;
+- `int3` conditions such as `v.x & 1` could be ignored.
+
 An instruction the compiler does not know is now a build error of that program. Before,
 it was silently ignored or stopped the application.
 
@@ -54,17 +70,23 @@ it was silently ignored or stopped the application.
 - Simpler addresses, fewer copies and flags used directly by branches: the inner loop
   of an n-body kernel went from 44 to 35 instruction slots.
 - `rotate` of `uint` went through memory: 1.2 -> 9.0 G/s.
+- 64-bit division is 7 to 8 times as fast, other 64-bit operations up to 3 times (table below).
+- `gpu_matmul.py` multiplies matrices at 75-90 GFLOPS, a simple kernel reaches 2.
+- Kernels with very many instructions compile much faster: the scheduler took quadratic time.
 - Better automatic work-group sizes. A prime global size used to run one item per group.
 
 Results on the HD 4000
 ----------------------
 
-- beignet's own tests: **1,011 of 1,011 pass**. Three tests of the source tree
+- beignet's own tests: **1,018 of 1,018 pass**. Three tests of the source tree
   (`enqueue_built_in_kernels`, `runtime_climage_from_boname`,
   `test_load_program_from_bin_file`) are not part of this build
 - random kernels, every bit compared with the same code compiled by gcc: `fuzz.py` **1,221
   kernels, 0 wrong**; `fuzz-types.py` **1,331 kernels, 0 wrong**, also with relaxed math and SIMD8
-- `check-single-ops.py`: 451 operations, 0 wrong
+- `check-single-ops.py`: 451 operations, 0 wrong; `check-int64-div.py`: 178 million results, 0 wrong
+- `check-math.py`: 168 functions and conversions within the limits of the OpenCL specification.
+  Largest errors: `sin` 2.5, `cos` 2.5, `exp` 2.7, `log` 2.5, `sqrt` 0.9, `pow` 13 ulp (allowed: 4, 4, 3, 3, 3, 16)
+- `check-images.py`: 25 formats, 6 image types, all samplers, copies, fills and maps: 4,494 checks, 0 wrong
 
 | `contrib/llvm23/bench.py`, every result checked against NumPy | first LLVM 23 port | now |
 |---|---|---|
@@ -81,6 +103,15 @@ Results on the HD 4000
 | 100,003 items | 80 M/s | 2,953 M/s |
 | 1021 x 257 items | 81 M/s | 1,641 M/s |
 
+| 64-bit integers | before | now |
+|---|---|---|
+| `ulong` / `ulong` | 52 M/s | 432 M/s |
+| `long` / `long` | 52 M/s | 376 M/s |
+| `uint` * `uint` -> `ulong` | 1.24 G/s | 3.3 G/s |
+| `ulong` * `ulong` | 1.8 G/s | 2.6 G/s |
+| shift by a constant | 1.5 G/s | 4.4 G/s |
+| add, subtract | 3.3 G/s | 6.6 G/s |
+
 n-body changes between runs of the same code, so the shorter loop does not show there.
 
 Limits
@@ -89,6 +120,9 @@ Limits
 - Tested on Ivy Bridge GT2 only. Other generations share most of the code, but nobody
   has tried this branch on them. For Haswell, seantrue's LLVM 14 branch is the tested one.
 - OpenCL 1.2. No double precision, the hardware has none.
+- Denormal floats are flushed to zero, as the specification allows.
+- `-cl-fast-relaxed-math` uses the short instructions of the hardware. `sin` and `cos` are only
+  good for small arguments there, `fmod` and `remainder` for small quotients.
 - The graphics unit also draws the desktop. The kernel driver resets kernels that run
   for many seconds, so split long work into several calls.
 
@@ -118,10 +152,14 @@ Checking
     python contrib/llvm23/fuzz.py 60 1       # 60 s of random kernels, seed 1 (also gcc)
     python contrib/llvm23/fuzz-types.py 60 1 # the same with all types, vectors and local memory
     python contrib/llvm23/check-single-ops.py
+    python contrib/llvm23/check-int64-div.py
+    python contrib/llvm23/check-math.py      # accuracy of all math functions (-s 1: every float)
+    python contrib/llvm23/check-images.py
+    python contrib/llvm23/gpu_matmul.py      # fast matrix multiplication, also a module
 
 If you suspect the compiler, switch single steps off: `OCL_OPTIMIZE_PHI_MOVES=0`,
 `OCL_OPTIMIZE_ADDRESS=0`, `OCL_OPTIMIZE_BRANCH_FLAG=0`, `OCL_OPTIMIZE_IF_BLOCK=0`,
-`OCL_REUSE_HOLE_REG=0`.
+`OCL_REUSE_HOLE_REG=0`, `OCL_OPTIMIZE_INT64_DIV=0`.
 
 License: LGPL 2.1 or later, see `COPYING`. The port and the fixes in this branch were
 written with the help of Claude, an AI model, and tested on real hardware.
