@@ -284,6 +284,52 @@ namespace gbe
     }
   }
 
+  BVAR(OCL_REUSE_HOLE_REG, 1);
+
+  /*! True if no lane can skip this block or run it twice. In any other block
+   *  a register that is not needed by the running lanes may still hold values
+   *  of the waiting ones: they left a loop earlier or take the other branch.
+   *  Temporary values are often written for all lanes and would destroy them.
+   */
+  static bool isRunByAllLanes(const ir::BasicBlock *block) {
+    const ir::BasicBlock *entry = NULL;
+    block->getParent().foreachBlock([&](const ir::BasicBlock &bb) {
+      if (entry == NULL) entry = &bb;
+    });
+    set<const ir::BasicBlock *> seen;
+    vector<const ir::BasicBlock *> todo;
+    // a way from the entry to an exit that avoids the block
+    if (entry != block)
+      todo.push_back(entry);
+    while (!todo.empty()) {
+      const ir::BasicBlock *bb = todo.back();
+      todo.pop_back();
+      if (seen.contains(bb)) continue;
+      seen.insert(bb);
+      if (bb->getSuccessorSet().size() == 0)
+        return false;
+      for (const ir::BasicBlock *next : bb->getSuccessorSet())
+        if (next != block)
+          todo.push_back(next);
+    }
+    // a way back to the block
+    seen.clear();
+    todo.push_back(block);
+    while (!todo.empty()) {
+      const ir::BasicBlock *bb = todo.back();
+      todo.pop_back();
+      for (const ir::BasicBlock *next : bb->getSuccessorSet()) {
+        if (next == block)
+          return false;
+        if (!seen.contains(next)) {
+          seen.insert(next);
+          todo.push_back(next);
+        }
+      }
+    }
+    return true;
+  }
+
   INLINE float IDFitness(int a, int b) {
     if (a >= b) return 1.0f/(a - b + 1);
     else return 2.0f;
@@ -297,7 +343,6 @@ namespace gbe
     return IDFitness(regstID, holeregstID) + IDFitness(holeregendID, regendID);
   }
 
-  BVAR(OCL_REUSE_HOLE_REG, 1);
   bool GenRegAllocator::Opaque::createGenReg(const Selection &selection, GenRegInterval &interval) {
     using namespace ir;
     const ir::Register reg = interval.reg;
@@ -1300,6 +1345,12 @@ namespace gbe
     int blockID = 0;
     for (auto &block : *selection.blockList) {
       map<int32_t, BlockRegInterval> blockIntervals;
+      int runByAll = -1; // not known yet
+      auto allLanes = [&]() {
+        if (runByAll < 0)
+          runByAll = OCL_REUSE_HOLE_REG && isRunByAllLanes(block.bb);
+        return runByAll == 1;
+      };
       int32_t lastID = insnID;
       int32_t firstID = insnID ? insnID + 2 : insnID;
       // Update the intervals of each used register. Note that we do not
@@ -1366,7 +1417,8 @@ namespace gbe
             BlockRegInterval &blockRegInterval = blockIntervals[reg];
             int useID = blockRegInterval.useID;
             // Check if the reg will leave a hole and add it to HoleRegPool
-            if (useID >= 0 && useID < insnID - 1 && reg >= ir::ocl::regNum) {
+            if (useID >= 0 && useID < insnID - 1 && reg >= ir::ocl::regNum &&
+                insn.state.predicate == GEN_PREDICATE_NONE && allLanes()) {
               uint32_t regSize;
               ir::RegisterFamily family;
               getRegAttrib(reg, regSize, &family);

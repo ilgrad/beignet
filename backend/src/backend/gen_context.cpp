@@ -2100,12 +2100,17 @@ namespace gbe
       p->push();
         p->curr.execWidth = 1;
         p->curr.noMask = 1;
-        p->AND(btiUD, flagReg, GenRegister::immud(0xffffffff));
-        p->LZD(btiUD, btiUD);
-        p->ADD(btiUW, GenRegister::negate(btiUW), GenRegister::immuw(0x1f));
-        p->MUL(btiUW, btiUW, GenRegister::immuw(0x4));
-        p->ADD(GenRegister::addr1(0), btiUW, GenRegister::immud(bti.nr*32));
-        p->MOV(btiUD, GenRegister::indirect(GEN_TYPE_UD, 0, GEN_WIDTH_1, GEN_VERTICAL_STRIDE_ONE_DIMENSIONAL, GEN_HORIZONTAL_STRIDE_0));
+        if (bti.hstride == GEN_HORIZONTAL_STRIDE_0) {
+          // a uniform index has only one value, not one per lane
+          p->MOV(btiUD, bti);
+        } else {
+          p->AND(btiUD, flagReg, GenRegister::immud(0xffffffff));
+          p->LZD(btiUD, btiUD);
+          p->ADD(btiUW, GenRegister::negate(btiUW), GenRegister::immuw(0x1f));
+          p->MUL(btiUW, btiUW, GenRegister::immuw(0x4));
+          p->ADD(GenRegister::addr1(0), btiUW, GenRegister::immud(bti.nr*32));
+          p->MOV(btiUD, GenRegister::indirect(GEN_TYPE_UD, 0, GEN_WIDTH_1, GEN_VERTICAL_STRIDE_ONE_DIMENSIONAL, GEN_HORIZONTAL_STRIDE_0));
+        }
         //save flag
         p->MOV(tmp, flagReg);
       p->pop();

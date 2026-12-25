@@ -169,6 +169,11 @@ namespace gbe
         src = insn.src(1);
     }
 
+    // This also sets a flag register, which branches and selects refer to
+    // without naming it as a source. A predicated copy is only a partial one.
+    if (insn.state.modFlag || insn.state.predicate != GEN_PREDICATE_NONE)
+      return;
+
     const GenRegister& dst = insn.dst(0);
     if (src.type != dst.type || src.file != dst.file)
       return;

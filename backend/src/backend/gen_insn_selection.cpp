@@ -107,6 +107,7 @@
 
 namespace gbe
 {
+  BVAR(OCL_OPTIMIZE_BRANCH_FLAG, true);
 
   ///////////////////////////////////////////////////////////////////////////
   // Helper functions
@@ -1222,8 +1223,21 @@ namespace gbe
       if (simdWidth == 1) {
         mov->state.noMask = 1;
         mov->src(0) = GenRegister::retype(GenRegister::vec1(GEN_GENERAL_REGISTER_FILE, gr.reg()), gr.type);
-      } else
+      } else {
         mov->src(0) = gr;
+        // A predicated instruction leaves the other lanes of its destination
+        // alone, and so must the copy (if_opt() predicates whole blocks).
+        // SEL is different: its predicate chooses between the two sources.
+        if (insn->opcode != SEL_OP_SEL &&
+            insn->state.predicate != GEN_PREDICATE_NONE) {
+          mov->state.predicate = insn->state.predicate;
+          mov->state.inversePredicate = insn->state.inversePredicate;
+          mov->state.physicalFlag = insn->state.physicalFlag;
+          mov->state.flag = insn->state.flag;
+          mov->state.subFlag = insn->state.subFlag;
+          mov->state.flagIndex = insn->state.flagIndex;
+        }
+      }
       insn->append(*mov);
     }
     insn->dst(regID) = gr;
@@ -2568,7 +2582,7 @@ namespace gbe
           // Check whether this bool is used as a normal source
           // oprand other than BRA/SEL.
           if (getRegisterFamily(reg) == FAMILY_BOOL) {
-            if ((insn.getOpcode() != OP_BRA &&
+            if ((insn.getOpcode() != OP_BRA && (!OCL_OPTIMIZE_BRANCH_FLAG || (insn.getOpcode() != OP_IF && insn.getOpcode() != OP_WHILE)) &&
                  (insn.getOpcode() != OP_SEL ||
                  (insn.getOpcode() == OP_SEL && srcID != 0))) ||
                (isScalarReg(reg)))
@@ -7671,7 +7685,8 @@ extern bool OCL_DEBUGINFO; // first defined by calling BVAR in program.cpp
         sel.push();
           sel.curr.physicalFlag = 0;
           sel.curr.flagIndex = (uint64_t)pred;
-          sel.curr.externFlag = 1;
+          // a condition from this block may still be in its flag register
+          sel.curr.externFlag = !OCL_OPTIMIZE_BRANCH_FLAG || dag.child[0] == NULL || sel.isScalarReg(pred);
           sel.curr.inversePredicate = insn.getInversePredicated();
           sel.curr.predicate = GEN_PREDICATE_NORMAL;
           sel.IF(GenRegister::immd(0), jip, uip);
@@ -7693,7 +7708,8 @@ extern bool OCL_DEBUGINFO; // first defined by calling BVAR in program.cpp
         sel.push();
           sel.curr.physicalFlag = 0;
           sel.curr.flagIndex = (uint64_t)pred;
-          sel.curr.externFlag = 1;
+          // a condition from this block may still be in its flag register
+          sel.curr.externFlag = !OCL_OPTIMIZE_BRANCH_FLAG || dag.child[0] == NULL || sel.isScalarReg(pred);
           sel.curr.inversePredicate = insn.getInversePredicated();
           sel.curr.predicate = GEN_PREDICATE_NORMAL;
           sel.WHILE(GenRegister::immd(0), jip);

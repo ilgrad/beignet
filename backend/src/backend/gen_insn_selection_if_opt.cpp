@@ -78,6 +78,8 @@ namespace gbe
             } else if (insn.opcode == SEL_OP_ENDIF) {
               iter = selBlock.insnList.erase(&insn);
               optimized = true;
+              // the instructions after the ENDIF run for all lanes again
+              break;
             } else {
               if (if_find) {
                 if (insn.state.noMask == 1)
