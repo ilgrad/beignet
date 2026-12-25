@@ -78,6 +78,7 @@
 #include "ir/unit.hpp"
 #include "ir/half.hpp"
 #include "ir/liveness.hpp"
+#include "ir/copy_coalescing.hpp"
 #include "ir/value.hpp"
 #include "sys/set.hpp"
 #include "sys/cvar.hpp"
@@ -494,6 +495,7 @@ namespace gbe
   };
 
   /*! Translate LLVM IR code to Gen IR code */
+  BVAR(OCL_OPTIMIZE_ADDRESS, true);
   class GenWriter : public FunctionPass, public InstVisitor<GenWriter>
   {
     /*! Unit to compute */
@@ -649,6 +651,9 @@ namespace gbe
     /*! get the pointer origin */
     Value *getSinglePointerOrigin(Value *ptr);
     /*! get the bti base address */
+    void reportUnsupported(Instruction &I);
+    /*! offset of an address from its surface base, false if unknown */
+    bool getOffsetFromBase(Value *ptr, Value *base, ir::Register &offset);
     Value *getPointerBase(Value *ptr);
     void processPointerArray(Value *ptr, Value *bti, Value *base);
     void handleStoreLoadAddress(Function &F);
@@ -685,18 +690,6 @@ namespace gbe
     INLINE void simplifyTerminator(BasicBlock *bb);
     /*! Helper function to emit loads and stores */
     template <bool IsLoad, typename T> void emitLoadOrStore(T &I);
-    /*! Will try to remove MOVs due to PHI resolution */
-    void removeMOVs(const ir::Liveness &liveness, ir::Function &fn);
-    /*! Optimize phi move based on liveness information */
-    void optimizePhiCopy(ir::Liveness &liveness, ir::Function &fn,
-                         map <ir::Register, ir::Register> &replaceMap,
-                         map <ir::Register, ir::Register> &redundantPhiCopyMap);
-    /*! further optimization after phi copy optimization.
-     *  Global liveness interefering checking based redundant phy value
-     *  elimination. */
-    void postPhiCopyOptimization(ir::Liveness &liveness, ir::Function &fn,
-                                 map <ir::Register, ir::Register> &replaceMap,
-                                 map <ir::Register, ir::Register> &redundantPhiCopyMap);
     /*! Will try to remove redundants LOADI in basic blocks */
     void removeLOADIs(const ir::Liveness &liveness, ir::Function &fn);
     /*! To avoid lost copy, we need two values for PHI. This function create a
@@ -752,15 +745,15 @@ namespace gbe
     uint8_t getImageID(CallInst &I);
 
     // These instructions are not supported at all
-    void visitVAArgInst(VAArgInst &I) {NOT_SUPPORTED;}
-    void visitSwitchInst(SwitchInst &I) {NOT_SUPPORTED;}
-    void visitInvokeInst(InvokeInst &I) {NOT_SUPPORTED;}
-    void visitResumeInst(ResumeInst &I) {NOT_SUPPORTED;}
-    void visitInlineAsm(CallInst &I) {NOT_SUPPORTED;}
-    void visitIndirectBrInst(IndirectBrInst &I) {NOT_SUPPORTED;}
+    void visitVAArgInst(VAArgInst &I) {reportUnsupported(I);}
+    void visitSwitchInst(SwitchInst &I) {reportUnsupported(I);}
+    void visitInvokeInst(InvokeInst &I) {reportUnsupported(I);}
+    void visitResumeInst(ResumeInst &I) {reportUnsupported(I);}
+    void visitInlineAsm(CallInst &I) {reportUnsupported(I);}
+    void visitIndirectBrInst(IndirectBrInst &I) {reportUnsupported(I);}
     void visitUnreachableInst(UnreachableInst &I) {;}
-    void visitGetElementPtrInst(GetElementPtrInst &I) {NOT_SUPPORTED;}
-    void visitInsertValueInst(InsertValueInst &I) {NOT_SUPPORTED;}
+    void visitGetElementPtrInst(GetElementPtrInst &I) {reportUnsupported(I);}
+    void visitInsertValueInst(InsertValueInst &I) {reportUnsupported(I);}
     template <bool IsLoad, typename T> void visitLoadOrStore(T &I);
 
     INLINE void gatherBTI(Value *pointer, ir::BTI &bti);
@@ -1126,6 +1119,23 @@ namespace gbe
         return ptr;
       }
     }
+  }
+
+  /*! Surfaces are addressed relative to their base. The GEP lowering builds
+   *  addresses as "base + offset", so take the offset itself when it is there.
+   */
+  bool GenWriter::getOffsetFromBase(Value *ptr, Value *base, ir::Register &offset) {
+    if (!OCL_OPTIMIZE_ADDRESS) return false;
+    IntToPtrInst *cast = dyn_cast<IntToPtrInst>(ptr);
+    BinaryOperator *add = cast ? dyn_cast<BinaryOperator>(cast->getOperand(0)) : NULL;
+    if (add == NULL || add->getOpcode() != Instruction::Add ||
+        add->getType()->getIntegerBitWidth() != 32 || ctx.getPointerFamily() != ir::FAMILY_DWORD)
+      return false;
+    PtrToIntInst *origin = dyn_cast<PtrToIntInst>(add->getOperand(0));
+    if (origin == NULL || origin->getPointerOperand() != base)
+      return false;
+    offset = this->getRegister(add->getOperand(1));
+    return true;
   }
 
   Value *GenWriter::getSinglePointerOrigin(Value *ptr) {
@@ -2577,302 +2587,6 @@ namespace gbe
     });
   }
 
-  void GenWriter::optimizePhiCopy(ir::Liveness &liveness, ir::Function &fn,
-          map<ir::Register, ir::Register> &replaceMap,
-          map<ir::Register, ir::Register> &redundantPhiCopyMap)
-  {
-    // The overall idea behind is we check whether there is any interference
-    // between phi and phiCopy live range. If there is no point that
-    // phi & phiCopy are both alive, then we can optimize off the move
-    // from phiCopy to phi, and use phiCopy directly instead of phi.
-    // right now, the algorithm is still very conservative, we need to do
-    // aggressive coaleasing for the moves added during phi elimination.
-
-    using namespace ir;
-    ir::FunctionDAG *dag = new ir::FunctionDAG(liveness);
-    for (auto &it : phiMap) {
-      const Register phi = it.first;
-      const Register phiCopy = it.second;
-
-      const ir::DefSet *phiCopyDef = dag->getRegDef(phiCopy);
-      const ir::UseSet *phiUse = dag->getRegUse(phi);
-      const DefSet *phiDef = dag->getRegDef(phi);
-      bool isOpt = true;
-
-      // FIXME, I find under some situation, the phiDef maybe null, seems a bug when building FunctionDAg.
-      // need fix it there.
-      if (phiDef->empty()) continue;
-
-      const ir::BasicBlock *phiDefBB = (*phiDef->begin())->getInstruction()->getParent();
-
-      for (auto &x : *phiCopyDef) {
-        const ir::Instruction * phiCopyDefInsn = x->getInstruction();
-        const ir::BasicBlock *bb = phiCopyDefInsn->getParent();
-        const Liveness::LiveOut &out = liveness.getLiveOut(bb);
-        // phi & phiCopy are both alive at the endpoint of bb,
-        // thus can not be optimized.
-        if (out.contains(phi)) {
-          isOpt = false;
-          break;
-        }
-
-        const ir::Register phiCopySrc = phiCopyDefInsn->getSrc(0);
-        const ir::UseSet *phiCopySrcUse = dag->getRegUse(phiCopySrc);
-        const ir::DefSet *phiCopySrcDef = dag->getRegDef(phiCopySrc);
-
-        // we should only do coaleasing on instruction-def and ssa-value
-        if (phiCopySrcDef->size() == 1 && (*(phiCopySrcDef->begin()))->getType() == ValueDef::DEF_INSN_DST) {
-          const ir::Instruction *phiCopySrcDefInsn = (*(phiCopySrcDef->begin()))->getInstruction();
-          if(bb == phiDefBB && bb == phiCopySrcDefInsn->getParent()) {
-            // phiCopy, phiCopySrc defined in same basicblock as phi
-            // try to coalease phiCopy and phiCopySrc first.
-            // consider below situation:
-            // bb1:
-            //    ...
-            // bb2:
-            //    x = phi [x1, bb1], [x2, bb2]
-            //    x2 = x+1;
-            // after de-ssa:
-            // bb2:
-            //    mov x, x-copy
-            //    add x2, x, 1
-            //    mov x-copy, x2
-            //  obviously x2, x-copy and x2 can be mapped to same virtual register
-
-            ir::BasicBlock::const_iterator iter = ir::BasicBlock::const_iterator(phiCopySrcDefInsn);
-            ir::BasicBlock::const_iterator iterE = bb->end();
-
-            iter++;
-            // check no use of phi in this basicblock between [phiCopySrc def, bb end]
-            bool phiPhiCopySrcInterfere = false;
-            while (iter != iterE) {
-              const ir::Instruction *insn = iter.node();
-              // check phiUse
-              for (unsigned i = 0; i < insn->getSrcNum(); i++) {
-                ir::Register src = insn->getSrc(i);
-                if (src == phi) {
-                  phiPhiCopySrcInterfere = true; break;
-                }
-              }
-              ++iter;
-            }
-            if (!phiPhiCopySrcInterfere) {
-              replaceSrc(const_cast<Instruction *>(phiCopyDefInsn), phiCopySrc, phiCopy);
-
-              for (auto &s : *phiCopySrcDef) {
-                const Instruction *phiSrcDefInsn = s->getInstruction();
-                replaceDst(const_cast<Instruction *>(phiSrcDefInsn), phiCopySrc, phiCopy);
-              }
-
-              for (auto &s : *phiCopySrcUse) {
-                const Instruction *phiSrcUseInsn = s->getInstruction();
-                replaceSrc(const_cast<Instruction *>(phiSrcUseInsn), phiCopySrc, phiCopy);
-              }
-              replaceMap.insert(std::make_pair(phiCopySrc, phiCopy));
-            }
-          }
-        } else {
-          // FIXME, if the phiCopySrc is a phi value and has been used for more than one phiCopySrc
-          // This 1:1 map will ignore the second one.
-          if (((*(phiCopySrcDef->begin()))->getType() == ValueDef::DEF_INSN_DST) &&
-              redundantPhiCopyMap.find(phiCopySrc) == redundantPhiCopyMap.end())
-            redundantPhiCopyMap.insert(std::make_pair(phiCopySrc, phiCopy));
-        }
-
-        // If phi is used in the same BB that define the phiCopy,
-        // we need carefully check the liveness of phi & phiCopy.
-        // Make sure their live ranges do not interfere.
-        bool phiUsedInSameBB = false;
-        for (auto &y : *phiUse) {
-          const ir::Instruction *phiUseInsn = y->getInstruction();
-          const ir::BasicBlock *bb2 = phiUseInsn->getParent();
-          if (bb2 == bb) {
-            phiUsedInSameBB = true;
-          }
-        }
-        // Check phi is not used between phiCopy def point and bb's end point,
-        // which is often referred as 'phi swap issue', just like below:
-        //   MOV phiCopy_1, x;
-        //   MOV phiCopy_2, phi_1;
-        if (phiUsedInSameBB ) {
-          for (auto it = --bb->end(); it != bb->end() ; --it) {
-            const Instruction &p = *it;
-
-            if (&p == phiCopyDefInsn) break;
-            // we only care MOV here
-            if (p.getSrcNum() == 1 && p.getSrc(0) == phi) {
-              isOpt = false;
-              break;
-            }
-          }
-        }
-      }
-
-      // coalease phi and phiCopy
-      if (isOpt) {
-        for (auto &x : *phiDef) {
-          replaceDst(const_cast<Instruction *>(x->getInstruction()), phi, phiCopy);
-        }
-        for (auto &x : *phiUse) {
-          const Instruction *phiUseInsn = x->getInstruction();
-          replaceSrc(const_cast<Instruction *>(phiUseInsn), phi, phiCopy);
-          replaceMap.insert(std::make_pair(phi, phiCopy));
-        }
-      }
-    }
-    delete dag;
-  }
-
-  void GenWriter::postPhiCopyOptimization(ir::Liveness &liveness,
-         ir::Function &fn, map <ir::Register, ir::Register> &replaceMap,
-         map <ir::Register, ir::Register> &redundantPhiCopyMap)
-  {
-    // When doing the first pass phi copy optimization, we skip all the phi src MOV cases
-    // whoes phiSrdDefs are also a phi value. We leave it here when all phi copy optimizations
-    // have been done. Then we don't need to worry about there are still reducible phi copy remained.
-    // We only need to check whether those possible redundant phi copy pairs' interfering to
-    // each other globally, by leverage the DAG information.
-    using namespace ir;
-
-    // Firstly, validate all possible redundant phi copy map and update liveness information
-    // accordingly.
-    if (replaceMap.size() != 0) {
-      for (auto pair : replaceMap) {
-        if (redundantPhiCopyMap.find(pair.first) != redundantPhiCopyMap.end()) {
-          auto it = redundantPhiCopyMap.find(pair.first);
-          Register phiCopy = it->second;
-          Register newPhiCopySrc = pair.second;
-          redundantPhiCopyMap.erase(it);
-          redundantPhiCopyMap.insert(std::make_pair(newPhiCopySrc, phiCopy));
-        }
-      }
-      liveness.replaceRegs(replaceMap);
-      replaceMap.clear();
-    }
-    if (redundantPhiCopyMap.size() == 0)
-      return;
-    auto dag = new FunctionDAG(liveness);
-
-    map<Register, Register> newRedundant;
-    map<Register, Register> *curRedundant = &redundantPhiCopyMap;
-    map<Register, Register> *nextRedundant = &newRedundant, tmp;
-    map<Register, Register> replacedRegs, revReplacedRegs;
-    // Do multi pass redundant phi copy elimination based on the global interfering information.
-    // FIXME, we don't need to re-compute the whole DAG for each pass.
-    while (curRedundant->size() > 0) {
-      //for (auto &pair = *curRedundant) {
-      for (auto pair = curRedundant->begin(); pair != curRedundant->end(); ) {
-        auto phiCopySrc = pair->first;
-        auto phiCopy = pair->second;
-        if (replacedRegs.find(phiCopy) != replacedRegs.end() ||
-            revReplacedRegs.find(phiCopy) != revReplacedRegs.end() ||
-            revReplacedRegs.find(phiCopySrc) != revReplacedRegs.end()) {
-          pair++;
-          continue;
-        }
-        if (!dag->interfere(liveness, phiCopySrc, phiCopy)) {
-          const ir::DefSet *phiCopySrcDef = dag->getRegDef(phiCopySrc);
-          const ir::UseSet *phiCopySrcUse = dag->getRegUse(phiCopySrc);
-          for (auto &s : *phiCopySrcDef) {
-            const Instruction *phiSrcDefInsn = s->getInstruction();
-            replaceDst(const_cast<Instruction *>(phiSrcDefInsn), phiCopySrc, phiCopy);
-          }
-
-          for (auto &s : *phiCopySrcUse) {
-            const Instruction *phiSrcUseInsn = s->getInstruction();
-            replaceSrc(const_cast<Instruction *>(phiSrcUseInsn), phiCopySrc, phiCopy);
-          }
-
-          replacedRegs.insert(std::make_pair(phiCopySrc, phiCopy));
-          revReplacedRegs.insert(std::make_pair(phiCopy, phiCopySrc));
-          curRedundant->erase(pair++);
-        } else
-          pair++;
-      }
-
-      if (replacedRegs.size() != 0) {
-        liveness.replaceRegs(replacedRegs);
-        for (auto &pair : *curRedundant) {
-          auto from = pair.first;
-          auto to = pair.second;
-          bool revisit = false;
-          if (replacedRegs.find(pair.second) != replacedRegs.end()) {
-            to = replacedRegs.find(to)->second;
-            revisit = true;
-          }
-          if (revReplacedRegs.find(from) != revReplacedRegs.end() ||
-              revReplacedRegs.find(to) != revReplacedRegs.end())
-            revisit = true;
-          if (revisit)
-            nextRedundant->insert(std::make_pair(from, to));
-        }
-        std::swap(curRedundant, nextRedundant);
-      } else
-        break;
-
-      nextRedundant->clear();
-      replacedRegs.clear();
-      revReplacedRegs.clear();
-      delete dag;
-      dag = new ir::FunctionDAG(liveness);
-    }
-    delete dag;
-  }
-
-  void GenWriter::removeMOVs(const ir::Liveness &liveness, ir::Function &fn)
-  {
-    // We store the last write and last read for each register
-    const uint32_t regNum = fn.regNum();
-    vector<RegInfoForMov> lastUse;
-    lastUse.resize(regNum);
-
-    // Remove the MOVs per block (local analysis only) Note that we do not try
-    // to remove MOV for variables that outlives the block. So we use liveness
-    // information to figure out which variable is alive
-    fn.foreachBlock([&](ir::BasicBlock &bb)
-    {
-      // We need to know when each register will be read or written
-      buildRegInfo(bb, lastUse);
-
-      // Liveinfo helps us to know if the source outlives the block
-      const ir::Liveness::BlockInfo &info = liveness.getBlockInfo(&bb);
-
-      auto it = --bb.end();
-      if (it->isMemberOf<ir::BranchInstruction>() == true) --it;
-      for (auto it = --bb.end(); it != bb.end();) {
-        ir::Instruction *insn = &*it; it--;
-        const ir::Opcode op = insn->getOpcode();
-        if (op == ir::OP_MOV) {
-          const ir::Register dst = insn->getDst(0);
-          const ir::Register src = insn->getSrc(0);
-          // Outlives the block. We do not do anything
-          if (info.inLiveOut(src))
-            continue;
-          const RegInfoForMov &dstInfo = lastUse[dst];
-          const RegInfoForMov &srcInfo = lastUse[src];
-          // The source is not computed in this block
-          if (srcInfo.lastWrite == 0)
-            continue;
-          // dst is read after src is written. We cannot overwrite dst
-          if (dstInfo.lastRead > srcInfo.lastWrite)
-            continue;
-          // We are good. We first patch the destination then all the sources
-          replaceDst(srcInfo.lastWriteInsn, src, dst);
-          // Then we patch all subsequent uses of the source
-          ir::Instruction *next = static_cast<ir::Instruction*>(srcInfo.lastWriteInsn->next);
-          while (next != insn) {
-            replaceSrc(next, src, dst);
-            next = static_cast<ir::Instruction*>(next->next);
-          }
-          insn->remove();
-        } else if (op == ir::OP_LOADI)
-          continue;
-        else
-          break;
-      }
-    });
-  }
-
   void GenWriter::removeLOADIs(const ir::Liveness &liveness, ir::Function &fn)
   {
     // We store the last write and last read for each register
@@ -3248,10 +2962,7 @@ namespace gbe
 
     if (OCL_OPTIMIZE_LOADI) this->removeLOADIs(liveness, fn);
     if (OCL_OPTIMIZE_PHI_MOVES) {
-      map <ir::Register, ir::Register> replaceMap, redundantPhiCopyMap;
-      this->optimizePhiCopy(liveness, fn, replaceMap, redundantPhiCopyMap);
-      this->postPhiCopyOptimization(liveness, fn, replaceMap, redundantPhiCopyMap);
-      this->removeMOVs(liveness, fn);
+      ir::coalesceCopies(fn);
     }
   }
 
@@ -3863,8 +3574,7 @@ namespace gbe
             this->newRegister(&I);
           break;
           default:
-            llvm::errs() << "beignet: unsupported LLVM intrinsic: " << I << "\n";
-            abort();
+            reportUnsupported(I);
         }
         return;
       }
@@ -4235,8 +3945,10 @@ namespace gbe
         btiReg = this->getRegister(bti);
       }
       const ir::RegisterFamily pointerFamily = ctx.getPointerFamily();
-      ptr = ctx.reg(pointerFamily);
-      ctx.SUB(ir::TYPE_U32, ptr, pointer, baseReg);
+      if (!getOffsetFromBase(llvmPtr, ptrBase, ptr)) {
+        ptr = ctx.reg(pointerFamily);
+        ctx.SUB(ir::TYPE_U32, ptr, pointer, baseReg);
+      }
     } else {
       AM = ir::AM_Stateless;
       ptr = pointer;
@@ -4337,8 +4049,10 @@ namespace gbe
         btiReg = this->getRegister(bti);
       }
       const ir::RegisterFamily pointerFamily = ctx.getPointerFamily();
-      ptr = ctx.reg(pointerFamily);
-      ctx.SUB(ir::TYPE_U32, ptr, pointer, baseReg);
+      if (!getOffsetFromBase(llvmPtr, ptrBase, ptr)) {
+        ptr = ctx.reg(pointerFamily);
+        ctx.SUB(ir::TYPE_U32, ptr, pointer, baseReg);
+      }
     } else {
       AM = ir::AM_Stateless;
       ptr = pointer;
@@ -4512,8 +4226,10 @@ namespace gbe
         btiReg = this->getRegister(bti);
       }
       const ir::RegisterFamily pointerFamily = ctx.getPointerFamily();
-      ptr = ctx.reg(pointerFamily);
-      ctx.SUB(ir::TYPE_U32, ptr, pointer, baseReg);
+      if (!getOffsetFromBase(llvmPtr, ptrBase, ptr)) {
+        ptr = ctx.reg(pointerFamily);
+        ctx.SUB(ir::TYPE_U32, ptr, pointer, baseReg);
+      }
     } else {
       AM = ir::AM_Stateless;
       ptr = pointer;
@@ -4537,6 +4253,15 @@ namespace gbe
     }
 
     GBE_ASSERT(AI == AE);
+  }
+
+  /*! Fail the build of this program, not the application that asked for it */
+  void GenWriter::reportUnsupported(Instruction &I) {
+    std::string text;
+    raw_string_ostream(text) << "beignet: unsupported LLVM instruction: " << I;
+    has_errors = true;
+    Func->getContext().emitError(&I, text);
+    ctx.getUnit().setValid(false);
   }
 
   void GenWriter::checkMediaBlockWidthandHeight(CallInst& I, uint8_t width, uint8_t height, uint8_t vec_size, ir::Type type) {
@@ -4758,7 +4483,7 @@ namespace gbe
           case Intrinsic::ssub_with_overflow:
           case Intrinsic::smul_with_overflow:
           case Intrinsic::umul_with_overflow:
-          NOT_IMPLEMENTED;
+            reportUnsupported(I); // LowerUnaryOps replaces them
           break;
           case Intrinsic::ctlz:
           {
@@ -4897,8 +4622,7 @@ namespace gbe
             break;
           }
           default:
-            llvm::errs() << "beignet: unsupported LLVM intrinsic: " << I << "\n";
-            abort();
+            reportUnsupported(I);
         }
       } else {
         // Get the name of the called function and handle it
@@ -5978,15 +5702,15 @@ namespace gbe
         mBTI = writer->getRegister(bti);
         mAddressMode = ir::AM_DynamicBti;
       }
-      mPtr = ctx.reg(pointerFamily);
-
       // FIXME: avoid subtraction zero at this stage is not a good idea,
       // but later ArgumentLower pass need to match exact load/addImm pattern
       // so, I avoid subtracting zero base to satisfy ArgumentLower pass.
-      if (!zeroBase)
-        ctx.SUB(getType(ctx, llvmPtr->getType()), mPtr, pointer, baseReg);
-      else
+      if (zeroBase)
         mPtr = pointer;
+      else if (!writer->getOffsetFromBase(llvmPtr, ptrBase, mPtr)) {
+        mPtr = ctx.reg(pointerFamily);
+        ctx.SUB(getType(ctx, llvmPtr->getType()), mPtr, pointer, baseReg);
+      }
     } else {
       mPtr = pointer;
       SurfaceIndex = 0xff;

@@ -65,6 +65,8 @@ set (GBE_SRC
     ir/instruction.cpp
     ir/instruction.hpp
     ir/liveness.cpp
+    ir/copy_coalescing.cpp
+    ir/copy_coalescing.hpp
     ir/register.cpp
     ir/register.hpp
     ir/function.cpp

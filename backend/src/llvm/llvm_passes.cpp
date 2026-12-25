@@ -276,7 +276,18 @@ namespace gbe
     // constant expressions have already been expanded when this pass runs.
     IRBuilder<NoFolder> B(GEPInst);
     Type *intPtrTy = B.getIntNTy(unit.getPointerSize());
-    Value *addr = B.CreatePtrToInt(GEPInst->getPointerOperand(), intPtrTy);
+    // Build "base + (all offsets)", also through a chain of GEPs. Memory is
+    // addressed relative to the base, so the last addition is not needed then.
+    Value *base = GEPInst->getPointerOperand();
+    Value *offsets = NULL;
+    if (IntToPtrInst *cast = dyn_cast<IntToPtrInst>(base))
+      if (BinaryOperator *add = dyn_cast<BinaryOperator>(cast->getOperand(0)))
+        if (add->getOpcode() == Instruction::Add && add->getType() == intPtrTy)
+          if (PtrToIntInst *origin = dyn_cast<PtrToIntInst>(add->getOperand(0))) {
+            base = origin->getPointerOperand();
+            offsets = add->getOperand(1);
+          }
+    Value *addr = B.CreatePtrToInt(base, intPtrTy);
     // Type the current index selects from. The first index has none: it steps
     // over whole source elements.
     Type *eltTy = NULL;
@@ -305,13 +316,17 @@ namespace gbe
           else
             offset = B.CreateMul(ConstantInt::get(intPtrTy, size), offset);
         }
-        addr = B.CreateAdd(addr, offset);
+        offsets = offsets ? B.CreateAdd(offsets, offset) : offset;
       }
       eltTy = nextTy;
     }
 
-    if (constantOffset != 0)
-      addr = B.CreateAdd(addr, ConstantInt::get(intPtrTy, (int64_t)constantOffset, true));
+    if (constantOffset != 0) {
+      Value *offset = ConstantInt::get(intPtrTy, (int64_t)constantOffset, true);
+      offsets = offsets ? B.CreateAdd(offsets, offset) : offset;
+    }
+    if (offsets != NULL)
+      addr = B.CreateAdd(addr, offsets);
 
     GEPInst->replaceAllUsesWith(B.CreateIntToPtr(addr, GEPInst->getType()));
     GEPInst->eraseFromParent();
@@ -427,6 +442,43 @@ namespace gbe
       range(quiet, APInt::getSignedMinValue(inf.getBitWidth()), test & fcQNan, test & fcQNan);
       return res;
     }
+    /* Arithmetic with an overflow flag. InstCombine forms the multiplications
+     * from (ulong)a * b >> 32 == 0. Returns {result, flag}. */
+    static std::pair<Value *, Value *> lowerOverflow(IntrinsicInst *II) {
+      IRBuilder<> B(II);
+      Value *a = II->getArgOperand(0), *b = II->getArgOperand(1);
+      Type *Ty = a->getType();
+      Value *zero = Constant::getNullValue(Ty);
+      const unsigned w = Ty->getScalarSizeInBits();
+      const Intrinsic::ID id = II->getIntrinsicID();
+      if (id == Intrinsic::sadd_with_overflow) {
+        Value *r = B.CreateAdd(a, b);
+        return {r, B.CreateICmpSLT(B.CreateAnd(B.CreateXor(a, r), B.CreateXor(b, r)), zero)};
+      }
+      if (id == Intrinsic::ssub_with_overflow) {
+        Value *r = B.CreateSub(a, b);
+        return {r, B.CreateICmpSLT(B.CreateAnd(B.CreateXor(a, b), B.CreateXor(a, r)), zero)};
+      }
+      const bool isSigned = id == Intrinsic::smul_with_overflow;
+      if (w <= 32) {
+        Type *wideTy = Ty->getWithNewBitWidth(2 * w);
+        Value *wide = B.CreateMul(B.CreateIntCast(a, wideTy, isSigned), B.CreateIntCast(b, wideTy, isSigned));
+        Value *r = B.CreateTrunc(wide, Ty);
+        if (isSigned)
+          return {r, B.CreateICmpNE(wide, B.CreateSExt(r, wideTy))};
+        return {r, B.CreateICmpNE(B.CreateTrunc(B.CreateLShr(wide, w), Ty), zero)};
+      }
+      // divide back, by 1 where a is 0
+      Value *r = B.CreateMul(a, b);
+      Value *isZero = B.CreateICmpEQ(a, zero);
+      Value *d = B.CreateSelect(isZero, ConstantInt::get(Ty, 1), a);
+      Value *q = isSigned ? B.CreateSDiv(r, d) : B.CreateUDiv(r, d);
+      Value *flag = B.CreateAnd(B.CreateNot(isZero), B.CreateICmpNE(q, b));
+      if (isSigned)
+        flag = B.CreateOr(flag, B.CreateAnd(B.CreateICmpEQ(a, Constant::getAllOnesValue(Ty)),
+                                            B.CreateICmpEQ(b, ConstantInt::get(Ty, APInt::getSignedMinValue(w)))));
+      return {r, flag};
+    }
     static Value *lowerIntrinsic(IntrinsicInst *II) {
       switch (II->getIntrinsicID()) {
         case Intrinsic::ctpop: case Intrinsic::ctlz: case Intrinsic::cttz:
@@ -531,6 +583,19 @@ namespace gbe
     LowerUnaryOps() : FunctionPass(ID) {}
     virtual bool runOnFunction(Function &F) {
       SmallVector<Instruction*, 16> worklist;
+      SmallVector<IntrinsicInst*, 4> overflows;
+      // Hints for the optimizer, such as llvm.assume and the alias scopes of
+      // "restrict" pointers, are no code.
+      bool changed = false;
+      for (auto &BB : F)
+        for (auto &I : make_early_inc_range(BB)) {
+          IntrinsicInst *II = dyn_cast<IntrinsicInst>(&I);
+          if (II && II->getType()->isVoidTy() &&
+              (II->isAssumeLikeIntrinsic() || II->getIntrinsicID() == Intrinsic::donothing)) {
+            II->eraseFromParent();
+            changed = true;
+          }
+        }
       for (auto &BB : F)
         for (auto &I : BB) {
           if (I.getOpcode() == Instruction::FNeg) worklist.push_back(&I);
@@ -555,6 +620,10 @@ namespace gbe
               case Intrinsic::ctpop: case Intrinsic::ctlz: case Intrinsic::cttz:
                 if (needsBitCountLowering(II)) worklist.push_back(&I);
                 break;
+              case Intrinsic::umul_with_overflow: case Intrinsic::smul_with_overflow:
+              case Intrinsic::sadd_with_overflow: case Intrinsic::ssub_with_overflow:
+                overflows.push_back(II);
+                break;
               default: break;
             }
           }
@@ -562,6 +631,17 @@ namespace gbe
           else if (isa<FreezeInst>(I)) worklist.push_back(&I);
 #endif
         }
+      for (IntrinsicInst *II : overflows) {
+        const auto values = lowerOverflow(II);
+        for (User *user : make_early_inc_range(II->users()))
+          if (ExtractValueInst *part = dyn_cast<ExtractValueInst>(user)) {
+            part->replaceAllUsesWith(part->getIndices()[0] == 0 ? values.first : values.second);
+            part->eraseFromParent();
+          }
+        if (II->use_empty())
+          II->eraseFromParent();
+        changed = true;
+      }
       for (Instruction *I : worklist) {
         Value *repl;
         if (IntrinsicInst *II = dyn_cast<IntrinsicInst>(I)) {
@@ -582,7 +662,7 @@ namespace gbe
         I->replaceAllUsesWith(repl);
         I->eraseFromParent();
       }
-      return !worklist.empty();
+      return changed || !worklist.empty();
     }
   };
   char LowerUnaryOps::ID = 0;

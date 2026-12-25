@@ -246,15 +246,15 @@ namespace ir {
                                 exit->upwardUsed.end(),
                                 std::back_inserter(toExtendCand));
         }
-        // toExtendCand may contain some virtual register defined before loop,
-        // which need to be excluded. Because what we need is registers defined
-        // in the loop. Such kind of registers must be in live-out of the loop's
-        // preheader. So we do the subtraction here.
-        std::set_difference(toExtendCand.begin(),
-                            toExtendCand.end(),
-                            preheaderInfo->liveOut.begin(),
-                            preheaderInfo->liveOut.end(),
-                            std::back_inserter(toExtend));
+        // Registers that are only defined before the loop need no extension:
+        // no lane changes them while others are still in the loop.
+        for (auto r : toExtendCand) {
+          bool isWritten = !preheaderInfo->liveOut.contains(r);
+          for (auto bb : l->bbs)
+            isWritten = isWritten || liveness[&fn.getBlock(bb)]->varKill.contains(r);
+          if (isWritten)
+            toExtend.push_back(r);
+        }
 
         if (toExtend.size() == 0) continue;
         for(auto r : toExtend)
