@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="378" viewBox="0 0 820 378" role="img" font-family="system-ui, -apple-system, 'Segoe UI', 'Liberation Sans', sans-serif" font-size="13">
+<title>Share of checks with a wrong result</title><desc>Random programs and single functions, compared with exact results</desc>
+<rect x=".5" y=".5" width="819" height="377" rx="8" fill="#ffffff" stroke="#e1e1e1"/>
+<text x="24.0" y="34.0" fill="#191919" font-size="17" font-weight="600">Share of checks with a wrong result</text>
+<text x="24.0" y="56.0" fill="#666666" >Random programs and single functions, compared with exact results</text>
+<rect x="24" y="72" width="12" height="12" rx="3" fill="#a3a3a3"/>
+<text x="42.0" y="82.0" fill="#666666" >before</text>
+<rect x="106" y="72" width="12" height="12" rx="3" fill="#257de0"/>
+<text x="124.0" y="82.0" fill="#666666" >this version</text>
+<path d="M250.0 108V338" stroke="#c2c2c2"/>
+<text x="250.0" y="358.0" fill="#666666" text-anchor="middle">0%</text>
+<path d="M375.0 108V338" stroke="#e7e7e7"/>
+<text x="375.0" y="358.0" fill="#666666" text-anchor="middle">10%</text>
+<path d="M500.0 108V338" stroke="#e7e7e7"/>
+<text x="500.0" y="358.0" fill="#666666" text-anchor="middle">20%</text>
+<path d="M625.0 108V338" stroke="#e7e7e7"/>
+<text x="625.0" y="358.0" fill="#666666" text-anchor="middle">30%</text>
+<path d="M750.0 108V338" stroke="#e7e7e7"/>
+<text x="750.0" y="358.0" fill="#666666" text-anchor="middle">40%</text>
+<text x="238.0" y="135.5" fill="#191919" text-anchor="end">Random programs, all types</text>
+<path d="M250 117.0h377.6a4.0 4.0 0 0 1 4.0 4.0v5.0a4.0 4.0 0 0 1 -4.0 4.0h-377.6z" fill="#a3a3a3"/>
+<text x="638.6" y="128.0" fill="#191919" >30.5%</text>
+<text x="257.0" y="143.0" fill="#191919" >0</text>
+<text x="238.0" y="181.5" fill="#191919" text-anchor="end">Random programs, uint and ulong</text>
+<path d="M250 163.0h191.0a4.0 4.0 0 0 1 4.0 4.0v5.0a4.0 4.0 0 0 1 -4.0 4.0h-191.0z" fill="#a3a3a3"/>
+<text x="452.0" y="174.0" fill="#191919" >15.6%</text>
+<text x="257.0" y="189.0" fill="#191919" >0</text>
+<text x="238.0" y="227.5" fill="#191919" text-anchor="end">Images</text>
+<path d="M250 209.0h59.5a4.0 4.0 0 0 1 4.0 4.0v5.0a4.0 4.0 0 0 1 -4.0 4.0h-59.5z" fill="#a3a3a3"/>
+<text x="320.5" y="220.0" fill="#191919" >5.1%</text>
+<text x="257.0" y="235.0" fill="#191919" >0</text>
+<text x="238.0" y="273.5" fill="#191919" text-anchor="end">Integer operations</text>
+<path d="M250 255.0h43.1a4.0 4.0 0 0 1 4.0 4.0v5.0a4.0 4.0 0 0 1 -4.0 4.0h-43.1z" fill="#a3a3a3"/>
+<text x="304.1" y="266.0" fill="#191919" >3.8%</text>
+<text x="257.0" y="281.0" fill="#191919" >0</text>
+<text x="238.0" y="319.5" fill="#191919" text-anchor="end">Math functions</text>
+<path d="M250 301.0h18.3a4.0 4.0 0 0 1 4.0 4.0v5.0a4.0 4.0 0 0 1 -4.0 4.0h-18.3z" fill="#a3a3a3"/>
+<text x="279.3" y="312.0" fill="#191919" >1.8%</text>
+<text x="257.0" y="327.0" fill="#191919" >0</text>
+</svg>

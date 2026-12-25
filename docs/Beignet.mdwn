@@ -17,102 +17,156 @@ What is new here
 shared LLVM libraries, new intrinsics. OpenCL 2.0 device enqueue is left out, because
 Gen7 cannot run it. Only LLVM 23 is supported on this branch.
 
-**Wrong results fixed.** The official tests passed, but more than 10% of random integer
-kernels gave wrong results. Most of these bugs are old and also exist in the LLVM 14 version:
+What was fixed
+--------------
 
-- registers were shared by values that are alive at the same time (PHI copies), or
-  reused in blocks that some SIMD lanes skip or repeat;
-- the last, smaller work-group overwrote the results of group 0;
-- a buffer was not bound if the kernel did not use its address directly;
-- a copy after a predicated load overwrote lanes that had skipped the load;
-- loops with a 32-bit integer multiplication returned zeros;
-- `FCMP_UEQ` (comparison with NaN, seen in `frexp`) was wrong;
-- arithmetic with overflow flags produced no code at all;
-- merged loads and stores could pass other accesses to the same memory;
-- `sub_sat(x, constant)` saturated at the wrong place;
-- the scheduler moved 64-bit operations between a comparison and the use of its flag;
-- a uniform dynamic buffer index hung the graphics unit;
-- `restrict` pointers could crash the compiler.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ilgrad/beignet/llvm23/docs/images/wrong-results-dark.svg">
+  <img alt="Share of checks with a wrong result, before and now" src="https://raw.githubusercontent.com/ilgrad/beignet/llvm23/docs/images/wrong-results-light.svg" width="820">
+</picture>
 
-A second generator (`fuzz-types.py`: all integer types, vectors, float conversions, private and
-local memory, barriers, atomics) found more. With it, 58 of 190 kernels were still wrong:
+The official tests passed, but random programs did not: one of six to one of three gave a
+wrong result, compared bit by bit with the same code compiled by gcc. Most of these bugs are old and also
+exist in the LLVM 14 version.
 
-- `hadd`, `rhadd`, `abs`, `abs_diff`, `mad_hi`, `mul_hi`, `clz` and `ctz` had wrong results for
-  some types or at the edges of their range;
-- `mul_hi`, `mad_hi` and `convert_float` of `long` were wrong inside branches;
-- a spilled 64-bit `select` lost half of its lanes;
-- negations moved into operations that read them differently, `0x80000000` was taken for zero;
-- vectors that LLVM turns into odd types (`char3` as a 24-bit integer, `<256 x i1>`), and vector
-  components with a computed number, stopped the compiler or gave wrong results;
-- branches and loops longer than about 256 KB of machine code did not compile.
+| Check | failed before | fails now |
+|---|---|---|
+| Random programs, all types (`fuzz-types.py`) | 58 of 190 | 0 of 1,331 |
+| Random programs, uint and ulong (`fuzz.py`) | 22 of 141 | 0 of 1,221 |
+| Images (`check-images.py`) | 206 of 4,052 | 0 of 4,494 |
+| Integer operations (`check-single-ops.py`) | 17 of 451 | 0 of 451 |
+| Math functions (`check-math.py`) | 3 of 168 | 0 of 168 |
 
-Then the math functions and the images were compared with the specification:
+The random programs were counted when each generator ran for the first time, on the LLVM 23 port
+of that day. The other three rows compare the LLVM 14 version with this one. Its image checks are
+fewer because a failed copy ends a test early.
 
-- LLVM did not know that the hardware flushes denormal floats. It turned operations on their
-  bits into float operations, so `as_int(x) & 0x7fffffff` returned 0 and `frexp`, `cbrt`, `pow`
-  and `nextafter` failed for denormal numbers;
-- `clamp` with a NaN, `lgamma` of tiny negative numbers and signs of zero were wrong; the largest
-  error of `rootn` went from 15 to 4 ulp;
-- with `-cl-fast-relaxed-math`, `cbrt(-8)` was +2, `logb` and `ilogb` failed for negative numbers,
-  `tanh` and `asinh` for large negative numbers;
-- `mul24` and `mad24` were wrong if the product overflows and its sign is used;
-- integer images with a constant `CLK_ADDRESS_CLAMP` sampler returned the wrong pixels, and
-  coordinates just below 0 a pixel instead of the border;
-- `image1d_buffer_t` had a wrong width and could not use a part of a large buffer;
-- 1D images and arrays of images could not be copied to and from buffers, nor to 2D or 1D images;
-- `int3` conditions such as `v.x & 1` could be ignored.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ilgrad/beignet/llvm23/docs/images/bugs-dark.svg">
+  <img alt="Fixed bugs by part" src="https://raw.githubusercontent.com/ilgrad/beignet/llvm23/docs/images/bugs-light.svg" width="820">
+</picture>
 
-An instruction the compiler does not know is now a build error of that program. Before,
-it was silently ignored or stopped the application.
+<!-- bugs -->
 
-**Speed**
+| Part | What went wrong | Reason |
+|---|---|---|
+| Registers and branches | A value was overwritten by another one | Values alive at the same time shared a register (PHI copies) |
+| Registers and branches | Values were lost in SIMD lanes that wait | Registers were reused in blocks that some lanes skip or repeat |
+| Registers and branches | Loops with a 32-bit multiplication returned 0 | The same free gap of a register was recorded twice |
+| Registers and branches | Lanes that had skipped a load got its value | The copy after a predicated load was not predicated |
+| Registers and branches | A 64-bit `select` lost half of its lanes | The spill used the predicate of the `select` |
+| Registers and branches | A comparison was ignored after a 64-bit operation | The scheduler did not know that the operation writes the flag |
+| Registers and branches | Branches longer than about 256 KB did not compile | Their distances have 16 bits, now jumps are used |
+| Memory and work-groups | The last, smaller work-group overwrote group 0 | Its group number started at 0 |
+| Memory and work-groups | A buffer was not there for the kernel | It was not bound if the kernel did not use its address directly |
+| Memory and work-groups | Loads and stores happened in the wrong order | Merged accesses passed others to the same memory |
+| Memory and work-groups | A choice between buffers hung the graphics unit | A uniform buffer index was read as one value per lane |
+| Integers | Arithmetic with overflow flags gave no code | It was not implemented |
+| Integers | `sub_sat(x, constant)` saturated at the wrong place | The negated constant wrapped around |
+| Integers | `hadd`, `rhadd`, `abs`, `abs_diff`, `mad_hi`, `mul_hi`, `clz`, `ctz` failed at the edges of their range | Overflow in their own steps, undefined upper halves |
+| Integers | `mul_hi`, `mad_hi`, `convert_float` of `long` were wrong inside branches | Only half of the lanes were computed |
+| Integers | `mul24`, `mad24` were wrong if the product overflows | They were computed as signed numbers, which must not overflow in C |
+| Integers | `0x80000000` was taken for zero, signs were lost | Negations moved into operations that read them differently |
+| Vectors and compiler | `char3`, `<256 x i1>` and similar types stopped the compiler or gave wrong results | LLVM makes odd types, they were not split |
+| Vectors and compiler | Vector components with a computed number failed | They were not implemented |
+| Vectors and compiler | `int3` conditions such as `v.x & 1` could be ignored | Casts to 96 bits were left alone |
+| Vectors and compiler | `restrict` pointers could crash the compiler | Hints for the optimizer were not removed |
+| Vectors and compiler | Unknown instructions were ignored or stopped the application | Now they are a build error of that program |
+| Math | Comparisons with NaN were wrong, seen in `frexp` | `FCMP_UEQ` was lowered incorrectly |
+| Math | `frexp`, `cbrt`, `pow`, `nextafter` failed for denormal numbers | LLVM did not know that the hardware flushes them to zero |
+| Math | `clamp` with a NaN was wrong | Minimum and maximum were taken in the wrong order |
+| Math | `lgamma` of tiny negative numbers was infinite | The formula for tiny numbers was used too late |
+| Math | `rootn` was up to 15 ulp off, now 4 | `1/n` was rounded before the power, now the difference is corrected |
+| Math | `cbrt(-8)` was +2, `logb`, `tanh`, `asinh` failed for negative numbers | The short formulas of `-cl-fast-relaxed-math` only worked for positive numbers |
+| Math | `remainder` with a tiny divisor was wrong | Its steps were flushed to zero |
+| Math | Zeros of `pow`, `sinpi`, `modf` and others had the wrong sign | The sign was left out |
+| Images | Wrong pixels with a constant `CLK_ADDRESS_CLAMP` sampler | A rounding flag was inverted |
+| Images | Coordinates just below 0 read a pixel instead of the border | The sampler rounds to 1/256 of a pixel |
+| Images | `image1d_buffer_t` had a wrong width, and failed on a part of a large buffer | The width of the whole buffer, rounded up, was used |
+| Images | 1D images and arrays could not be copied to and from buffers | There were only kernels for 2D and 3D images |
 
-- Simpler addresses, fewer copies and flags used directly by branches: the inner loop
-  of an n-body kernel went from 44 to 35 instruction slots.
-- `rotate` of `uint` went through memory: 1.2 -> 9.0 G/s.
-- 64-bit division is 7 to 8 times as fast, other 64-bit operations up to 3 times (table below).
-- `gpu_matmul.py` multiplies matrices at 75-90 GFLOPS, a simple kernel reaches 2.
-- Kernels with very many instructions compile much faster: the scheduler took quadratic time.
-- Better automatic work-group sizes. A prime global size used to run one item per group.
+<!-- /bugs -->
 
-Results on the HD 4000
-----------------------
+How fast it is now
+------------------
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ilgrad/beignet/llvm23/docs/images/speedup-dark.svg">
+  <img alt="Single operations: how many times faster" src="https://raw.githubusercontent.com/ilgrad/beignet/llvm23/docs/images/speedup-light.svg" width="820">
+</picture>
+
+| Operation | LLVM 14 version | this version | faster |
+|---|---|---|---|
+| `rotate` of `uint` | 1.2 G/s | 13.6 G/s | 10.9x |
+| `ulong / ulong` | 43 M/s | 358 M/s | 8.3x |
+| `long / long` | 44 M/s | 312 M/s | 7.1x |
+| `uint * uint` to `ulong` | 1.7 G/s | 5.2 G/s | 3.0x |
+| `ulong` shift by a constant | 4.3 G/s | 12.3 G/s | 2.9x |
+| `ulong` add, subtract | 6.5 G/s | 12.2 G/s | 1.9x |
+| `ulong * ulong` | 2.9 G/s | 4.2 G/s | 1.5x |
+
+64-bit division estimates the quotient with float reciprocals instead of a loop over 64 bits,
+`rotate` no longer goes through memory, shifts and additions need fewer instructions. Both
+versions gave the same results in every row.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ilgrad/beignet/llvm23/docs/images/work-groups-dark.svg">
+  <img alt="Speed when the program gives no work-group size" src="https://raw.githubusercontent.com/ilgrad/beignet/llvm23/docs/images/work-groups-light.svg" width="820">
+</picture>
+
+A prime number of work items used to run in groups of one, so 15 of 16 SIMD lanes did nothing.
+
+| Work items | LLVM 14 version | this version | faster |
+|---|---|---|---|
+| 262,144 | 2.81 G/s | 3.33 G/s | 1.2x |
+| 100,000 | 2.17 G/s | 3.40 G/s | 1.6x |
+| 100,003 (prime) | 0.07 G/s | 3.39 G/s | 46x |
+| 1,021 x 257 | 0.07 G/s | 1.76 G/s | 24x |
+| 640 x 480 | 2.80 G/s | 3.19 G/s | 1.1x |
+| 1,366 x 768 | 2.83 G/s | 3.43 G/s | 1.2x |
+
+Also faster: kernels with very many instructions compile in linear time (384 divisions took
+more than 40 s, now 0.9 s), and the inner loop of an n-body kernel went from 44 to 35 instruction slots.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ilgrad/beignet/llvm23/docs/images/processor-dark.svg">
+  <img alt="Graphics unit compared with the processor" src="https://raw.githubusercontent.com/ilgrad/beignet/llvm23/docs/images/processor-light.svg" width="820">
+</picture>
+
+| Task | LLVM 14 version | this version | processor | this version against the processor |
+|---|---|---|---|---|
+| Mandelbrot 1024 x 1024 | 8.3 ms | 8 ms | 53.3 ms | 6.7x |
+| sin, cos, exp, log, sqrt | 824 M values/s | 859 M values/s | 204 M values/s | 4.2x |
+| Float multiply and add | 234 GFLOPS | 237 GFLOPS | 99 GFLOPS | 2.4x |
+| Matrices 2048 x 2048 | 69 GFLOPS | 82 GFLOPS | 68 GFLOPS | 1.2x |
+| 32-bit integers | 40.2 G ops/s | 42 G ops/s | 41.9 G ops/s | 1.0x |
+| a*x + y, limited by memory | 20 GB/s | 17.5 GB/s | 17.6 GB/s | 1.0x |
+| n-body, 8192 points | 1,516 M pairs/s | 1,425 M pairs/s | 1,766 M pairs/s | 0.8x |
+
+Functions, fractals and filters are worth moving to this graphics unit. Work limited by memory is
+not, both share the same memory. General float math was already fast and stayed the same;
+differences below 10%, memory and n-body change from run to run. Matrices use `gpu_matmul.py`, the
+simple kernel of `bench.py` reaches 2 GFLOPS.
+
+<sub>Measured with `speed.py`, `bench.py`, `gpu_matmul.py` and `cpu.c` from `contrib/llvm23`, best of two or
+three runs, on a ThinkPad X230 with DDR3-1600. Every result was checked. "LLVM 14 version" is seantrue's
+`port/debian-llvm14` at `f81a3144` plus one fix for registers. `charts.py` draws the charts.</sub>
+
+All checks of this version
+--------------------------
 
 - beignet's own tests: **1,018 of 1,018 pass**. Three tests of the source tree
   (`enqueue_built_in_kernels`, `runtime_climage_from_boname`,
   `test_load_program_from_bin_file`) are not part of this build
-- random kernels, every bit compared with the same code compiled by gcc: `fuzz.py` **1,221
-  kernels, 0 wrong**; `fuzz-types.py` **1,331 kernels, 0 wrong**, also with relaxed math and SIMD8
+- random kernels: `fuzz.py` 1,221 and `fuzz-types.py` 1,331, **0 wrong**, also with relaxed math and SIMD8
 - `check-single-ops.py`: 451 operations, 0 wrong; `check-int64-div.py`: 178 million results, 0 wrong
-- `check-math.py`: 168 functions and conversions within the limits of the OpenCL specification.
-  Largest errors: `sin` 2.5, `cos` 2.5, `exp` 2.7, `log` 2.5, `sqrt` 0.9, `pow` 13 ulp (allowed: 4, 4, 3, 3, 3, 16)
 - `check-images.py`: 25 formats, 6 image types, all samplers, copies, fills and maps: 4,494 checks, 0 wrong
+- `check-math.py`: 168 functions and conversions within the limits of the OpenCL specification:
 
-| `contrib/llvm23/bench.py`, every result checked against NumPy | first LLVM 23 port | now |
-|---|---|---|
-| float multiply-add | 231-235 GFLOPS | 233-235 GFLOPS |
-| sin cos exp log sqrt | 807-808 M values/s | 831-879 M values/s |
-| n-body | 1,154-1,439 M pairs/s | 1,132-1,456 M pairs/s |
-| 32-bit integer math | 39-40 G ops/s | 42-43 G ops/s |
-| a*x+y, limited by memory | 17-19 GB/s | 12-19 GB/s |
-
-| 200 `sin` per item, no local size given | first LLVM 23 port | now |
-|---|---|---|
-| 262,144 items | 2,709 M/s | 2,906 M/s |
-| 100,000 items | 2,043 M/s | 2,957 M/s |
-| 100,003 items | 80 M/s | 2,953 M/s |
-| 1021 x 257 items | 81 M/s | 1,641 M/s |
-
-| 64-bit integers | before | now |
-|---|---|---|
-| `ulong` / `ulong` | 52 M/s | 432 M/s |
-| `long` / `long` | 52 M/s | 376 M/s |
-| `uint` * `uint` -> `ulong` | 1.24 G/s | 3.3 G/s |
-| `ulong` * `ulong` | 1.8 G/s | 2.6 G/s |
-| shift by a constant | 1.5 G/s | 4.4 G/s |
-| add, subtract | 3.3 G/s | 6.6 G/s |
-
-n-body changes between runs of the same code, so the shorter loop does not show there.
+| Largest error, in ulp | `sin` | `cos` | `exp` | `log` | `sqrt` | `rootn` | `pow` |
+|---|---|---|---|---|---|---|---|
+| this version | 2.5 | 2.5 | 2.7 | 2.5 | 0.9 | 4 | 13 |
+| allowed | 4 | 4 | 3 | 3 | 3 | 16 | 16 |
 
 Limits
 ------
@@ -156,6 +210,7 @@ Checking
     python contrib/llvm23/check-math.py      # accuracy of all math functions (-s 1: every float)
     python contrib/llvm23/check-images.py
     python contrib/llvm23/gpu_matmul.py      # fast matrix multiplication, also a module
+    python contrib/llvm23/speed.py           # single operations and automatic group sizes
 
 If you suspect the compiler, switch single steps off: `OCL_OPTIMIZE_PHI_MOVES=0`,
 `OCL_OPTIMIZE_ADDRESS=0`, `OCL_OPTIMIZE_BRANCH_FLAG=0`, `OCL_OPTIMIZE_IF_BLOCK=0`,

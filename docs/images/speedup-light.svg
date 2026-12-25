@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="362" viewBox="0 0 820 362" role="img" font-family="system-ui, -apple-system, 'Segoe UI', 'Liberation Sans', sans-serif" font-size="13">
+<title>Single operations: how many times faster</title><desc>This version compared with the LLVM 14 version it started from, same laptop</desc>
+<rect x=".5" y=".5" width="819" height="361" rx="8" fill="#ffffff" stroke="#e1e1e1"/>
+<text x="24.0" y="34.0" fill="#191919" font-size="17" font-weight="600">Single operations: how many times faster</text>
+<text x="24.0" y="56.0" fill="#666666" >This version compared with the LLVM 14 version it started from, same laptop</text>
+<path d="M250.0 84V322" stroke="#c2c2c2"/>
+<text x="250.0" y="342.0" fill="#666666" text-anchor="middle">0x</text>
+<path d="M333.3 84V322" stroke="#e7e7e7"/>
+<text x="333.3" y="342.0" fill="#666666" text-anchor="middle">2x</text>
+<path d="M416.7 84V322" stroke="#e7e7e7"/>
+<text x="416.7" y="342.0" fill="#666666" text-anchor="middle">4x</text>
+<path d="M500.0 84V322" stroke="#e7e7e7"/>
+<text x="500.0" y="342.0" fill="#666666" text-anchor="middle">6x</text>
+<path d="M583.3 84V322" stroke="#e7e7e7"/>
+<text x="583.3" y="342.0" fill="#666666" text-anchor="middle">8x</text>
+<path d="M666.7 84V322" stroke="#e7e7e7"/>
+<text x="666.7" y="342.0" fill="#666666" text-anchor="middle">10x</text>
+<path d="M750.0 84V322" stroke="#e7e7e7"/>
+<text x="750.0" y="342.0" fill="#666666" text-anchor="middle">12x</text>
+<text x="238.0" y="105.5" fill="#191919" text-anchor="end">rotate</text>
+<path d="M250 92.0h451.9a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-451.9z" fill="#257de0"/>
+<text x="712.9" y="105.5" fill="#191919" >10.9x</text>
+<text x="238.0" y="139.5" fill="#191919" text-anchor="end">ulong / ulong</text>
+<path d="M250 126.0h342.1a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-342.1z" fill="#257de0"/>
+<text x="603.1" y="139.5" fill="#191919" >8.3x</text>
+<text x="238.0" y="173.5" fill="#191919" text-anchor="end">long / long</text>
+<path d="M250 160.0h291.9a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-291.9z" fill="#257de0"/>
+<text x="552.9" y="173.5" fill="#191919" >7.1x</text>
+<text x="238.0" y="207.5" fill="#191919" text-anchor="end">uint * uint → ulong</text>
+<path d="M250 194.0h120.7a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-120.7z" fill="#257de0"/>
+<text x="381.7" y="207.5" fill="#191919" >3.0x</text>
+<text x="238.0" y="241.5" fill="#191919" text-anchor="end">ulong shift by a constant</text>
+<path d="M250 228.0h115.4a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-115.4z" fill="#257de0"/>
+<text x="376.4" y="241.5" fill="#191919" >2.9x</text>
+<text x="238.0" y="275.5" fill="#191919" text-anchor="end">ulong add, subtract</text>
+<path d="M250 262.0h73.7a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-73.7z" fill="#257de0"/>
+<text x="334.7" y="275.5" fill="#191919" >1.9x</text>
+<text x="238.0" y="309.5" fill="#191919" text-anchor="end">ulong * ulong</text>
+<path d="M250 296.0h57.0a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-57.0z" fill="#257de0"/>
+<text x="318.0" y="309.5" fill="#191919" >1.5x</text>
+<path d="M291.7 78V322" stroke="#666666" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="297.7" y="80.0" fill="#666666" >1x: LLVM 14 version</text>
+</svg>
