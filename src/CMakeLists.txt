@@ -169,6 +169,7 @@ endif (HAVE_DRM_INTEL_BO_SET_SOFTPIN)
 
 set(GIT_SHA1 "git_sha1.h")
 add_custom_target(${GIT_SHA1} ALL
+  BYPRODUCTS ${CMAKE_CURRENT_SOURCE_DIR}/${GIT_SHA1} # ninja: look at the file again after this step
   COMMAND chmod +x ${CMAKE_CURRENT_SOURCE_DIR}/git_sha1.sh
   COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/git_sha1.sh ${CMAKE_CURRENT_SOURCE_DIR} ${GIT_SHA1}
 )
