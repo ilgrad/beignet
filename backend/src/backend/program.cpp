@@ -98,14 +98,20 @@ namespace gbe {
     return it->offset; // we found it!
   }
 
-  Program::Program(uint32_t fast_relaxed_math) : fast_relaxed_math(fast_relaxed_math), 
+  Program::Program(uint32_t fast_relaxed_math) : fast_relaxed_math(fast_relaxed_math),
+                               branchTooLong(false),
                                constantSet(NULL),
                                relocTable(NULL) {}
-  Program::~Program(void) {
+  Program::~Program(void) { this->clear(); }
+
+  void Program::clear(void) {
     for (map<std::string, Kernel*>::iterator it = kernels.begin(); it != kernels.end(); ++it)
       GBE_DELETE(it->second);
-    if (constantSet) delete constantSet;
-    if (relocTable) delete relocTable;
+    kernels.clear();
+    delete constantSet;
+    constantSet = NULL;
+    delete relocTable;
+    relocTable = NULL;
   }
 
 #ifdef GBE_COMPILER_AVAILABLE
@@ -138,8 +144,17 @@ namespace gbe {
     }
     if(unit->getValid()){
       std::string error2;
-      if (this->buildFromUnit(*unit, error2)){
-        ret = true;
+      ret = this->buildFromUnit(*unit, error2);
+      if (!ret && branchTooLong) {
+        // An IF, ELSE or WHILE is too far from its target. Jumps can be longer.
+        this->clear();
+        error2.clear();
+        delete unit;
+        unit = new ir::Unit();
+        unit->setStructurize(false);
+        std::string warnings; // the same as the first time
+        llvmToGen(*unit, module, optLevel, strictMath, OCL_PROFILING_LOG, warnings);
+        ret = unit->getValid() && this->buildFromUnit(*unit, error2);
       }
       error = error + error2;
     }

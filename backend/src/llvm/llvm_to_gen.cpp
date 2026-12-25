@@ -279,9 +279,11 @@ namespace gbe
     ir::Unit::FunctionSet::const_iterator iter = fs.begin();
     while(iter != fs.end())
     {
-      ir::CFGStructurizer *structurizer = new ir::CFGStructurizer(iter->second);
-      structurizer->StructurizeBlocks();
-      delete structurizer;
+      if (unit.getStructurize()) {
+        ir::CFGStructurizer *structurizer = new ir::CFGStructurizer(iter->second);
+        structurizer->StructurizeBlocks();
+        delete structurizer;
+      }
       if (OCL_OUTPUT_CFG_GEN_IR)
         iter->second->outputCFG();
       iter++;

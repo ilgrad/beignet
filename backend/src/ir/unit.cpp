@@ -27,7 +27,7 @@
 namespace gbe {
 namespace ir {
 
-  Unit::Unit(PointerSize pointerSize) : pointerSize(pointerSize), valid(true) {
+  Unit::Unit(PointerSize pointerSize) : pointerSize(pointerSize), valid(true), structurize(true) {
     profilingInfo = GBE_NEW(ProfilingInfo);
     inProfilingMode = false;
     oclVersion = 120;

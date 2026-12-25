@@ -526,6 +526,8 @@ namespace gbe
     /*! Set debug infomation to Selection */
     void setDBGInfo_SEL(DebugInfo in) { DBGInfo = in; }
 
+    /*! Estimated code size since the last IF or ENDIF (for getIFENDIFFix()) */
+    uint32_t codeSize = 0;
     /*! To handle selection block allocation */
     DECL_POOL(SelectionBlock, blockPool);
     /*! To handle selection instruction allocation */
@@ -971,6 +973,32 @@ namespace gbe
     this->blockList.push_back(this->block);
   }
 
+  /*! About the most units of 8 bytes the code of one instruction needs */
+  static uint32_t maxCodeSize(SelectionOpcode opcode) {
+    switch (opcode) {
+      case SEL_OP_I64DIV:
+      case SEL_OP_I64REM:
+      case SEL_OP_WORKGROUP_OP:
+      case SEL_OP_SUBGROUP_OP:
+        return 512;
+      case SEL_OP_I64SHL:
+      case SEL_OP_I64SHR:
+      case SEL_OP_I64ASR:
+      case SEL_OP_I64SATADD:
+      case SEL_OP_I64SATSUB:
+      case SEL_OP_I64MUL:
+      case SEL_OP_I64_MUL_HI:
+      case SEL_OP_I64MADSAT:
+      case SEL_OP_I64HADD:
+      case SEL_OP_I64RHADD:
+      case SEL_OP_CONVI64_TO_F:
+      case SEL_OP_CONVF_TO_I64:
+        return 128;
+      default:
+        return 16;
+    }
+  }
+
   SelectionInstruction *Selection::Opaque::appendInsn(SelectionOpcode opcode,
                                                       uint32_t dstNum,
                                                       uint32_t srcNum)
@@ -984,6 +1012,7 @@ namespace gbe
     else
       this->block->append(insn);
     insn->state = this->curr;
+    this->codeSize += maxCodeSize(opcode);
     return insn;
   }
 
@@ -1328,7 +1357,8 @@ namespace gbe
     }
     // FIXME, this longjmp check is too hacky. We need to support instruction
     // insertion at code emission stage in the future.
-    insn->extra.longjmp = ctx.getFunction().getDistance(start, end) > 3000;
+    // When it is wrong, the kernel is compiled again with getLongJumps().
+    insn->extra.longjmp = ctx.getLongJumps() || ctx.getFunction().getDistance(start, end) > 3000;
     return insn->extra.longjmp ? 2 : 1;
   }
 
@@ -2623,6 +2653,7 @@ extern bool OCL_DEBUGINFO; // first defined by calling BVAR in program.cpp
 
   void Selection::Opaque::matchBasicBlock(const ir::BasicBlock &bb, uint32_t insnNum)
   {
+    this->codeSize = 0;
     // Bottom up code generation
     bool needEndif = this->block->hasBranch == false && !this->block->hasBarrier;
     needEndif = needEndif && bb.needEndif;
@@ -2662,17 +2693,24 @@ extern bool OCL_DEBUGINFO; // first defined by calling BVAR in program.cpp
         // large enough, we need to insert endif/if pair to eliminate
         // the too long if/endif block.
         if (this->ctx.getIFENDIFFix() &&
-            this->block->insnList.size() != 0 &&
-            this->block->insnList.size() % 1000 == 0 &&
+            this->codeSize > 8000 &&
+            opcode != ir::OP_LABEL &&
+            !bb.belongToStructure &&
             this->block->endifLabel.value() != 0) {
-          this->curr.flag = 0;
-          this->curr.subFlag = 1;
           ir::LabelIndex jip = this->block->endifLabel;
           this->ENDIF(GenRegister::immd(0), jip);
           this->push();
+            this->curr.flag = 0;
+            this->curr.subFlag = 1;
+            // The code of the block may have used the flag for something else.
+            this->curr.noMask = 1;
+            this->curr.predicate = GEN_PREDICATE_NONE;
+            this->cmpBlockIP(GEN_CONDITIONAL_LE, this->getBlockIP(), this->getLabelImmReg(bb.getLabelIndex()));
+            this->curr.noMask = 0;
             this->curr.predicate = GEN_PREDICATE_NORMAL;
             this->IF(GenRegister::immd(0), jip, jip);
           this->pop();
+          this->codeSize = 0;
         }
         // Output the code in the current basic block
         this->endBackwardGeneration();

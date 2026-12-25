@@ -340,6 +340,10 @@ namespace gbe {
     uint32_t fast_relaxed_math : 1;
 
   protected:
+    /*! Delete the kernels and constants */
+    void clear(void);
+    /*! A branch did not reach its target in the last compileKernel() */
+    bool branchTooLong;
     /*! Compile a kernel */
     virtual Kernel *compileKernel(const ir::Unit &unit, const std::string &name,
                                   bool relaxMath, int profiling) = 0;

@@ -983,6 +983,17 @@ namespace gbe
   ALU2_BRA(BRD)
   ALU2_BRA(BRC)
 
+  bool GenEncoder::jumpOutOfRange(uint32_t insnID, int32_t distance) {
+    if (distance > -32769 && distance < 32768)
+      return false;
+    const GenNativeInstruction &insn = *(GenNativeInstruction *)&this->store[insnID];
+    if (insn.header.opcode != GEN_OPCODE_JMPI)
+      return true;
+    // patchJMPI() turns the NOP behind it into an addition to the IP.
+    return insn.header.predicate_control != GEN_PREDICATE_NONE &&
+           ((GenNativeInstruction *)&this->store[insnID + 2])->header.opcode != GEN_OPCODE_NOP;
+  }
+
   // jip is the distance between jump instruction and jump-target. we have handled
   // pre/post-increment in patchJMPI() function body
   void GenEncoder::patchJMPI(uint32_t insnID, int32_t jip, int32_t uip) {
@@ -1025,7 +1036,6 @@ namespace gbe
       // for all the branching instruction. And need to adjust the distance
       // for those branch instruction's start point and end point contains
       // this instruction.
-      GBE_ASSERT(((GenNativeInstruction *)&this->store[insnID+2])->header.opcode == GEN_OPCODE_NOP);
       insn.header.opcode = GEN_OPCODE_ADD;
       this->setDst(&insn, GenRegister::ip());
       this->setSrc0(&insn, GenRegister::ip());
@@ -1038,6 +1048,8 @@ namespace gbe
       GBE_ASSERT(insnID < this->store.size());
       insn2.header.predicate_control = GEN_PREDICATE_NONE;
       insn2.header.opcode = GEN_OPCODE_ADD;
+      insn2.gen7_insn.header.execution_size = GEN_WIDTH_1;
+      insn2.gen7_insn.header.mask_control = 1; // whatever the first channel does
       this->setDst(&insn2, GenRegister::ip());
       this->setSrc0(&insn2, GenRegister::ip());
       this->setSrc1(&insn2, GenRegister::immd((jip - 2) * 8));

@@ -51,6 +51,7 @@ namespace gbe
     REGISTER_SPILL_FAIL,
     REGISTER_SPILL_NO_SPACE,
     OUT_OF_RANGE_IF_ENDIF,
+    OUT_OF_RANGE_JUMP,
   } CompileErrorCode;
 
   /*! Context is the helper structure to build the Gen ISA or simulation code
@@ -229,6 +230,9 @@ namespace gbe
     bool relaxMath;
     bool getIFENDIFFix(void) const { return ifEndifFix; }
     void setIFENDIFFix(bool fix) { ifEndifFix = fix; }
+    /*! Leave room behind every jump for one that goes further than 16 bits */
+    bool getLongJumps(void) const { return longJumps; }
+    void setLongJumps(bool b) { longJumps = b; }
     bool getProfilingMode(void) const { return inProfilingMode; }
     void setProfilingMode(bool b) { inProfilingMode = b; }
     CompileErrorCode getErrCode() { return errCode; }
@@ -249,6 +253,7 @@ namespace gbe
   private:
     CompileErrorCode errCode;
     bool ifEndifFix;
+    bool longJumps;
     bool inProfilingMode;
     uint32_t regSpillTick;
     const char* asmFileName;

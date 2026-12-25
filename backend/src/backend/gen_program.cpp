@@ -227,6 +227,7 @@ namespace gbe {
 
     ctx->setASMFileName(this->asm_file_name);
 
+    this->branchTooLong = false;
     for (; codeGen < codeGenNum; ++codeGen) {
       const uint32_t simdWidth = codeGenStrategy[codeGen].simdWidth;
       const bool limitRegisterPressure = codeGenStrategy[codeGen].limitRegisterPressure;
@@ -245,13 +246,17 @@ namespace gbe {
         break;
       }
       simdFn->getImageSet()->clearInfo();
+      if (ctx->getErrCode() == OUT_OF_RANGE_IF_ENDIF || ctx->getErrCode() == OUT_OF_RANGE_JUMP)
+        this->branchTooLong = true;
       // If we get a out of range if/endif error.
       // We need to set the context to if endif fix mode and restart the previous compile.
       if ( ctx->getErrCode() == OUT_OF_RANGE_IF_ENDIF && !ctx->getIFENDIFFix() ) {
         ctx->setIFENDIFFix(true);
         codeGen--;
-      } else
-        GBE_ASSERT(!(ctx->getErrCode() == OUT_OF_RANGE_IF_ENDIF && ctx->getIFENDIFFix()));
+      } else if (ctx->getErrCode() == OUT_OF_RANGE_JUMP && !ctx->getLongJumps()) {
+        ctx->setLongJumps(true);
+        codeGen--;
+      }
     }
 
     //GBE_ASSERTM(kernel != NULL, "Fail to compile kernel, may need to increase reserved registers for spilling.");

@@ -88,6 +88,10 @@ namespace ir {
     bool getInProfilingMode(void) const { return inProfilingMode; }
     void setValid(bool value) { valid = value; }
     bool getValid() { return valid; }
+    /*! Branches may use the IF/ELSE/WHILE instructions, which only reach 32767
+     *  units of 8 bytes. Off: every branch is a jump */
+    void setStructurize(bool value) { structurize = value; }
+    bool getStructurize() const { return structurize; }
     void setOclVersion(uint32_t version) { oclVersion = version; }
     uint32_t getOclVersion() const { return oclVersion; }
   private:
@@ -100,6 +104,7 @@ namespace ir {
     GBE_CLASS(Unit);
     uint32_t oclVersion;
     bool valid;
+    bool structurize;
     bool inProfilingMode;
   };
 

@@ -730,7 +730,6 @@ namespace ir {
         if((*iter)->canBeHandled == false)
         {
           p->canBeHandled = false;
-          break;
         }
         p->insnNum += (*iter)->insnNum;
         iter++;

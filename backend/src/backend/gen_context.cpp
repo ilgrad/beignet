@@ -53,6 +53,7 @@ namespace gbe
     this->ra = NULL;
     this->asmFileName = NULL;
     this->ifEndifFix = false;
+    this->longJumps = false;
     this->regSpillTick = 0;
     this->inProfilingMode = false;
   }
@@ -129,6 +130,10 @@ namespace gbe
       const LabelIndex label = pair.first;
       const int32_t insnID = pair.second;
       const int32_t targetID = labelPos.find(label)->second;
+      if (p->jumpOutOfRange(insnID, targetID - insnID)) {
+        errCode = OUT_OF_RANGE_JUMP;
+        return false;
+      }
       p->patchJMPI(insnID, (targetID - insnID), 0);
     }
     for (auto pair : branchPos3) {

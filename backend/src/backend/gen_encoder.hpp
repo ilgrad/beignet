@@ -250,6 +250,7 @@ namespace gbe
 
     /*! Patch JMPI/BRC/BRD (located at index insnID) with the given jump distance */
     virtual void patchJMPI(uint32_t insnID, int32_t jip, int32_t uip);
+    virtual bool jumpOutOfRange(uint32_t insnID, int32_t distance);
 
     ////////////////////////////////////////////////////////////////////////
     // Helper functions to encode

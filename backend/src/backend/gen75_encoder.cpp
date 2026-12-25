@@ -231,6 +231,11 @@ namespace gbe
     alu2(this, GEN_OPCODE_JMPI, GenRegister::ip(), GenRegister::ip(), src);
   }
 
+  bool Gen75Encoder::jumpOutOfRange(uint32_t insnID, int32_t distance) {
+    const GenNativeInstruction &insn = *(GenNativeInstruction *)&this->store[insnID];
+    return insn.header.opcode != GEN_OPCODE_JMPI && (distance < -32768 || distance > 32767);
+  }
+
   void Gen75Encoder::patchJMPI(uint32_t insnID, int32_t jip, int32_t uip) {
     GenNativeInstruction &insn = *(GenNativeInstruction *)&this->store[insnID];
     GBE_ASSERT(insnID < this->store.size());
