@@ -131,7 +131,7 @@ namespace gbe
     typedef const value_type& const_reference;
     typedef std::size_t size_type;
     typedef std::ptrdiff_t difference_type;
-    typedef typename std::allocator<void>::const_pointer void_allocator_ptr;
+    typedef const void* void_allocator_ptr;
     template<typename U>
     struct rebind { typedef Allocator<U> other; };
 

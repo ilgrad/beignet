@@ -34,6 +34,7 @@
 
 #include "llvm/llvm_gen_backend.hpp"
 #include "ir/unit.hpp"
+#include "llvm/IR/NoFolder.h"
 #include "sys/map.hpp"
 
 using namespace llvm;
@@ -42,6 +43,10 @@ namespace gbe
 {
   bool isKernelFunction(const llvm::Function &F) {
     bool bKernel = false;
+    // clang 21 and newer put the body of a kernel into this function, with the
+    // same metadata; the kernel itself calls it and gets it inlined.
+    if (F.getName().starts_with("__clang_ocl_kern_imp_"))
+      return false;
 #if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 39
     bKernel = F.getMetadata("kernel_arg_name") != NULL;
 #else
@@ -101,6 +106,7 @@ namespace gbe
         if (elemNum == 3) elemNum = 4; // OCL spec
         return elemNum * getTypeByteSize(unit, VecTy->getElementType());
       }
+      case Type::TargetExtTyID:
       case Type::PointerTyID:
       case Type::IntegerTyID:
       case Type::FloatTyID:
@@ -128,6 +134,8 @@ namespace gbe
   {
     switch (Ty->getTypeID()) {
       case Type::VoidTyID:    NOT_SUPPORTED;
+      // images and samplers: spirv.Image, spirv.Sampler
+      case Type::TargetExtTyID:
       case Type::PointerTyID: return unit.getPointerSize();
       case Type::IntegerTyID:
       {
@@ -182,9 +190,7 @@ namespace gbe
 
   Type* getEltType(Type* eltTy, uint32_t index) {
     Type *elementType = NULL;
-    if (PointerType* ptrType = dyn_cast<PointerType>(eltTy))
-      elementType = ptrType->getElementType();
-    else if(ArrayType * arrTy = dyn_cast<ArrayType>(eltTy))
+    if(ArrayType * arrTy = dyn_cast<ArrayType>(eltTy))
       elementType = arrTy->getElementType();
     else if(FixedVectorType * vecTy = dyn_cast<FixedVectorType>(eltTy))
       elementType = vecTy->getElementType();
@@ -221,6 +227,12 @@ namespace gbe
     return offset;
   }
 
+  /*! The first GEP index steps over whole source elements */
+  static uint32_t getGEPStride(const ir::Unit &unit, Type *elementType) {
+    const uint32_t size = getTypeByteSize(unit, elementType);
+    return size + getPadding(size, getAlignmentByte(unit, elementType));
+  }
+
   class GenRemoveGEPPasss : public FunctionPass
   {
 
@@ -248,12 +260,9 @@ namespace gbe
     {
       bool changedAnyBlock = false;
         for (BasicBlock &BB : F) {
-      iplist<Instruction>::iterator I = BB.getInstList().begin();
-      for (auto nextI = I, E = --BB.getInstList().end(); I != E; I = nextI) {
-        iplist<Instruction>::iterator I = nextI++;
-        if(GetElementPtrInst* gep = dyn_cast<GetElementPtrInst>(&*I))
+      for (Instruction &I : make_early_inc_range(BB))
+        if(GetElementPtrInst* gep = dyn_cast<GetElementPtrInst>(&I))
           changedAnyBlock = (simplifyGEPInstructions(gep) | changedAnyBlock);
-      }
         }
       return changedAnyBlock;
     }
@@ -263,111 +272,49 @@ namespace gbe
 
   bool GenRemoveGEPPasss::simplifyGEPInstructions(GetElementPtrInst* GEPInst)
   {
-    const uint32_t ptrSize = unit.getPointerSize();
-    Value* parentPointer = GEPInst->getOperand(0);
-    Type* eltTy = parentPointer ? parentPointer->getType() : NULL;
-    if(!eltTy)
-      return false;
-
-    Value* currentAddrInst = 
-      new PtrToIntInst(parentPointer, IntegerType::get(GEPInst->getContext(), ptrSize), "", GEPInst);
-
+    // No folding: the address of a global must stay an instruction, because
+    // constant expressions have already been expanded when this pass runs.
+    IRBuilder<NoFolder> B(GEPInst);
+    Type *intPtrTy = B.getIntNTy(unit.getPointerSize());
+    Value *addr = B.CreatePtrToInt(GEPInst->getPointerOperand(), intPtrTy);
+    // Type the current index selects from. The first index has none: it steps
+    // over whole source elements.
+    Type *eltTy = NULL;
     int32_t constantOffset = 0;
 
-    for(uint32_t op=1; op<GEPInst->getNumOperands(); ++op)
-    {
-      int32_t TypeIndex;
-      ConstantInt* ConstOP = dyn_cast<ConstantInt>(GEPInst->getOperand(op));
-      if (ConstOP != NULL) {
-        TypeIndex = ConstOP->getZExtValue();
-        constantOffset += getGEPConstOffset(unit, eltTy, TypeIndex);
-      }
-      else {
-        // we only have array/vectors here, 
-        // therefore all elements have the same size
-        TypeIndex = 0;
-
-        Type* elementType = getEltType(eltTy);
-
-        uint32_t size = getTypeByteSize(unit, elementType);
-
-        //add padding
-        uint32_t align = getAlignmentByte(unit, elementType);
-        size += getPadding(size, align);
-
-
-        Value *operand = GEPInst->getOperand(op); 
-
-        if(!operand)
-          continue;
-#if 0
-        //HACK TODO: Inserted by type replacement.. this code could break something????
-        if(getTypeByteSize(unit, operand->getType())>4)
-        {
-          GBE_ASSERTM(false, "CHECK IT");
-          operand->dump();
-
-          //previous instruction is sext or zext instr. ignore it
-          CastInst *cast = dyn_cast<CastInst>(operand);
-          if(cast && (isa<ZExtInst>(operand) || isa<SExtInst>(operand)))
-          {
-            //hope that CastInst is a s/zext
-            operand = cast->getOperand(0);
-          }
-          else
-          {
-            //trunctate
-            operand = 
-              new TruncInst(operand, 
-                  IntegerType::get(GEPInst->getContext(), 
-                    ptrSize), 
-                  "", GEPInst);
-          }
+    for (uint32_t op = 1; op < GEPInst->getNumOperands(); ++op) {
+      Value *index = GEPInst->getOperand(op);
+      Type *nextTy;
+      if (ConstantInt *c = dyn_cast<ConstantInt>(index)) {
+        const int32_t i = c->getSExtValue();
+        if (eltTy == NULL) {
+          nextTy = GEPInst->getSourceElementType();
+          constantOffset += i * (int32_t)getGEPStride(unit, nextTy);
+        } else {
+          nextTy = getEltType(eltTy, i);
+          constantOffset += getGEPConstOffset(unit, eltTy, i);
         }
-#endif
-        Value* tmpOffset = operand;
+      } else {
+        // only arrays and vectors here, all elements have the same size
+        nextTy = eltTy ? getEltType(eltTy) : GEPInst->getSourceElementType();
+        const uint32_t size = getGEPStride(unit, nextTy);
+        Value *offset = B.CreateSExtOrTrunc(index, intPtrTy);
         if (size != 1) {
-          if (isPowerOf<2>(size)) {
-            Constant* shiftAmnt =
-              ConstantInt::get(IntegerType::get(GEPInst->getContext(), ptrSize), logi2(size));
-            tmpOffset = BinaryOperator::Create(Instruction::Shl, operand, shiftAmnt,
-                                           "", GEPInst);
-          } else{
-            Constant* sizeConst =
-              ConstantInt::get(IntegerType::get(GEPInst->getContext(), ptrSize), size);
-            tmpOffset = BinaryOperator::Create(Instruction::Mul, sizeConst, operand,
-                                           "", GEPInst);
-          }
+          if (isPowerOf<2>(size))
+            offset = B.CreateShl(offset, logi2(size));
+          else
+            offset = B.CreateMul(ConstantInt::get(intPtrTy, size), offset);
         }
-        currentAddrInst = 
-          BinaryOperator::Create(Instruction::Add, currentAddrInst, tmpOffset,
-              "", GEPInst);
+        addr = B.CreateAdd(addr, offset);
       }
-
-      //step down in type hirachy
-      eltTy = getEltType(eltTy, TypeIndex);
+      eltTy = nextTy;
     }
 
-    //insert addition of new offset before GEPInst when it is not zero
-    if (constantOffset != 0) {
-      Constant* newConstOffset =
-        ConstantInt::get(IntegerType::get(GEPInst->getContext(),
-              ptrSize),
-            constantOffset);
-      currentAddrInst =
-        BinaryOperator::Create(Instruction::Add, currentAddrInst,
-            newConstOffset, "", GEPInst);
-    }
+    if (constantOffset != 0)
+      addr = B.CreateAdd(addr, ConstantInt::get(intPtrTy, (int64_t)constantOffset, true));
 
-    //convert offset to ptr type (nop)
-    IntToPtrInst* intToPtrInst = 
-      new IntToPtrInst(currentAddrInst,GEPInst->getType(),"", GEPInst);
-
-    //replace uses of the GEP instruction with the newly calculated pointer
-    GEPInst->replaceAllUsesWith(intToPtrInst);
-    GEPInst->dropAllReferences();
+    GEPInst->replaceAllUsesWith(B.CreateIntToPtr(addr, GEPInst->getType()));
     GEPInst->eraseFromParent();
-
     return true;
   }
 
@@ -391,7 +338,7 @@ namespace gbe
      * width and on vectors, so reduce everything else to scalar i32 calls. */
     static Value *bitCount32(IRBuilder<> &B, Intrinsic::ID id, Value *x32) {
       Module *M = B.GetInsertBlock()->getModule();
-      Function *F = Intrinsic::getDeclaration(M, id, {B.getInt32Ty()});
+      Function *F = Intrinsic::getOrInsertDeclaration(M, id, {B.getInt32Ty()});
       if (id == Intrinsic::ctpop) return B.CreateCall(F, {x32});
       return B.CreateCall(F, {x32, B.getFalse()});  // defined for 0: 32
     }
@@ -450,6 +397,36 @@ namespace gbe
       if (II->getIntrinsicID() == Intrinsic::ctpop) return w != 32;
       return w == 64;
     }
+    /* Test the bits of a float against the classes in "test" */
+    static Value *lowerFPClass(IRBuilder<> &B, Value *x, FPClassTest test) {
+      Type *FTy = x->getType();
+      const fltSemantics &sem = FTy->getScalarType()->getFltSemantics();
+      Type *ITy = FTy->getWithNewBitWidth(FTy->getScalarSizeInBits());
+      auto K = [&](const APInt &v) { return ConstantInt::get(ITy, v); };
+      const APInt inf = APFloat::getInf(sem).bitcastToAPInt();
+      const APInt quiet = APFloat::getQNaN(sem).bitcastToAPInt();
+      const APInt normal = APFloat::getSmallestNormalized(sem).bitcastToAPInt();
+      const APInt one(inf.getBitWidth(), 1);
+      Value *bits = B.CreateBitCast(x, ITy);
+      Value *mag = B.CreateAnd(bits, K(APInt::getSignedMaxValue(inf.getBitWidth())));
+      Value *neg = B.CreateICmpSLT(bits, Constant::getNullValue(ITy));
+      Value *res = Constant::getNullValue(neg->getType());
+      // magnitudes in [from, to): of either sign, or only of the one asked for
+      auto range = [&](const APInt &from, const APInt &to, bool ifNeg, bool ifPos) {
+        if (!ifNeg && !ifPos) return;
+        Value *in = B.CreateICmpULT(B.CreateSub(mag, K(from)), K(to - from));
+        if (!ifPos) in = B.CreateAnd(in, neg);
+        if (!ifNeg) in = B.CreateAnd(in, B.CreateNot(neg));
+        res = B.CreateOr(res, in);
+      };
+      range(APInt(inf.getBitWidth(), 0), one, test & fcNegZero, test & fcPosZero);
+      range(one, normal, test & fcNegSubnormal, test & fcPosSubnormal);
+      range(normal, inf, test & fcNegNormal, test & fcPosNormal);
+      range(inf, inf + 1, test & fcNegInf, test & fcPosInf);
+      range(inf + 1, quiet, test & fcSNan, test & fcSNan);
+      range(quiet, APInt::getSignedMinValue(inf.getBitWidth()), test & fcQNan, test & fcQNan);
+      return res;
+    }
     static Value *lowerIntrinsic(IntrinsicInst *II) {
       switch (II->getIntrinsicID()) {
         case Intrinsic::ctpop: case Intrinsic::ctlz: case Intrinsic::cttz:
@@ -493,10 +470,56 @@ namespace gbe
           Value *sgn = B.CreateAnd(B.CreateBitCast(b, ITy), ConstantInt::get(ITy, sign));
           return B.CreateBitCast(B.CreateOr(mag, sgn), FTy);
         }
+        case Intrinsic::uadd_sat: {
+          Value *s = B.CreateAdd(a, b);
+          return B.CreateSelect(B.CreateICmpULT(s, a), Constant::getAllOnesValue(a->getType()), s);
+        }
+        case Intrinsic::usub_sat:
+          return B.CreateSelect(B.CreateICmpUGT(a, b), B.CreateSub(a, b),
+                                Constant::getNullValue(a->getType()));
+        case Intrinsic::sadd_sat:
+        case Intrinsic::ssub_sat: {
+          Type *Ty = a->getType();
+          const unsigned w = Ty->getScalarSizeInBits();
+          const bool add = II->getIntrinsicID() == Intrinsic::sadd_sat;
+          Value *s = add ? B.CreateAdd(a, b) : B.CreateSub(a, b);
+          Value *signs = B.CreateAnd(B.CreateXor(a, s), B.CreateXor(b, add ? s : a));
+          Value *overflow = B.CreateICmpSLT(signs, Constant::getNullValue(Ty));
+          Value *limit = B.CreateXor(B.CreateAShr(a, w - 1),
+                                     ConstantInt::get(Ty, APInt::getSignedMaxValue(w)));
+          return B.CreateSelect(overflow, limit, s);
+        }
+        case Intrinsic::scmp:
+        case Intrinsic::ucmp: {
+          const bool sgn = II->getIntrinsicID() == Intrinsic::scmp;
+          Value *gt = sgn ? B.CreateICmpSGT(a, b) : B.CreateICmpUGT(a, b);
+          Value *lt = sgn ? B.CreateICmpSLT(a, b) : B.CreateICmpULT(a, b);
+          Type *Ty = II->getType();
+          return B.CreateSelect(gt, ConstantInt::get(Ty, 1),
+                   B.CreateSelect(lt, Constant::getAllOnesValue(Ty), Constant::getNullValue(Ty)));
+        }
+        case Intrinsic::bitreverse: {
+          Type *Ty = a->getType();
+          const unsigned w = Ty->getScalarSizeInBits();
+          for (unsigned step = 1; step < w; step *= 2) {
+            Constant *mask = ConstantInt::get(Ty, APInt::getSplat(w, APInt::getLowBitsSet(2 * step, step)));
+            a = B.CreateOr(B.CreateAnd(B.CreateLShr(a, step), mask),
+                           B.CreateShl(B.CreateAnd(a, mask), step));
+          }
+          return a;
+        }
+        case Intrinsic::nearbyint:
+        case Intrinsic::roundeven:
+          return B.CreateUnaryIntrinsic(Intrinsic::rint, a);
+        case Intrinsic::is_fpclass:
+          return lowerFPClass(B, a, (FPClassTest)cast<ConstantInt>(b)->getZExtValue());
+        case Intrinsic::minimumnum:
+        case Intrinsic::maximumnum:
         case Intrinsic::minnum:
         case Intrinsic::maxnum: {
           // IEEE minNum/maxNum: if one operand is NaN, return the other.
-          bool isMin = II->getIntrinsicID() == Intrinsic::minnum;
+          bool isMin = II->getIntrinsicID() == Intrinsic::minnum ||
+                       II->getIntrinsicID() == Intrinsic::minimumnum;
           Value *pick = B.CreateSelect(isMin ? B.CreateFCmpOLT(a, b) : B.CreateFCmpOGT(a, b), a, b);
           return B.CreateSelect(B.CreateFCmpUNO(b, b), a, pick);
         }
@@ -511,6 +534,9 @@ namespace gbe
       for (auto &BB : F)
         for (auto &I : BB) {
           if (I.getOpcode() == Instruction::FNeg) worklist.push_back(&I);
+          // trunc to i1 keeps the lowest bit only, the Gen writer would test
+          // the whole value. InstCombine forms it from (x & 1) != 0.
+          else if (isa<TruncInst>(I) && I.getType()->isIntOrIntVectorTy(1)) worklist.push_back(&I);
           else if (IntrinsicInst *II = dyn_cast<IntrinsicInst>(&I)) {
             switch (II->getIntrinsicID()) {
               case Intrinsic::abs:
@@ -519,6 +545,12 @@ namespace gbe
               case Intrinsic::fshl: case Intrinsic::fshr:
               case Intrinsic::copysign:
               case Intrinsic::minnum: case Intrinsic::maxnum:
+              case Intrinsic::minimumnum: case Intrinsic::maximumnum:
+              case Intrinsic::uadd_sat: case Intrinsic::usub_sat:
+              case Intrinsic::sadd_sat: case Intrinsic::ssub_sat:
+              case Intrinsic::scmp: case Intrinsic::ucmp:
+              case Intrinsic::bitreverse: case Intrinsic::is_fpclass:
+              case Intrinsic::nearbyint: case Intrinsic::roundeven:
                 worklist.push_back(&I); break;
               case Intrinsic::ctpop: case Intrinsic::ctlz: case Intrinsic::cttz:
                 if (needsBitCountLowering(II)) worklist.push_back(&I);
@@ -534,10 +566,15 @@ namespace gbe
         Value *repl;
         if (IntrinsicInst *II = dyn_cast<IntrinsicInst>(I)) {
           repl = lowerIntrinsic(II);
+        } else if (isa<TruncInst>(I)) {
+          IRBuilder<> B(I);
+          Value *src = I->getOperand(0);
+          repl = B.CreateICmpNE(B.CreateAnd(src, ConstantInt::get(src->getType(), 1)),
+                                Constant::getNullValue(src->getType()));
         } else if (I->getOpcode() == Instruction::FNeg) {
           Value *src = I->getOperand(0);
           repl = BinaryOperator::Create(Instruction::FSub,
-                   ConstantFP::getNegativeZero(src->getType()), src, "", I);
+                   ConstantFP::getNegativeZero(src->getType()), src, "", I->getIterator());
           cast<Instruction>(repl)->copyFastMathFlags(I);
           repl->takeName(I);
         } else

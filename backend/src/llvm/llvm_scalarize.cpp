@@ -241,14 +241,8 @@ namespace gbe {
     assert(canGetComponent(v) && "getComponent called on unhandled vector");
 
     if (v && v->getType() && v->getType()->isVectorTy()) {
-      if (ConstantDataVector* c = dyn_cast<ConstantDataVector>(v)) {
-        return c->getElementAsConstant(component);
-      } else if (ConstantVector* c = dyn_cast<ConstantVector>(v)) {
-        return c->getOperand(component);
-      } else if (isa<ConstantAggregateZero>(v)) {
-        return Constant::getNullValue(GetBasicType(v));
-      } else if (isa<UndefValue>(v)) {
-        return UndefValue::get(GetBasicType(v));
+      if (Constant* c = dyn_cast<Constant>(v)) {
+        return c->getAggregateElement(component);
       } else {
         return vectorVals[v].getComponent(component);
       }
@@ -274,6 +268,16 @@ namespace gbe {
           case Intrinsic::ceil:
           case Intrinsic::trunc:
           case Intrinsic::fmuladd:
+          case Intrinsic::fma:
+          case Intrinsic::fabs:
+          case Intrinsic::floor:
+          case Intrinsic::rint:
+          case Intrinsic::sin:
+          case Intrinsic::cos:
+          case Intrinsic::exp2:
+          case Intrinsic::log2:
+          case Intrinsic::pow:
+          case Intrinsic::bswap:
               return true;
         }
     }
@@ -342,7 +346,7 @@ namespace gbe {
   bool Scalarize::canGetComponent(Value* v)
   {
     if (v && v->getType() && v->getType()->isVectorTy()) {
-      if (isa<ConstantDataVector>(v) || isa<ConstantVector>(v) || isa<ConstantAggregateZero>(v) || isa<UndefValue>(v)) {
+      if (isa<Constant>(v)) {
         return true;
       } else {
         assert((isa<Instruction>(v) || isa<Argument>(v)) && "Non-constant non-instuction?");
@@ -416,22 +420,14 @@ namespace gbe {
       if (! IsPerComponentOp(inst))
         NOT_IMPLEMENTED; //gla::UnsupportedFunctionality("Scalarize instruction on a non-per-component intrinsic");
 
-      // TODO: Assumption is that all per-component intrinsics have all their
-      // arguments be overloadable. Need to find some way to assert on this
-      // assumption. This is due to how getDeclaration operates; it only takes
-      // a list of types that fit overloadable slots.
-      SmallVector<Type*, 8> tys(1, GetBasicType(inst->getType()));
-
+      // All intrinsics in IsPerComponentOp have one overloaded type, the result.
+      Function* f = Intrinsic::getOrInsertDeclaration(module, intr->getIntrinsicID(),
+                                                      {GetBasicType(inst->getType())});
       // Call instructions have the decl as a last argument, so skip it
-      SmallVector<Value*, 8> _args;
-
-      for (ArrayRef<Value*>::iterator i = args.begin(), e = args.end() - 1; i != e; ++i) {
-        tys.push_back(GetBasicType((*i)->getType()));
-        _args.push_back(*i);
-      }
-
-      Function* f = Intrinsic::getDeclaration(module, intr->getIntrinsicID(), tys);
-      return CallInst::Create(f, _args);
+      CallInst* res = CallInst::Create(f, args.drop_back());
+      if (isa<FPMathOperator>(inst))
+        res->copyFastMathFlags(inst);
+      return res;
     }
 
     NOT_IMPLEMENTED; //gla::UnsupportedFunctionality("Currently unsupported instruction: ", inst->getOpcode(),

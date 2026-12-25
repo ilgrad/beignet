@@ -127,8 +127,8 @@ namespace gbe {
     if (!ptrA || !ptrB || (ASA != ASB)) return false;
 
     if(!isSimpleLoadStore(A) || !isSimpleLoadStore(B)) return false;
-    // Check that A and B are of the same type.
-    if (ptrA->getType() != ptrB->getType()) return false;
+    // Check that A and B are of the same type (pointers no longer tell).
+    if (getValueType(A) != getValueType(B)) return false;
 
     // Calculate the distance.
     const SCEV *ptrSCEVA = SE->getSCEV(ptrA);
@@ -140,7 +140,7 @@ namespace gbe {
     if (!constOffSCEV) return false;
 
     int64_t offset = constOffSCEV->getValue()->getSExtValue();
-    Type *Ty = cast<PointerType>(ptrA->getType())->getElementType();
+    Type *Ty = getValueType(A);
     // The Instructions are connsecutive if the size of the first load/store is
     // the same as the offset.
     int64_t sz = TD->getTypeStoreSize(Ty);
@@ -168,7 +168,6 @@ namespace gbe {
 #else
     MaybeAlign align = ld->getAlign();
 #endif
-    unsigned addrSpace = ld->getPointerAddressSpace();
     // insert before first load
     Builder.SetInsertPoint(ld);
 
@@ -186,7 +185,7 @@ namespace gbe {
     }
 
     FixedVectorType *vecTy = FixedVectorType::get(ld->getType(), size);
-    Value *vecPtr = Builder.CreateBitCast(newPtr, PointerType::get(vecTy, addrSpace));
+    Value *vecPtr = newPtr;
     LoadInst *vecValue = Builder.CreateLoad(vecTy, vecPtr);
     if (align) vecValue->setAlignment(*align);
 
@@ -358,8 +357,6 @@ namespace gbe {
     if(!st)
       return;
 
-    unsigned addrSpace = st->getPointerAddressSpace();
-
 #if LLVM_VERSION_MAJOR < 10
     unsigned align = st->getAlignment();
 #else
@@ -391,7 +388,7 @@ namespace gbe {
       newSPtr = Builder.CreateIntToPtr(newAddr, stPointer->getType());
     }
 
-    Value *newPtr = Builder.CreateBitCast(newSPtr, PointerType::get(vecTy, addrSpace));
+    Value *newPtr = newSPtr;
     StoreInst *newST = Builder.CreateStore(parent, newPtr);
     if (align) newST->setAlignment(*align);
   }

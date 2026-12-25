@@ -1379,6 +1379,13 @@ namespace gbe
               this->intervals[reg].isHole = true;
             }
           }
+          // The hole ends at the first write. A register that is written in two
+          // steps, such as the two halves of a SIMD16 32-bit multiplication, must
+          // not leave a second hole that overlaps the first one, or two values
+          // that are alive at the same time get the same register.
+          auto lastUse = blockIntervals.find(reg);
+          if (lastUse != blockIntervals.end())
+            lastUse->second.useID = -1;
         }
 
         // OK, a flag is used as a predicate or a conditional modifier

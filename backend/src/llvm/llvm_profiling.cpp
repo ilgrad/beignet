@@ -115,7 +115,7 @@ namespace gbe
 
     module = F.getParent();
     intTy = IntegerType::get(module->getContext(), 32);
-    ptrTy = Type::getInt32PtrTy(module->getContext(), 1);
+    ptrTy = PointerType::get(module->getContext(), 1);
     builder = new IRBuilder<>(module->getContext());
 
     /* alloc a new buffer ptr to collect the timestamps. */

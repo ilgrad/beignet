@@ -111,6 +111,7 @@ namespace gbe
            type->isHalfTy()    ||
            type->isIntegerTy() ||
            type->isDoubleTy()  ||
+           type->isTargetExtTy() ||  // images, samplers
            type->isPointerTy();
   }
 
@@ -164,7 +165,7 @@ namespace gbe
       return ir::TYPE_HALF;
     if (type->isDoubleTy() == true)
       return ir::TYPE_DOUBLE;
-    if (type->isPointerTy() == true) {
+    if (type->isPointerTy() || type->isTargetExtTy()) {
       if (ctx.getPointerSize() == ir::POINTER_32_BITS)
         return ir::TYPE_U32;
       else
@@ -216,7 +217,7 @@ namespace gbe
       return ir::FAMILY_DWORD;
     if (type == Type::getInt64Ty(type->getContext()) || type->isDoubleTy())
       return ir::FAMILY_QWORD;
-    if (type->isPointerTy())
+    if (type->isPointerTy() || type->isTargetExtTy())
       return ctx.getPointerFamily();
     ctx.getUnit().setValid(false);
     return ir::FAMILY_BOOL;
@@ -271,14 +272,9 @@ namespace gbe
   }
 
   static Constant *extractConstantElem(Constant *CPV, uint32_t index) {
-    ConstantVector *CV = dyn_cast<ConstantVector>(CPV);
-    GBE_ASSERT(CV != NULL);
-#if GBE_DEBUG
-    const uint32_t elemNum = CV->getNumOperands();
-    GBE_ASSERTM(index < elemNum, "Out-of-bound constant vector access");
-#endif /* GBE_DEBUG */
-    CPV = cast<Constant>(CV->getOperand(index));
-    return CPV;
+    Constant *elem = CPV->getAggregateElement(index);
+    GBE_ASSERTM(elem != NULL, "Out-of-bound constant vector access");
+    return elem;
   }
 
 #define TYPESIZE(TYPE,VECT,SZ) else if( name == std::string(#TYPE).append(" __attribute__((ext_vector_type("#VECT")))") ) return VECT*SZ;
@@ -357,15 +353,9 @@ namespace gbe
       GBE_ASSERT(! (isa<Constant>(value) && !isa<GlobalValue>(value)));
       Type *type = value->getType();
       auto typeID = type->getTypeID();
-      if (typeID == Type::PointerTyID)
-      {
-        Type *eltTy = dyn_cast<PointerType>(type)->getElementType();
-        if (eltTy->isStructTy()) {
-          StructType *strTy = dyn_cast<StructType>(eltTy);
-          if (!strTy->isLiteral() && strTy->getName().data() &&
-              strstr(strTy->getName().data(), "sampler"))
-            type = Type::getInt32Ty(value->getContext());
-        }
+      if (TargetExtType *ext = dyn_cast<TargetExtType>(type)) {
+        if (ext->getName() == "spirv.Sampler")
+          type = Type::getInt32Ty(value->getContext());
       }
       switch (typeID) {
         case Type::IntegerTyID:
@@ -373,6 +363,7 @@ namespace gbe
         case Type::HalfTyID:
         case Type::DoubleTyID:
         case Type::PointerTyID:
+        case Type::TargetExtTyID:
           GBE_ASSERT(index == 0);
           return this->_newScalar(value, key, type, index, uniform);
           break;
@@ -449,7 +440,7 @@ namespace gbe
       getRealValue(value, index);
 
       Constant *CPV = dyn_cast<Constant>(value);
-      if(CPV && dyn_cast<ConstantVector>(CPV))
+      if(CPV && CPV->getType()->isVectorTy())
         CPV = extractConstantElem(CPV, index);
       return (CPV && (isa<UndefValue>(CPV)));
     }
@@ -1047,7 +1038,7 @@ namespace gbe
     }
 
     if (isa<ConstantPointerNull>(ptr)) {
-      PointerType *ty = PointerType::get(ptr->getType(), 0);
+      PointerType *ty = PointerType::get(ptr->getContext(), 0);
       return ConstantPointerNull::get(ty);
     }
 
@@ -1064,7 +1055,7 @@ namespace gbe
           return ConstantPointerNull::get(ty);
         }
       } else {
-          PointerType *ty = PointerType::get(ptr->getType(), 0);
+          PointerType *ty = PointerType::get(ptr->getContext(), 0);
           return ConstantPointerNull::get(ty);
       }
     }
@@ -1073,7 +1064,7 @@ namespace gbe
 
     // we may not find the ptr, as it may be uninitialized
     if (iter == pointerOrigMap.end()) {
-      PointerType *ty = PointerType::get(ptr->getType(), 0);
+      PointerType *ty = PointerType::get(ptr->getContext(), 0);
       return ConstantPointerNull::get(ty);
     }
 
@@ -1227,7 +1218,7 @@ namespace gbe
       return new_bti;
     }
 
-    if (origin->getName().equals(StringRef("__gen_ocl_profiling_buf"))) {
+    if (origin->getName() == "__gen_ocl_profiling_buf") {
       new_bti = btiBase;
       incBtiBase();
     }
@@ -1285,9 +1276,7 @@ namespace gbe
   }
 
   void GenWriter::assignBti(Function &F) {
-    Module::GlobalListType &globalList = const_cast<Module::GlobalListType &> (TheModule->getGlobalList());
-    for(auto i = globalList.begin(); i != globalList.end(); i ++) {
-      GlobalVariable &v = *i;
+    for(GlobalVariable &v : const_cast<Module *>(TheModule)->globals()) {
       if(!v.isConstantUsed()) continue;
 
       BtiMap.insert(std::make_pair(&v, getNewBti(&v, false)));
@@ -1399,10 +1388,10 @@ namespace gbe
           // newLocBase = (pointer - origin) + base_start
           Value *diff = Builder.CreateSub(v1, v2);
           Value *newLocBase = Builder.CreateAdd(v3, diff);
-          newLocBase = Builder.CreateIntToPtr(newLocBase, Type::getInt32PtrTy(ptr->getContext()));
+          newLocBase = Builder.CreateIntToPtr(newLocBase, PointerType::get(ptr->getContext(), 0));
           // newLocBti = (pointer - origin) + bti_start
           Value *newLocBti = Builder.CreateAdd(v4, diff);
-          newLocBti = Builder.CreateIntToPtr(newLocBti, Type::getInt32PtrTy(ptr->getContext()));
+          newLocBti = Builder.CreateIntToPtr(newLocBti, PointerType::get(ptr->getContext(), 0));
 
           // later GenWriter instruction translation needs this map info
           BtiValueMap.insert(std::make_pair(newLocBti, ConstantInt::get(Type::getInt32Ty(ptr->getContext()), BTI_PRIVATE)));
@@ -1412,8 +1401,8 @@ namespace gbe
           pointerBaseMap.insert(std::make_pair(newLocBase, ConstantPointerNull::get(cast<PointerType>(pointerOp->getType()))));
 
           if (isLoad) {
-            Value *loadedBase = Builder.CreateLoad(newLocBase->getType()->getPointerElementType(), newLocBase);
-            Value *loadedBti = Builder.CreateLoad(newLocBti->getType()->getPointerElementType(), newLocBti);
+            Value *loadedBase = Builder.CreateLoad(Builder.getInt32Ty(), newLocBase);
+            Value *loadedBti = Builder.CreateLoad(Builder.getInt32Ty(), newLocBti);
 
             BtiValueMap.insert(std::make_pair(theUser, loadedBti));
             pointerBaseMap.insert(std::make_pair(theUser, loadedBase));
@@ -1441,9 +1430,7 @@ namespace gbe
 
     std::vector<Value *> revisit;
     // GlobalVariable
-    Module::GlobalListType &globalList = const_cast<Module::GlobalListType &> (TheModule->getGlobalList());
-    for(auto i = globalList.begin(); i != globalList.end(); i ++) {
-      GlobalVariable &v = *i;
+    for(GlobalVariable &v : const_cast<Module *>(TheModule)->globals()) {
       if(!v.isConstantUsed()) continue;
       findPointerEscape(&v, mixedPtr, true, revisit);
     }
@@ -1501,9 +1488,9 @@ namespace gbe
       IRBuilder<> Builder(&entry);
       Builder.SetInsertPoint(&*bbIter);
 
-      PointerType * AITy = cast<AllocaInst>(base)->getType();
-      Value * btiArray = Builder.CreateAlloca(AITy->getElementType(), ArraySize, base->getName() + ".bti");
-      Value * pointerBaseArray = Builder.CreateAlloca(AITy->getElementType(), ArraySize, base->getName() + ".pointer-base");
+      Type * AITy = cast<AllocaInst>(base)->getAllocatedType();
+      Value * btiArray = Builder.CreateAlloca(AITy, ArraySize, base->getName() + ".bti");
+      Value * pointerBaseArray = Builder.CreateAlloca(AITy, ArraySize, base->getName() + ".pointer-base");
 
       processPointerArray(base, btiArray, pointerBaseArray);
     }
@@ -1521,34 +1508,21 @@ namespace gbe
     Type::TypeID id = type->getTypeID();
 
     GBE_ASSERT(c);
-    if (isa<ConstantExpr>(c)) {
-      const ConstantExpr *expr = dyn_cast<ConstantExpr>(c);
-      Value *pointer = expr->getOperand(0);
-      if (expr->getOpcode() == Instruction::GetElementPtr) {
-        uint32_t constantOffset = 0;
-        Type* EltTy = pointer->getType();
-        for(uint32_t op=1; op<expr->getNumOperands(); ++op) {
-            int32_t TypeIndex;
-            ConstantInt* ConstOP = dyn_cast<ConstantInt>(expr->getOperand(op));
-            GBE_ASSERTM(ConstOP != NULL, "must be constant index");
-            TypeIndex = ConstOP->getZExtValue();
-            GBE_ASSERT(TypeIndex >= 0);
-            constantOffset += getGEPConstOffset(unit, pointer->getType(), TypeIndex);
-            EltTy = getEltType(EltTy, TypeIndex);
+    if (const ConstantExpr *expr = dyn_cast<ConstantExpr>(c)) {
+      if (type->isPointerTy()) {
+        // address inside another global: base plus constant offset
+        const DataLayout &DL = TheModule->getDataLayout();
+        APInt off(DL.getIndexTypeSizeInBits(type), 0);
+        const Value *base = c->stripAndAccumulateConstantOffsets(DL, off, true);
+        const uint32_t size = getTypeByteSize(unit, type);
+        if (isa<GlobalVariable>(base)) {
+          ir::Constant cc = unit.getConstantSet().getConstant(base->getName().str());
+          relocs.push_back(ir::RelocEntry(offset, cc.getOffset() + (uint32_t)off.getSExtValue()));
         }
-
-        ir::Constant cc = unit.getConstantSet().getConstant(pointer->getName().str());
-        unsigned int defOffset = cc.getOffset();
-        relocs.push_back(ir::RelocEntry(offset, defOffset + constantOffset));
-
-        uint32_t size = getTypeByteSize(unit, type);
         memset((char*)mem+offset, 0, size);
         offset += size;
-      } else if (expr->isCast()) {
-        Constant *constPtr = cast<Constant>(pointer);
-        getConstantData(constPtr, mem, offset, relocs);
-        offset += getTypeByteSize(unit, type);
-      }
+      } else if (expr->isCast())
+        getConstantData(cast<Constant>(expr->getOperand(0)), mem, offset, relocs);
       return;
     }
     if (isa<GlobalVariable>(c)) {
@@ -1617,10 +1591,9 @@ namespace gbe
         }
       case Type::TypeID::FixedVectorTyID:
         {
-          const ConstantDataSequential *cds = dyn_cast<ConstantDataSequential>(c);
           const FixedVectorType *vecTy = cast<FixedVectorType>(type);
-          GBE_ASSERT(cds);
-          getSequentialData(cds, mem, offset);
+          for (uint32_t i = 0; i < vecTy->getNumElements(); i++)
+            getConstantData(c->getAggregateElement(i), mem, offset, relocs);
           if(vecTy->getNumElements() == 3) // OCL spec require align to vec4
             offset += getTypeByteSize(unit, vecTy->getElementType());
           break;
@@ -1676,24 +1649,21 @@ namespace gbe
     return (addrSpace == 2 || addrSpace == 1 || addrSpace == 0);
   }
   void GenWriter::collectGlobalConstant(void) const {
-    const Module::GlobalListType &globalList = TheModule->getGlobalList();
     // The first pass just create the global variable constants
-    for(auto i = globalList.begin(); i != globalList.end(); i ++) {
-      const GlobalVariable &v = *i;
+    for(const GlobalVariable &v : TheModule->globals()) {
       const char *name = v.getName().data();
 
       vector<ir::RelocEntry> relocs;
 
       if(isProgramGlobal(v)) {
-        Type * type = v.getType()->getPointerElementType();
+        Type * type = v.getValueType();
         uint32_t size = getTypeByteSize(unit, type);
         uint32_t alignment = getAlignmentByte(unit, type);
         unit.newConstant(name, size, alignment);
       }
     }
     // the second pass to initialize the data
-    for(auto i = globalList.begin(); i != globalList.end(); i ++) {
-      const GlobalVariable &v = *i;
+    for(const GlobalVariable &v : TheModule->globals()) {
       const char *name = v.getName().data();
 
       if(isProgramGlobal(v)) {
@@ -1772,6 +1742,17 @@ namespace gbe
   ir::ImmediateIndex GenWriter::processConstantImmIndexImpl(Constant *CPV, int32_t index)
   {
     GBE_ASSERT(dyn_cast<ConstantExpr>(CPV) == NULL);
+
+    // Since LLVM 23 a splat vector may be a plain ConstantFP/ConstantInt
+    if (index >= 0 && CPV->getType()->isVectorTy())
+      return processConstantImmIndexImpl(extractConstantElem(CPV, index), 0);
+    if (CPV->getType()->isVectorTy() && !isa<ConstantDataSequential>(CPV) && !isa<ConstantVector>(CPV)) {
+      FixedVectorType *vecTy = cast<FixedVectorType>(CPV->getType());
+      vector<ir::ImmediateIndex> elems;
+      for (uint32_t i = 0; i < vecTy->getNumElements(); i++)
+        elems.push_back(processConstantImmIndexImpl(extractConstantElem(CPV, i), 0));
+      return ctx.newImmediate(elems, getType(ctx, vecTy->getElementType()));
+    }
 
     ConstantDataSequential *seq = dyn_cast<ConstantDataSequential>(CPV);
 
@@ -1943,6 +1924,7 @@ namespace gbe
       case Type::HalfTyID:
       case Type::DoubleTyID:
       case Type::PointerTyID:
+      case Type::TargetExtTyID:
         regTranslator.newScalar(value, key, 0, uniform);
         break;
       case Type::FixedVectorTyID:
@@ -1985,6 +1967,13 @@ namespace gbe
       }
       ctx.LOADI(dstType, reg, immIndex);
       return reg;
+    }
+
+    if (isa<ConstantExpr>(c)) {
+      // release builds have no asserts: fail the build instead of computing garbage
+      errs() << "beignet: unexpected constant expression: " << *c << "\n";
+      ctx.getUnit().setValid(false);
+      return ctx.reg(getFamily(getType(ctx, c->getType())));
     }
 
     const ir::ImmediateIndex immIndex = this->newImmediate(c, elemID);
@@ -2062,7 +2051,8 @@ namespace gbe
       Type *llvmType = PN->getType();
       const ir::Type type = getType(ctx, llvmType);
       Value *PHICopy = this->getPHICopy(PN);
-      const ir::Register dst = this->getRegister(PHICopy);
+      // PHICopy is only a key, never look into it
+      const ir::Register dst = regTranslator.getScalar(PHICopy);
       if (!isa<UndefValue>(IV)) {
 
         // Emit the MOV required by the PHI function. We do it simple and do not
@@ -2071,9 +2061,8 @@ namespace gbe
         Constant *CP = dyn_cast<Constant>(IV);
         if (CP) {
           GBE_ASSERT(isa<GlobalValue>(CP) == false);
-          ConstantVector *CPV = dyn_cast<ConstantVector>(CP);
-          if (CPV && dyn_cast<ConstantVector>(CPV) &&
-              isa<UndefValue>(extractConstantElem(CPV, 0)))
+          if (CP->getType()->isVectorTy() &&
+              isa<UndefValue>(extractConstantElem(CP, 0)))
             continue;
           ctx.MOV(type, dst, getRegister(CP));
         } else if (regTranslator.valueExists(IV,0) || dyn_cast<Constant>(IV)) {
@@ -2477,10 +2466,9 @@ namespace gbe
           PointerType *pointerType = dyn_cast<PointerType>(type);
           if(!pointerType)
             continue;
-          Type *pointed = pointerType->getElementType();
           // By value structure
           if (I->hasByValAttr()) {
-            const size_t structSize = getTypeByteSize(unit, pointed);
+            const size_t structSize = getTypeByteSize(unit, I->getParamByValType());
             ctx.input(argName, ir::FunctionArgument::STRUCTURE, reg, llvmInfo, structSize, getAlignmentByte(unit, type), 0);
           }
           // Regular user provided pointer (global, local or constant)
@@ -2488,7 +2476,7 @@ namespace gbe
             const uint32_t addr = pointerType->getAddressSpace();
             const ir::AddressSpace addrSpace = addressSpaceLLVMToGen(addr);
             const uint32_t ptrSize = getTypeByteSize(unit, type);
-            const uint32_t align = getAlignmentByte(unit, pointed);
+            const uint32_t align = I->getParamAlign().value_or(Align(16)).value();
               switch (addrSpace) {
               case ir::MEM_GLOBAL:
                 ctx.input(argName, ir::FunctionArgument::GLOBAL_POINTER, reg, llvmInfo, ptrSize, align, BtiMap.find(&*I)->second);
@@ -2980,9 +2968,7 @@ namespace gbe
   void GenWriter::allocateGlobalVariableRegister(Function &F)
   {
     // Allocate a address register for each global variable
-    const Module::GlobalListType &globalList = TheModule->getGlobalList();
-    for(auto i = globalList.begin(); i != globalList.end(); i ++) {
-      const GlobalVariable &v = *i;
+    for(const GlobalVariable &v : TheModule->globals()) {
       if(!v.isConstantUsed()) continue;
 
       ir::AddressSpace addrSpace = addressSpaceLLVMToGen(v.getType()->getAddressSpace());
@@ -3013,7 +2999,7 @@ namespace gbe
         } else if(addrSpace == ir::MEM_CONSTANT
                || addrSpace == ir::MEM_GLOBAL
                || v.isConstant()) {
-        if(v.getName().equals(StringRef("__gen_ocl_profiling_buf"))) {
+        if(v.getName() == "__gen_ocl_profiling_buf") {
           ctx.getUnit().getProfilingInfo()->setBTI(BtiMap.find(const_cast<GlobalVariable*>(&v))->second);
           regTranslator.newScalarProxy(ir::ocl::profilingbptr, const_cast<GlobalVariable*>(&v));
         } else {
@@ -3200,13 +3186,12 @@ namespace gbe
       }
     }
 
-    Function::BasicBlockListType &bbList = F.getBasicBlockList();
     for (std::vector<BasicBlock *>::iterator iter = sorted.begin(); iter != sorted.end(); ++iter) {
       (*iter)->removeFromParent();
     }
 
     for (std::vector<BasicBlock *>::reverse_iterator iter = sorted.rbegin(); iter != sorted.rend(); ++iter) {
-      bbList.push_back(*iter);
+      (*iter)->insertInto(&F);
     }
   }
 
@@ -3325,7 +3310,7 @@ namespace gbe
           index = 1;
         }
         if (c != NULL && isPowerOf<2>(c->getSExtValue())) {
-          c = ConstantInt::get(c->getType(), logi2(c->getZExtValue()));
+          c = ConstantInt::get(c->getContext(), APInt(c->getBitWidth(), logi2(c->getZExtValue())));
           if(index == 0)
             ctx.SHL(type, dst, src1, this->getRegister(c));
           else
@@ -3344,7 +3329,7 @@ namespace gbe
         //Only check divisor for DIV
         ConstantInt *c = dyn_cast<ConstantInt>(I.getOperand(1));
         if (c != NULL && isPowerOf<2>(c->getZExtValue())) {
-          c = ConstantInt::get(c->getType(), logi2(c->getZExtValue()));
+          c = ConstantInt::get(c->getContext(), APInt(c->getBitWidth(), logi2(c->getZExtValue())));
           ctx.SHR(getUnsignedType(ctx, I.getType()), dst, src0, this->getRegister(c));
         } else {
           ctx.DIV(getUnsignedType(ctx, I.getType()), dst, src0, src1);
@@ -3477,7 +3462,11 @@ namespace gbe
         }
         break;
       case ICmpInst::FCMP_UEQ:
-        ctx.NE(type, tmp, src0, src1);
+        // NE is also true for NaN, so "not NE" would lose the unordered case:
+        // unordered or equal is neither less nor greater
+        ctx.LT(type, tmp, src0, src1);
+        ctx.GT(type, tmp1, src0, src1);
+        ctx.OR(insnType, tmp, tmp, tmp1);
         ctx.XOR(insnType, dst, tmp, getRegister(cv));
         break;
       case ICmpInst::FCMP_UGT:
@@ -3763,7 +3752,7 @@ namespace gbe
     const ir::Type type = getType(ctx, I.getType());
 
     const ir::Register dst = this->getRegister(&I);
-    const ir::Register src = this->getRegister(copy);
+    const ir::Register src = regTranslator.getScalar(copy);
     ctx.MOV(type, dst, src);
     phiMap.insert(std::make_pair(dst, src));
   }
@@ -4270,7 +4259,7 @@ namespace gbe
     payloadNum++;
     payload.push_back(this->getRegister(I.getNewValOperand()));
     payloadNum++;
-    ir::Type type = getType(ctx, llvmPtr->getType()->getPointerElementType());
+    ir::Type type = getType(ctx, I.getCompareOperand()->getType());
     const ir::Tuple payloadTuple = payloadNum == 0 ?
                                    ir::Tuple(0) :
                                    ctx.arrayTuple(&payload[0], payloadNum);
@@ -4314,7 +4303,7 @@ namespace gbe
 
     payload.push_back(this->getRegister(I.getOperand(1)));
     payloadNum++;
-    ir::Type type = getType(ctx, llvmPtr->getType()->getPointerElementType());
+    ir::Type type = getType(ctx, I.getValOperand()->getType());
     const ir::Tuple payloadTuple = payloadNum == 0 ?
                                    ir::Tuple(0) :
                                    ctx.arrayTuple(&payload[0], payloadNum);
@@ -4365,7 +4354,7 @@ namespace gbe
       payload.push_back(this->getRegister(*(AI++)));
       payloadNum++;
     }
-    ir::Type type = getType(ctx, llvmPtr->getType()->getPointerElementType());
+    ir::Type type = getType(ctx, I.getType());
     const ir::Tuple payloadTuple = payloadNum == 0 ?
                                    ir::Tuple(0) :
                                    ctx.arrayTuple(&payload[0], payloadNum);
@@ -5487,17 +5476,11 @@ namespace gbe
 
             for (int n = 0; n < argNum; n++) {
               /* First, ignore %s, the strings are recorded and not passed to GPU. */
-              llvm::Constant* args = dyn_cast<llvm::ConstantExpr>(I.getOperand(n + 1));
-              llvm::Constant* args_ptr = NULL;
-              if (args)
-                args_ptr = dyn_cast<llvm::Constant>(args->getOperand(0));
-
-              if (args_ptr) {
-                ConstantDataSequential* fmt_arg = dyn_cast<ConstantDataSequential>(args_ptr->getOperand(0));
-                if (fmt_arg && fmt_arg->isCString()) {
-                  realArgNum--;
-                  continue;
-                }
+              StringRef str;
+              if (I.getOperand(n + 1)->getType()->isPointerTy() &&
+                  getConstantStringInfo(I.getOperand(n + 1), str)) {
+                realArgNum--;
+                continue;
               }
 
               Type * type = I.getOperand(n + 1)->getType();
@@ -5779,7 +5762,7 @@ namespace gbe
   }
   void GenWriter::emitAllocaInst(AllocaInst &I) {
     Value *src = I.getOperand(0);
-    Type *elemType = I.getType()->getElementType();
+    Type *elemType = I.getAllocatedType();
     ir::ImmediateIndex immIndex;
     uint32_t elementSize = getTypeByteSize(unit, elemType);
 
@@ -5967,7 +5950,7 @@ namespace gbe
     Value *llvmPtr = I.getPointerOperand();
     Value *llvmValues = getLoadOrStoreValue(I);
     Type *llvmType = llvmValues->getType();
-    dwAligned = (I.getAlignment() % 4) == 0;
+    dwAligned = (I.getAlign().value() % 4) == 0;
     addrSpace = addressSpaceLLVMToGen(llvmPtr->getType()->getPointerAddressSpace());
     const ir::Register pointer = writer->getRegister(llvmPtr);
     const ir::RegisterFamily pointerFamily = ctx.getPointerFamily();

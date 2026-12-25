@@ -40,6 +40,8 @@
 #include "ir/printf.hpp"
 #include "ir/unit.hpp"
 
+#include "llvm/Analysis/ValueTracking.h"
+
 using namespace llvm;
 
 namespace gbe
@@ -331,21 +333,10 @@ error:
     CallSite::arg_iterator CI_FMT = CS.arg_begin();
     int param_num = 0;
 
-    llvm::Constant* arg0 = dyn_cast<llvm::ConstantExpr>(*CI_FMT);
-    if(!arg0) {
+    StringRef fmt_str;
+    if (!getConstantStringInfo(*CI_FMT, fmt_str))
       return false;
-    }
-    llvm::Constant* arg0_ptr = dyn_cast<llvm::Constant>(arg0->getOperand(0));
-    if (!arg0_ptr) {
-      return false;
-    }
-
-    ConstantDataSequential* fmt_arg = dyn_cast<ConstantDataSequential>(arg0_ptr->getOperand(0));
-    if (!fmt_arg || !fmt_arg->isCString()) {
-      return false;
-    }
-
-    std::string fmt = fmt_arg->getAsCString().str();
+    std::string fmt = fmt_str.str();
     if (fmt.size() == 0)
       return false;
 
@@ -573,26 +564,11 @@ error:
       case Type::PointerTyID:
         switch (slot.state.conversion_specifier) {
           case PRINTF_CONVERSION_S: {
-            llvm::Constant* arg0 = dyn_cast<llvm::ConstantExpr>(arg);
-            if(!arg0) {
+            // the text up to the first NUL, as C prints it
+            StringRef str;
+            if (!getConstantStringInfo(arg, str))
               return false;
-            }
-            llvm::Constant* arg0_ptr = dyn_cast<llvm::Constant>(arg0->getOperand(0));
-            if (!arg0_ptr) {
-              return false;
-            }
-
-            ConstantDataSequential* fmt_arg = dyn_cast<ConstantDataSequential>(arg0_ptr->getOperand(0));
-            // A %s argument may contain an embedded NUL ("foo\0foo"); C
-            // semantics print up to the first one. isCString() rejects such
-            // strings, so accept any i8 string and truncate.
-            if (!fmt_arg || !fmt_arg->isString()) {
-              return false;
-            }
-            {
-              StringRef s = fmt_arg->getAsString();
-              slot.state.str = s.substr(0, s.find('\0')).str();
-            }
+            slot.state.str = str.str();
             return true;
           }
           case PRINTF_CONVERSION_P: {

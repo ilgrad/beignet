@@ -17,6 +17,8 @@
  */
 #include "immediate.hpp"
 
+#include <cmath>
+
 using namespace gbe;
 using namespace ir;
 

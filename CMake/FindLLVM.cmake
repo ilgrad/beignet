@@ -87,7 +87,13 @@ execute_process(
   OUTPUT_STRIP_TRAILING_WHITESPACE
 )
 
-if (LLVM_VERSION_NODOT VERSION_GREATER 38)
+if (LLVM_VERSION_NODOT VERSION_GREATER 170)
+execute_process(
+  COMMAND ${LLVM_CONFIG_EXECUTABLE} --libs --link-shared
+  OUTPUT_VARIABLE LLVM_MODULE_LIBS
+  OUTPUT_STRIP_TRAILING_WHITESPACE
+)
+elseif (LLVM_VERSION_NODOT VERSION_GREATER 38)
 execute_process(
   COMMAND ${LLVM_CONFIG_EXECUTABLE} --libs --link-static
   OUTPUT_VARIABLE LLVM_MODULE_LIBS
@@ -128,6 +134,11 @@ macro(add_one_lib name)
 	unset(CLANG_LIB CACHE)
 endmacro()
 
+if (LLVM_VERSION_NODOT VERSION_GREATER 170)
+# Distributions ship one shared clang library; llvm-config --libdir may be a private folder
+find_library(CLANG_CPP_LIB NAMES clang-cpp PATHS ${LLVM_LIBRARY_DIR} /usr/lib64 /usr/lib)
+set(CLANG_LIBRARIES ${CLANG_CPP_LIB})
+else (LLVM_VERSION_NODOT VERSION_GREATER 170)
 #Assume clang lib path same as llvm lib path
 add_one_lib("clangCodeGen")
 add_one_lib("clangFrontend")
@@ -147,3 +158,4 @@ add_one_lib("clangParse")
 add_one_lib("clangSema")
 add_one_lib("clangLex")
 add_one_lib("clangBasic")
+endif (LLVM_VERSION_NODOT VERSION_GREATER 170)

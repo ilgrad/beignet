@@ -28,6 +28,13 @@
 #include "llvm/llvm_to_gen.hpp"
 #include <llvm/IR/DiagnosticInfo.h>
 #include <llvm/IR/DiagnosticPrinter.h>
+#include "llvm/Passes/PassBuilder.h"
+#include "llvm/IR/IRPrintingPasses.h"
+#include "llvm/Analysis/InlineCost.h"
+#include "llvm/Transforms/IPO/Inliner.h"
+#include "llvm/Transforms/Scalar/LoopUnrollPass.h"
+#include "llvm/Transforms/Utils/LCSSA.h"
+#include "llvm/Transforms/Utils/LoopSimplify.h"
 #include "sys/cvar.hpp"
 #include "sys/platform.hpp"
 #include "ir/unit.hpp"
@@ -46,208 +53,114 @@ namespace gbe
   BVAR(OCL_OUTPUT_CFG_GEN_IR, false);
   using namespace llvm;
 
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 37
-  #define TARGETLIBRARY  TargetLibraryInfoImpl
-#else
-  #define TARGETLIBRARY  TargetLibraryInfo
-#endif
+  BVAR(OCL_OUTPUT_LLVM_PASSES, false); // the module after each step
 
-  void runFuntionPass(Module &mod, TARGETLIBRARY *libraryInfo, const DataLayout &DL)
+  /* LLVM 17 dropped the old pass manager for optimizations, but still runs
+   * legacy passes. The standard optimizations go through PassRunner::opt, the
+   * passes of this backend through PassRunner::legacy. */
+  class PassRunner
   {
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 37
-    legacy::FunctionPassManager FPM(&mod);
-#else
-    FunctionPassManager FPM(&mod);
-#endif
-
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 37
-#elif LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 36
-    FPM.add(new DataLayoutPass());
-#elif LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR == 35
-    FPM.add(new DataLayoutPass(DL));
-#else
-    FPM.add(new DataLayout(DL));
-#endif
-
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 35
-    FPM.add(createVerifierPass(true));
-#else
-    FPM.add(createVerifierPass());
-#endif
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 37
-    FPM.add(new TargetLibraryInfoWrapperPass(*libraryInfo));
-#else
-    FPM.add(new TargetLibraryInfo(*libraryInfo));
-#endif
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 38
-    FPM.add(createTypeBasedAAWrapperPass());
-    FPM.add(createBasicAAWrapperPass());
-#else
-    FPM.add(createTypeBasedAliasAnalysisPass());
-    FPM.add(createBasicAliasAnalysisPass());
-#endif
-    FPM.add(createCFGSimplificationPass());
-    FPM.add(createSROAPass());
-    FPM.add(createEarlyCSEPass());
-    FPM.add(createLowerExpectIntrinsicPass());
-
-    FPM.doInitialization();
-    for (Module::iterator I = mod.begin(),
-           E = mod.end(); I != E; ++I)
-      if (!I->isDeclaration())
-        FPM.run(*I);
-    FPM.doFinalization();
-  }
-
-  void runModulePass(Module &mod, TARGETLIBRARY *libraryInfo, const DataLayout &DL, int optLevel, bool strictMath)
-  {
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 37
-    legacy::PassManager MPM;
-#else
-    PassManager MPM;
-#endif
-
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 37
-#elif LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 36
-    MPM.add(new DataLayoutPass());
-#elif LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR == 35
-    MPM.add(new DataLayoutPass(DL));
-#else
-    MPM.add(new DataLayout(DL));
-#endif
-
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 37
-    MPM.add(new TargetLibraryInfoWrapperPass(*libraryInfo));
-#else
-    MPM.add(new TargetLibraryInfo(*libraryInfo));
-#endif
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 38
-    MPM.add(createTypeBasedAAWrapperPass());
-    MPM.add(createBasicAAWrapperPass());
-#else
-    MPM.add(createTypeBasedAliasAnalysisPass());
-    MPM.add(createBasicAliasAnalysisPass());
-#endif
-    MPM.add(createIntrinsicLoweringPass());
-    MPM.add(createBarrierNodupPass(false));   // remove noduplicate fnAttr before inlining.
-    MPM.add(createFunctionInliningPass(20000));
-    MPM.add(createBarrierNodupPass(true));    // restore noduplicate fnAttr after inlining.
-    MPM.add(createStripAttributesPass(false));     // Strip unsupported attributes and calling conventions.
-    MPM.add(createSamplerFixPass());
-    MPM.add(createGlobalOptimizerPass());     // Optimize out global vars
-
-    MPM.add(createIPSCCPPass());              // IP SCCP
-    MPM.add(createDeadArgEliminationPass());  // Dead argument elimination
-
-    MPM.add(createInstructionCombiningPass());// Clean up after IPCP & DAE
-    MPM.add(createCFGSimplificationPass());   // Clean up after IPCP & DAE
-    MPM.add(createPruneEHPass());             // Remove dead EH info
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 39
-    MPM.add(createPostOrderFunctionAttrsLegacyPass());
-#elif LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 38
-    MPM.add(createPostOrderFunctionAttrsPass());       // Set readonly/readnone attrs
-#else
-    MPM.add(createFunctionAttrsPass());       // Set readonly/readnone attrs
-#endif
-
-    //MPM.add(createScalarReplAggregatesPass(64, true, -1, -1, 64))
-    if(optLevel > 0)
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 38
-      MPM.add(createSROAPass());
-#else
-      MPM.add(createSROAPass(/*RequiresDomTree*/ false));
-#endif
-    MPM.add(createEarlyCSEPass());              // Catch trivial redundancies
-    MPM.add(createJumpThreadingPass());         // Thread jumps.
-    MPM.add(createCorrelatedValuePropagationPass()); // Propagate conditionals
-    MPM.add(createCFGSimplificationPass());     // Merge & remove BBs
-    MPM.add(createInstructionCombiningPass());  // Combine silly seq's
-
-    MPM.add(createTailCallEliminationPass());   // Eliminate tail calls
-    MPM.add(createCFGSimplificationPass());     // Merge & remove BBs
-    MPM.add(createReassociatePass());           // Reassociate expressions
-    MPM.add(createLoopRotatePass());            // Rotate Loop
-    MPM.add(createLICMPass());                  // Hoist loop invariants
-    MPM.add(createLoopUnswitchPass(true));
-    MPM.add(createInstructionCombiningPass());
-    MPM.add(createIndVarSimplifyPass());        // Canonicalize indvars
-    MPM.add(createLoopIdiomPass());             // Recognize idioms like memset.
-    MPM.add(createLoopDeletionPass());          // Delete dead loops
-    MPM.add(createLoopUnrollPass(640)); //1024, 32, 1024, 512)); //Unroll loops
-    if(optLevel > 0) {
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 38
-      MPM.add(createSROAPass());
-#else
-      MPM.add(createSROAPass(/*RequiresDomTree*/ false));
-#endif
-      MPM.add(createGVNPass());                 // Remove redundancies
+  public:
+    PassRunner(Module &mod) : mod(mod), libraryInfo(mod.getTargetTriple()) {
+      // kernels have no C library: never create or assume calls to it
+      libraryInfo.disableAllFunctions();
+      PassRegistry &registry = *PassRegistry::getPassRegistry();
+      initializeCore(registry);
+      initializeAnalysis(registry);
     }
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 35
+    /*! Run the optimizations "add" puts into the pass manager */
+    template <typename F> void run(F add) {
+      LoopAnalysisManager LAM; FunctionAnalysisManager FAM;
+      CGSCCAnalysisManager CGAM; ModuleAnalysisManager MAM;
+      PassBuilder PB;
+      FAM.registerPass([&] { return TargetLibraryAnalysis(libraryInfo); });
+      PB.registerModuleAnalyses(MAM);
+      PB.registerCGSCCAnalyses(CGAM);
+      PB.registerFunctionAnalyses(FAM);
+      PB.registerLoopAnalyses(LAM);
+      PB.crossRegisterProxies(LAM, FAM, CGAM, MAM);
+      ModulePassManager MPM;
+      add(PB, MPM);
+      MPM.run(mod, MAM);
+      if (OCL_OUTPUT_LLVM_PASSES) mod.print(errs(), nullptr);
+    }
+    /*! Run a pipeline in the syntax of "opt -passes=" */
+    void opt(const std::string &pipeline) {
+      run([&](PassBuilder &PB, ModulePassManager &MPM) { parse(PB, MPM, pipeline); });
+    }
+    static void parse(PassBuilder &PB, ModulePassManager &MPM, const std::string &pipeline) {
+      if (Error err = PB.parsePassPipeline(MPM, pipeline))
+        report_fatal_error(std::move(err));
+    }
+    void inlineAll(void) {
+      run([](PassBuilder &, ModulePassManager &MPM) {
+        MPM.addPass(ModuleInlinerWrapperPass(getInlineParams(20000)));
+      });
+    }
+    void legacy(std::initializer_list<Pass *> passes) {
+      legacy::PassManager PM;
+      for (Pass *pass : passes) {
+        PM.add(pass);
+        if (OCL_OUTPUT_LLVM_PASSES) PM.add(createPrintModulePass(errs(), pass->getPassName().str()));
+      }
+      PM.run(mod);
+    }
+  private:
+    Module &mod;
+    TargetLibraryInfoImpl libraryInfo;
+  };
+
+  static const char *instcombine = "instcombine<no-verify-fixpoint>";
+
+  static void runModulePass(PassRunner &passes, int optLevel, bool strictMath)
+  {
+    const std::string IC = instcombine;
+    passes.opt("function(verify,simplifycfg,sroa<modify-cfg>,early-cse,lower-expect)");
+
+    passes.legacy({createIntrinsicLoweringPass(),
+                   createBarrierNodupPass(false)});  // remove noduplicate fnAttr before inlining.
+    passes.inlineAll();
+    passes.legacy({createBarrierNodupPass(true),     // restore noduplicate fnAttr after inlining.
+                   createStripAttributesPass(false), // Strip unsupported attributes and calling conventions.
+                   createSamplerFixPass()});
+
+    const std::string sroa = optLevel > 0 ? "sroa<modify-cfg>," : "";
+    const std::string gvn = optLevel > 0 ? "sroa<modify-cfg>,gvn" : "verify";
+    passes.opt("globalopt,ipsccp,deadargelim,function(" + IC + ",simplifycfg),"
+               "cgscc(function-attrs),function(" + sroa +
+               "early-cse,jump-threading,correlated-propagation,simplifycfg," + IC +
+               ",tailcallelim,simplifycfg,reassociate,"
+               "loop-mssa(loop-rotate,licm,simple-loop-unswitch)," + IC +
+               ",loop(indvars,loop-idiom,loop-deletion),loop-unroll<O3>," + gvn + ")");
+
     // FIXME Workaround: we find that CustomLoopUnroll may increase register pressure greatly,
     // and it may even make som cl kernel cannot compile because of limited scratch memory for spill.
     // As we observe this under strict math. So we disable CustomLoopUnroll if strict math is enabled.
     if (!strictMath) {
-#if !defined(__ANDROID__)
-      MPM.add(createCustomLoopUnrollPass()); //1024, 32, 1024, 512)); //Unroll loops
-#endif
-      MPM.add(createLoopUnrollPass()); //1024, 32, 1024, 512)); //Unroll loops
-      if(optLevel > 0) {
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 38
-        MPM.add(createSROAPass());
-#else
-        MPM.add(createSROAPass(/*RequiresDomTree*/ false));
-#endif
-        MPM.add(createGVNPass());                 // Remove redundancies
+      // An unrolled inner loop hands its private accesses to its parent, so
+      // decide and unroll once per nesting level.
+      for (int level = 0; level < 3; level++) {
+        passes.run([&](PassBuilder &PB, ModulePassManager &MPM) {
+          FunctionPassManager FPM;
+          FPM.addPass(LoopSimplifyPass());
+          FPM.addPass(LCSSAPass());
+          addCustomLoopUnrollPass(FPM);
+          FPM.addPass(LoopUnrollPass(LoopUnrollOptions(2)));
+          MPM.addPass(createModuleToFunctionPassAdaptor(std::move(FPM)));
+        });
       }
-    }
-#endif
-    MPM.add(createMemCpyOptPass());             // Remove memcpy / form memset
-    MPM.add(createSCCPPass());                  // Constant prop with SCCP
-
-    // Run instcombine after redundancy elimination to exploit opportunities
-    // opened up by them.
-    MPM.add(createInstructionCombiningPass());
-    MPM.add(createJumpThreadingPass());         // Thread jumps
-    MPM.add(createCorrelatedValuePropagationPass());
-    MPM.add(createDeadStoreEliminationPass());  // Delete dead stores
-    MPM.add(createAggressiveDCEPass());         // Delete dead instructions
-    MPM.add(createCFGSimplificationPass()); // Merge & remove BBs
-    MPM.add(createInstructionCombiningPass());  // Clean up after everything.
-    MPM.add(createStripDeadPrototypesPass()); // Get rid of dead prototypes
-    if(optLevel > 0) {
-      MPM.add(createGlobalDCEPass());         // Remove dead fns and globals.
-      MPM.add(createConstantMergePass());     // Merge dup global constants
+      passes.opt("function(" + gvn + ")");
     }
 
-    MPM.run(mod);
+    passes.opt("function(memcpyopt,sccp," + IC + ",jump-threading,correlated-propagation,"
+               "dse,adce,simplifycfg," + IC + "),strip-dead-prototypes" +
+               (optLevel > 0 ? ",globaldce,constmerge" : ""));
   }
 
-
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 37
 #define OUTPUT_BITCODE(STAGE, MOD)  do {         \
-  legacy::PassManager passes__;           \
-   if (OCL_OUTPUT_LLVM_##STAGE) {                \
-     passes__.add(createPrintModulePass(*o));    \
-     passes__.run(MOD);                          \
-   }                                             \
+   if (OCL_OUTPUT_LLVM_##STAGE)                  \
+     (MOD).print(*o, nullptr);                   \
  }while(0)
-#elif LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 35
-#define OUTPUT_BITCODE(STAGE, MOD)  do {         \
-   PassManager passes__;           \
-   if (OCL_OUTPUT_LLVM_##STAGE) {                \
-     passes__.add(createPrintModulePass(*o));    \
-     passes__.run(MOD);                          \
-   }                                             \
- }while(0)
-#else
-#define OUTPUT_BITCODE(STAGE, MOD)  do {         \
-   PassManager passes__;           \
-   if (OCL_OUTPUT_LLVM_##STAGE) {                \
-     passes__.add(createPrintModulePass(&*o));   \
-     passes__.run(MOD);                          \
-   }                                             \
- }while(0)
-#endif
 
   BVAR(OCL_OUTPUT_LLVM_BEFORE_LINK, false);
   BVAR(OCL_OUTPUT_LLVM_AFTER_LINK, false);
@@ -275,10 +188,10 @@ namespace gbe
     bool _has_errors;
   };
   
-  void gbeDiagnosticHandler(const llvm::DiagnosticInfo &diagnostic, void *context)
+  void gbeDiagnosticHandler(const llvm::DiagnosticInfo *diagnostic, void *context)
   {
     gbeDiagnosticContext *dc = reinterpret_cast<gbeDiagnosticContext*>(context);
-    dc->process(diagnostic);
+    dc->process(*diagnostic);
   }
 
   bool llvmToGen(ir::Unit &unit, const void* module,
@@ -297,15 +210,9 @@ namespace gbe
     if (!cl_mod) return false;
 
     OUTPUT_BITCODE(BEFORE_LINK, (*cl_mod));
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 37
-    legacy::PassManager passes__;
-#else
-    PassManager passes__;
-#endif
     //run ExpandConstantExprPass before collectDeviceEnqueueInfo
     //to simplify the analyze of block.
-    passes__.add(createExpandConstantExprPass());    // constant prop may generate ConstantExpr
-    passes__.run(*cl_mod);
+    PassRunner(*cl_mod).legacy({createExpandConstantExprPass()});
     /* Must call before materialize when link */
     collectDeviceEnqueueInfo(cl_mod, unit);
 
@@ -319,8 +226,6 @@ namespace gbe
       return true;
 
     Module &mod = *M.get();
-    DataLayout DL(&mod);
-    
     gbeDiagnosticContext dc;
 #if LLVM_VERSION_MAJOR >= 6
     mod.getContext().setDiagnosticHandlerCallBack(&gbeDiagnosticHandler,&dc);
@@ -328,93 +233,38 @@ namespace gbe
     mod.getContext().setDiagnosticHandler(&gbeDiagnosticHandler,&dc);
 #endif
 
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 37
-    mod.setDataLayout(DL);
-#endif
-    Triple TargetTriple(mod.getTargetTriple());
-    TARGETLIBRARY *libraryInfo = new TARGETLIBRARY(TargetTriple);
-    libraryInfo->disableAllFunctions();
-
     OUTPUT_BITCODE(AFTER_LINK, mod);
 
-    runFuntionPass(mod, libraryInfo, DL);
-    runModulePass(mod, libraryInfo, DL, optLevel, strictMath);
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 37
-    legacy::PassManager passes;
-#else
-    PassManager passes;
-#endif
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 37
-#elif LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 36
-    passes.add(new DataLayoutPass());
-#elif LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR == 35
-    passes.add(new DataLayoutPass(DL));
-#else
-    passes.add(new DataLayout(DL));
-#endif
-    // Print the code before further optimizations
-    passes.add(createIntrinsicLoweringPass());
-    passes.add(createStripAttributesPass(true));     // Strip unsupported attributes and calling conventions.
-    passes.add(createFunctionInliningPass(20000));
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 37
-    passes.add(createSROAPass());
-#else
-    passes.add(createScalarReplAggregatesPass(64, true, -1, -1, 64));
-#endif
-    passes.add(createLoadStoreOptimizationPass());
-    #if LLVM_VERSION_MAJOR >= 12
-    passes.add(createInstSimplifyLegacyPass());
-#else
-    passes.add(createConstantPropagationPass());
-#endif
-    passes.add(createPromoteMemoryToRegisterPass());
-    if(optLevel > 0)
-      passes.add(createGVNPass());                 // Remove redundancies
-    passes.add(createPrintfParserPass(unit));
-    passes.add(createExpandConstantExprPass());    // expand ConstantExpr
-    passes.add(createLowerUnaryOpsPass());         // fneg/freeze -> forms the backend knows
-    passes.add(createScalarizePass());             // Expand all vector ops
-    passes.add(createExpandLargeIntegersPass());   // legalize large integer operation
-    passes.add(createInstructionCombiningPass());  // legalize will generate some silly instructions
-    #if LLVM_VERSION_MAJOR >= 12
-    passes.add(createInstSimplifyLegacyPass());
-#else
-    passes.add(createConstantPropagationPass());
-#endif   // propagate constant after scalarize/legalize
-    passes.add(createExpandConstantExprPass());    // constant prop may generate ConstantExpr
-    passes.add(createPromoteIntegersPass());       // align integer size to power of two
-    passes.add(createRemoveGEPPass(unit));         // Constant prop may generate gep
-    #if LLVM_VERSION_MAJOR >= 12
-    passes.add(createDeadCodeEliminationPass());   // Remove simplified instructions
-#else
-    passes.add(createDeadInstEliminationPass());   // Remove simplified instructions
-#endif
-    passes.add(createCFGSimplificationPass());     // Merge & remove BBs
-    passes.add(createLowerSwitchPass());           // simplify cfg will generate switch-case instruction
-    if (profiling) {
-      passes.add(createProfilingInserterPass(profiling, unit));     // insert the time stamp for profiling.
-    }
-    passes.add(createLowerUnaryOpsPass());         // fneg/freeze -> forms the backend knows
-    passes.add(createScalarizePass());             // Expand all vector ops
+    PassRunner passes(mod);
+    runModulePass(passes, optLevel, strictMath);
 
-    if(OCL_OUTPUT_CFG)
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 40
-      passes.add(createCFGPrinterLegacyPassPass());
-#else
-      passes.add(createCFGPrinterPass());
-#endif
-    if(OCL_OUTPUT_CFG_ONLY)
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 40
-      passes.add(createCFGOnlyPrinterLegacyPassPass());
-#else
-      passes.add(createCFGOnlyPrinterPass());
-#endif
-    passes.add(createGenPass(unit));
-    passes.run(mod);
+    passes.legacy({createIntrinsicLoweringPass(),
+                   createStripAttributesPass(true)}); // Strip unsupported attributes and calling conventions.
+    passes.inlineAll();
+    passes.opt("function(sroa<modify-cfg>)");
+    passes.legacy({createLoadStoreOptimizationPass()});
+    passes.opt(std::string("function(instsimplify,mem2reg") + (optLevel > 0 ? ",gvn)" : ")"));
+    passes.legacy({createPrintfParserPass(unit),
+                   createExpandConstantExprPass(),    // expand ConstantExpr
+                   createLowerUnaryOpsPass(),         // fneg/freeze -> forms the backend knows
+                   createScalarizePass(),             // Expand all vector ops
+                   createExpandLargeIntegersPass()}); // legalize large integer operation
+    // legalize will generate some silly instructions
+    passes.opt(std::string("function(") + instcombine + ",instsimplify)");
+    passes.legacy({createExpandConstantExprPass(),    // constant prop may generate ConstantExpr
+                   createPromoteIntegersPass(),       // align integer size to power of two
+                   createRemoveGEPPass(unit)});       // Constant prop may generate gep
+    passes.opt("function(dce,simplifycfg,lower-switch)"); // simplify cfg will generate switch-case instruction
+    if (profiling)
+      passes.legacy({createProfilingInserterPass(profiling, unit)}); // insert the time stamp for profiling.
+    passes.legacy({createLowerUnaryOpsPass(),         // fneg/freeze -> forms the backend knows
+                   createScalarizePass()});           // Expand all vector ops
+    if (OCL_OUTPUT_CFG) passes.opt("function(dot-cfg)");
+    if (OCL_OUTPUT_CFG_ONLY) passes.opt("function(dot-cfg-only)");
+    passes.legacy({createGenPass(unit)});
     errors = dc.str();
     if(dc.has_errors()){
       unit.setValid(false);
-      delete libraryInfo;
       return true;
     }
 
@@ -433,8 +283,6 @@ namespace gbe
       iter++;
     }
 
-
-    delete libraryInfo;
     return true;
   }
 } /* namespace gbe */

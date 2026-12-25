@@ -390,9 +390,9 @@ namespace gbe {
     // if load 32 bit spir binary, the triple should be spir-unknown-unknown.
     llvm::Triple triple(module->getTargetTriple());
     if (triple.getArchName() == "spir" && triple.getVendorName() == "unknown" && triple.getOSName() == "unknown"){
-      module->setTargetTriple("spir");
+      module->setTargetTriple(llvm::Triple("spir"));
     } else if (triple.getArchName() == "spir64" && triple.getVendorName() == "unknown" && triple.getOSName() == "unknown"){
-      module->setTargetTriple("spir64");
+      module->setTargetTriple(llvm::Triple("spir64"));
     }
     releaseLLVMContextLock();
     if(module == NULL){

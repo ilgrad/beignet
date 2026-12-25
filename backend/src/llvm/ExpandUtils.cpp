@@ -107,11 +107,8 @@ namespace llvm {
     Func->getParent()->getFunctionList().insert(ilist_iterator<Function>(Func), NewFunc);
 #endif
     NewFunc->takeName(Func);
-    NewFunc->getBasicBlockList().splice(NewFunc->begin(),
-                                        Func->getBasicBlockList());
-    Func->replaceAllUsesWith(
-        ConstantExpr::getBitCast(NewFunc,
-                                 Func->getFunctionType()->getPointerTo()));
+    NewFunc->splice(NewFunc->begin(), Func);
+    Func->replaceAllUsesWith(NewFunc);
     return NewFunc;
   }
 }

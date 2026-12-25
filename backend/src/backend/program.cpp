@@ -651,6 +651,7 @@ namespace gbe {
     bool bFastMath = false;
 
     for (auto &s : options) {
+      if (s == "-emit-llvm") continue; // added below, clang accepts it only once
       args.push_back(s.c_str());
     }
 
@@ -706,15 +707,15 @@ namespace gbe {
     // The compiler invocation needs a DiagnosticsEngine so it can report problems
     std::string ErrorString;
     llvm::raw_string_ostream ErrorInfo(ErrorString);
-    llvm::IntrusiveRefCntPtr<clang::DiagnosticOptions> DiagOpts = new clang::DiagnosticOptions();
-    DiagOpts->ShowCarets = false;
-    DiagOpts->ShowPresumedLoc = true;
+    clang::DiagnosticOptions DiagOpts;
+    DiagOpts.ShowCarets = false;
+    DiagOpts.ShowPresumedLoc = true;
 
   
     clang::TextDiagnosticPrinter *DiagClient =
-                             new clang::TextDiagnosticPrinter(ErrorInfo, &*DiagOpts);
+                             new clang::TextDiagnosticPrinter(ErrorInfo, DiagOpts);
     llvm::IntrusiveRefCntPtr<clang::DiagnosticIDs> DiagID(new clang::DiagnosticIDs());
-    clang::DiagnosticsEngine Diags(DiagID, &*DiagOpts, DiagClient);
+    clang::DiagnosticsEngine Diags(DiagID, DiagOpts, DiagClient);
 
     llvm::StringRef srcString(source);
     // Create the compiler invocation
@@ -741,12 +742,7 @@ namespace gbe {
 #endif
                                               Diags);
     // Create the compiler instance
-    clang::CompilerInstance Clang;
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 40
-    Clang.setInvocation(std::move(CI));
-#else
-    Clang.setInvocation(CI.release());
-#endif
+    clang::CompilerInstance Clang(CI);
     // Get ready to report problems
     Clang.createDiagnostics(DiagClient, false);
 
@@ -1278,14 +1274,14 @@ EXTEND_QUOTE:
       // The compiler invocation needs a DiagnosticsEngine so it can report problems
       std::string ErrorString;
       llvm::raw_string_ostream ErrorInfo(ErrorString);
-      llvm::IntrusiveRefCntPtr<clang::DiagnosticOptions> DiagOpts = new clang::DiagnosticOptions();
-      DiagOpts->ShowCarets = false;
-      DiagOpts->ShowPresumedLoc = true;
+      clang::DiagnosticOptions DiagOpts;
+      DiagOpts.ShowCarets = false;
+      DiagOpts.ShowPresumedLoc = true;
 
       clang::TextDiagnosticPrinter *DiagClient =
-                               new clang::TextDiagnosticPrinter(ErrorInfo, &*DiagOpts);
+                               new clang::TextDiagnosticPrinter(ErrorInfo, DiagOpts);
       llvm::IntrusiveRefCntPtr<clang::DiagnosticIDs> DiagID(new clang::DiagnosticIDs());
-      clang::DiagnosticsEngine Diags(DiagID, &*DiagOpts, DiagClient);
+      clang::DiagnosticsEngine Diags(DiagID, DiagOpts, DiagClient);
 
       // Create the compiler invocation
       std::unique_ptr<clang::CompilerInvocation> CI(new clang::CompilerInvocation);

@@ -98,7 +98,7 @@ namespace gbe {
         for (BasicBlock &BB : F) {
         Module *M = BB.getParent()->getParent();
 
-        DataLayout TD(M);
+        const DataLayout &TD = M->getDataLayout();
         LLVMContext &Context = BB.getContext();
         for (BasicBlock::iterator DI = BB.begin(); DI != BB.end(); ) {
           Instruction *Inst = &*DI++;
@@ -117,9 +117,9 @@ namespace gbe {
                 Type *IntPtr = TD.getIntPtrType(Context);
                 Value *Size = Builder.CreateIntCast(CI->getArgOperand(2), IntPtr,
                                                     /* isSigned */ false);
-                Value *align = Builder.CreateIntCast(CI->getArgOperand(3), IntPtr,
-                                                    /* isSigned */ false);
-                ConstantInt *ci = dyn_cast<ConstantInt>(align);
+                MemCpyInst *MC = cast<MemCpyInst>(CI);
+                const bool aligned = MC->getDestAlign().valueOrOne() >= Align(4) &&
+                                     MC->getSourceAlign().valueOrOne() >= Align(4);
                 Value *Ops[3];
                 Ops[0] = CI->getArgOperand(0);
                 Ops[1] = CI->getArgOperand(1);
@@ -127,7 +127,7 @@ namespace gbe {
                 char name[24] = "__gen_memcpy_xx";
                 name[13] = convertSpaceToName(Ops[0]);
                 name[14] = convertSpaceToName(Ops[1]);
-                if(ci && (ci->getZExtValue() % 4 == 0)) //alignment is constant and 4 byte align
+                if (aligned)
                   strcat(name, "_align");
                 replaceCallWith(name, CI, Ops, Ops+3, Type::getVoidTy(Context));
                 break;
@@ -139,9 +139,7 @@ namespace gbe {
                 Type *IntPtr = TD.getIntPtrType(Op0->getType());
                 Value *Size = Builder.CreateIntCast(CI->getArgOperand(2), IntPtr,
                                                     /* isSigned */ false);
-                Value *align = Builder.CreateIntCast(CI->getArgOperand(3), IntPtr,
-                                                    /* isSigned */ false);
-                ConstantInt *ci = dyn_cast<ConstantInt>(align);
+                const bool aligned = cast<MemSetInst>(CI)->getDestAlign().valueOrOne() >= Align(4);
                 Value *Ops[3];
                 Ops[0] = Op0;
                 // Extend the amount to i32.
@@ -149,7 +147,7 @@ namespace gbe {
                 Ops[2] = Size;
                 char name[24] = "__gen_memset_x";
                 name[13] = convertSpaceToName(Ops[0]);
-                if(ci && (ci->getZExtValue() % 4 == 0)) //alignment is constant and 4 byte align
+                if (aligned)
                   strcat(name, "_align");
                 replaceCallWith(name, CI, Ops, Ops+3, Type::getVoidTy(Context));
                 break;

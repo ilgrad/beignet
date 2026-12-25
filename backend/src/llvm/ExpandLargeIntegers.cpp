@@ -170,12 +170,11 @@ static ValuePair expandConstant(Constant *C) {
     return ValuePair(UndefValue::get(ExpandedTypes.Lo),
                      UndefValue::get(ExpandedTypes.Hi));
   } else if (ConstantInt *CInt = dyn_cast<ConstantInt>(C)) {
-    Constant *ShiftAmt = ConstantInt::get(
-        CInt->getType(), ExpandedTypes.Lo->getBitWidth(), false);
-    return ValuePair(
-        ConstantExpr::getTrunc(CInt, ExpandedTypes.Lo),
-        ConstantExpr::getTrunc(ConstantExpr::getLShr(CInt, ShiftAmt),
-                               ExpandedTypes.Hi));
+    const APInt &V = CInt->getValue();
+    const unsigned LoBits = ExpandedTypes.Lo->getBitWidth();
+    const unsigned HiBits = ExpandedTypes.Hi->getBitWidth();
+    return ValuePair(ConstantInt::get(ExpandedTypes.Lo, V.trunc(LoBits)),
+                     ConstantInt::get(ExpandedTypes.Hi, V.lshr(LoBits).trunc(HiBits)));
   }
   errs() << "Value: " << *C << "\n";
   report_fatal_error("Unexpected constant value");
@@ -183,9 +182,7 @@ static ValuePair expandConstant(Constant *C) {
 
 template <typename T>
 static AlignPair getAlign(const DataLayout &DL, T *I, Type *PrefAlignTy) {
-  unsigned LoAlign = I->getAlignment();
-  if (LoAlign == 0)
-    LoAlign = DL.getPrefTypeAlignment(PrefAlignTy);
+  unsigned LoAlign = I->getAlign().value();
   unsigned HiAlign = MinAlign(LoAlign, kChunkBytes);
   return AlignPair(LoAlign, HiAlign);
 }
@@ -778,7 +775,7 @@ bool ExpandLargeIntegers::runOnFunction(Function &F) {
   // TODO(jfb) This should loop to handle nested forward PHIs.
 
   ConversionState State;
-  DataLayout DL(F.getParent());
+  const DataLayout &DL = F.getParent()->getDataLayout();
   bool Modified = false;
   ReversePostOrderTraversal<Function *> RPOT(&F);
   for (ReversePostOrderTraversal<Function *>::rpo_iterator FI = RPOT.begin(),

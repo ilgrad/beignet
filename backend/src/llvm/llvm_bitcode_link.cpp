@@ -26,6 +26,11 @@
 #include "src/GBEConfig.h"
 #include "llvm_includes.hpp"
 #include "llvm/llvm_gen_backend.hpp"
+#include "llvm/Passes/PassBuilder.h"
+#include "llvm/Transforms/IPO/ExtractGV.h"
+#include "llvm/Transforms/IPO/GlobalDCE.h"
+#include "llvm/Transforms/IPO/Internalize.h"
+#include "llvm/Linker/Linker.h"
 #include "ir/unit.hpp"
 
 using namespace llvm;
@@ -35,6 +40,20 @@ SVAR(OCL_BITCODE_LIB_20_PATH, OCL_BITCODE_BIN_20);
 
 namespace gbe
 {
+  template <typename PassT> static void runModulePass(Module &mod, PassT &&pass) {
+    LoopAnalysisManager LAM; FunctionAnalysisManager FAM;
+    CGSCCAnalysisManager CGAM; ModuleAnalysisManager MAM;
+    PassBuilder PB;
+    PB.registerModuleAnalyses(MAM);
+    PB.registerCGSCCAnalyses(CGAM);
+    PB.registerFunctionAnalyses(FAM);
+    PB.registerLoopAnalyses(LAM);
+    PB.crossRegisterProxies(LAM, FAM, CGAM, MAM);
+    ModulePassManager MPM;
+    MPM.addPass(std::forward<PassT>(pass));
+    MPM.run(mod, MAM);
+  }
+
   static Module* createOclBitCodeModule(LLVMContext& ctx,
                                                  bool strictMath,
                                                  uint32_t oclVersion)
@@ -309,8 +328,7 @@ namespace gbe
    * materializeAll to mark the module as materialized. */
 #if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 38
     /* Get all GlobalValue from module. */
-    Module::GlobalListType &GVlist = clonedLib->getGlobalList();
-    for(Module::global_iterator GVitr = GVlist.begin();GVitr != GVlist.end();++GVitr) {
+    for(Module::global_iterator GVitr = clonedLib->global_begin();GVitr != clonedLib->global_end();++GVitr) {
       GlobalValue * GV = &*GVitr;
 #if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 40
       ExitOnError ExitOnErr("Can not materialize the clonedLib: ");
@@ -320,10 +338,8 @@ namespace gbe
 #endif
       Gvs.push_back(GV);
     }
-    llvm::legacy::PassManager Extract;
     /* Extract all values we need using GVExtractionPass. */
-    Extract.add(createGVExtractionPass(Gvs, false));
-    Extract.run(*clonedLib);
+    runModulePass(*clonedLib, ExtractGVPass(Gvs, false));
     /* Mark the library module as materialized for later use. */
 #if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 40
     ExitOnError ExitOnErr("Can not materialize the clonedLib: ");
@@ -354,12 +370,6 @@ namespace gbe
       delete clonedLib;
       return NULL;
     }
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 37
-    llvm::legacy::PassManager passes;
-#else
-    llvm::PassManager passes;
-#endif
-
 #if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 39
     auto PreserveKernel = [=](const GlobalValue &GV) {
       for(size_t i = 0;i < kernels.size(); ++i)
@@ -368,13 +378,9 @@ namespace gbe
       return false;
     };
 
-    passes.add(createInternalizePass(PreserveKernel));
-#else
-    passes.add(createInternalizePass(kernels));
 #endif
-    passes.add(createGlobalDCEPass());
-
-    passes.run(*clonedLib);
+    runModulePass(*clonedLib, InternalizePass(PreserveKernel));
+    runModulePass(*clonedLib, GlobalDCEPass());
 
     for(size_t i = 0;i < kerneltmp.size(); i++)
       delete[] kerneltmp[i];

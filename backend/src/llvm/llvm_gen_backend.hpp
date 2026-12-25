@@ -29,6 +29,7 @@
 #include <cxxabi.h>
 #include "llvm/Config/llvm-config.h"
 #include "llvm/Pass.h"
+#include "llvm/IR/PassManager.h"
 #include "llvm/Analysis/LoopPass.h"
 #include "llvm/IR/Instructions.h"
 #include "sys/platform.hpp"
@@ -152,10 +153,8 @@ namespace gbe
   /*! Insert the time stamp for profiling. */
   llvm::FunctionPass* createProfilingInserterPass(int profilingType, ir::Unit &unit);
 
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 35
   /* customized loop unrolling pass. */
-  llvm::LoopPass *createCustomLoopUnrollPass();
-#endif
+  void addCustomLoopUnrollPass(llvm::FunctionPassManager &FPM);
   llvm::FunctionPass* createSamplerFixPass();
 
   /*! Add all the function call of ocl to our bitcode. */
