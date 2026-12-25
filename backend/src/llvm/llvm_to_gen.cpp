@@ -252,6 +252,7 @@ namespace gbe
     // legalize will generate some silly instructions
     passes.opt(std::string("function(") + instcombine + ",instsimplify)");
     passes.legacy({createExpandConstantExprPass(),    // constant prop may generate ConstantExpr
+                   createLowerUnaryOpsPass(),         // instcombine forms min/max/... of any width again
                    createPromoteIntegersPass(),       // align integer size to power of two
                    createRemoveGEPPass(unit)});       // Constant prop may generate gep
     passes.opt("function(dce,simplifycfg,lower-switch)"); // simplify cfg will generate switch-case instruction
