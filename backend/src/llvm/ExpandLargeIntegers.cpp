@@ -381,6 +381,37 @@ static void unifyElementType(IRBuilder<> &IRB, SmallVector<Value *, 16> &Src, Sm
   }
 }
 
+// Shift by an amount that is only known at run time. Hi must have at least the
+// 64 bits of Lo. Both parts are computed for an amount below and from 64 on.
+static ValuePair expandVariableShift(IRBuilder<> &IRB, Instruction::BinaryOps Op,
+                                     const ValuePair &V, Value *Amount, const TypePair &Tys) {
+  const unsigned HiBits = Tys.Hi->getBitWidth();
+  Value *Small = IRB.CreateICmpULT(Amount, ConstantInt::get(Tys.Lo, kChunkBits));
+  Value *Part = IRB.CreateAnd(Amount, kChunkBits - 1);
+  Value *Back = IRB.CreateXor(Part, ConstantInt::get(Tys.Lo, kChunkBits - 1)); // 63 - Part
+  Value *HiPart = IRB.CreateZExt(Part, Tys.Hi);
+  // The amount for the other part when it is 64 or more.
+  Value *Rest = IRB.CreateSub(Amount, ConstantInt::get(Tys.Lo, kChunkBits));
+  Rest = IRB.CreateZExt(IRB.CreateSelect(Small, ConstantInt::get(Tys.Lo, 0), Rest), Tys.Hi);
+  Value *HiAmount = IRB.CreateZExt(Amount, Tys.Hi);
+  if (Op == Instruction::Shl) {
+    Value *Carry = IRB.CreateLShr(IRB.CreateLShr(V.Lo, 1), Back);
+    Value *HiSmall = IRB.CreateOr(IRB.CreateShl(V.Hi, HiPart), IRB.CreateZExt(Carry, Tys.Hi));
+    Value *HiBig = IRB.CreateShl(IRB.CreateZExt(V.Lo, Tys.Hi), Rest);
+    return ValuePair(IRB.CreateSelect(Small, IRB.CreateShl(V.Lo, Part), ConstantInt::get(Tys.Lo, 0)),
+                     IRB.CreateSelect(Small, HiSmall, HiBig));
+  }
+  Value *Carry = IRB.CreateShl(IRB.CreateShl(IRB.CreateTrunc(V.Hi, Tys.Lo), 1), Back);
+  Value *LoSmall = IRB.CreateOr(IRB.CreateLShr(V.Lo, Part), Carry);
+  Value *LoBig = IRB.CreateTrunc(IRB.CreateBinOp(Op, V.Hi, Rest), Tys.Lo);
+  Value *Sign = Op == Instruction::AShr ? IRB.CreateAShr(V.Hi, HiBits - 1) : ConstantInt::get(Tys.Hi, 0);
+  // Keep the amount in range: the result of the shift is not used otherwise.
+  Value *Fits = IRB.CreateICmpULT(Amount, ConstantInt::get(Tys.Lo, HiBits));
+  Value *Safe = IRB.CreateSelect(Fits, HiAmount, ConstantInt::get(Tys.Hi, 0));
+  Value *Hi = IRB.CreateSelect(Fits, IRB.CreateBinOp(Op, V.Hi, Safe), Sign);
+  return ValuePair(IRB.CreateSelect(Small, LoSmall, LoBig), Hi);
+}
+
 static void convertInstruction(Instruction *Inst, ConversionState &State,
                                const DataLayout &DL) {
   DEBUG(dbgs() << "Expanding Large Integer: " << *Inst << "\n");
@@ -424,6 +455,20 @@ static void convertInstruction(Instruction *Inst, ConversionState &State,
       Hi = IRB.CreateZExt(Ops.Hi, Tys.Hi, Twine(Name, ".hi"));
     }
     State.recordConverted(ZExt, ValuePair(Lo, Hi));
+
+  } else if (SExtInst *SExt = dyn_cast<SExtInst>(Inst)) {
+    Value *Operand = SExt->getOperand(0);
+    TypePair Tys = getExpandedIntTypes(Inst->getType());
+    Value *Lo, *Hi;
+    if (Operand->getType()->getIntegerBitWidth() <= kChunkBits) {
+      Lo = IRB.CreateSExt(Operand, Tys.Lo, Twine(Name, ".lo"));
+      Hi = IRB.CreateSExtOrTrunc(IRB.CreateAShr(Lo, kChunkBits - 1), Tys.Hi, Twine(Name, ".hi"));
+    } else {
+      ValuePair Ops = State.getConverted(Operand);
+      Lo = Ops.Lo;
+      Hi = IRB.CreateSExt(Ops.Hi, Tys.Hi, Twine(Name, ".hi"));
+    }
+    State.recordConverted(SExt, ValuePair(Lo, Hi));
 
   } else if (TruncInst *Trunc = dyn_cast<TruncInst>(Inst)) {
     Value *Operand = Trunc->getOperand(0);
@@ -533,6 +578,10 @@ static void convertInstruction(Instruction *Inst, ConversionState &State,
       // figured out a way to do it for variable-sized shifts without splitting
       // the basic block. I don't believe it's actually necessary for
       // bitfields. Likewise for LShr below.
+      if (!ShlAmount && Tys.Hi->getIntegerBitWidth() >= kChunkBits) {
+        State.recordConverted(Binop, expandVariableShift(IRB, Op, Lhs, Rhs.Lo, Tys));
+        break;
+      }
       if (!ShlAmount) {
         errs() << "Shift: " << *Binop << "\n";
         report_fatal_error("Expansion of variable-sized shifts of > 64-bit-"
@@ -553,6 +602,10 @@ static void convertInstruction(Instruction *Inst, ConversionState &State,
       // |vwxyzABCDEFGHIJKLMNOPQ0000|00000000000000000| Lo is 0, keep some Hi.
       // |DEFGHIJKLMNOPQ000000000000|00000000000000000| Lo is 0, no Hi left.
       Value *Lo, *Hi;
+      if (ShiftAmount == 0) {
+        State.recordConverted(Binop, Lhs);
+        break;
+      }
       if (ShiftAmount < kChunkBits) {
         Lo = IRB.CreateShl(Lhs.Lo, ShiftAmount, Twine(Name, ".lo"));
         Hi = IRB.CreateZExtOrTrunc(IRB.CreateLShr(Lhs.Lo,
@@ -586,6 +639,10 @@ static void convertInstruction(Instruction *Inst, ConversionState &State,
       // the size of the low part of the expanded type, and I haven't yet
       // figured out a way to do it for variable-sized shifts without splitting
       // the basic block. I don't believe it's actually necessary for bitfields.
+      if (!ShrAmount && Tys.Hi->getIntegerBitWidth() >= kChunkBits) {
+        State.recordConverted(Binop, expandVariableShift(IRB, Op, Lhs, Rhs.Lo, Tys));
+        break;
+      }
       if (!ShrAmount) {
         errs() << "Shift: " << *Binop << "\n";
         report_fatal_error("Expansion of variable-sized shifts of > 64-bit-"
@@ -725,12 +782,12 @@ static void convertInstruction(Instruction *Inst, ConversionState &State,
       Value *Hi = IRB.CreateICmp(Icmp->getUnsignedPredicate(), Lhs.Hi, Rhs.Hi,
                                  Twine(Name, ".hi"));
       Value *Result =
-          IRB.CreateBinOp(Instruction::And, Lo, Hi, Twine(Name, ".result"));
+          IRB.CreateBinOp(Icmp->getPredicate() == CmpInst::ICMP_EQ ? Instruction::And : Instruction::Or,
+                          Lo, Hi, Twine(Name, ".result"));
       State.recordConverted(Icmp, Result);
       break;
     }
 
-    // TODO(jfb): Implement the following cases.
     case CmpInst::ICMP_UGT:
     case CmpInst::ICMP_UGE:
     case CmpInst::ICMP_ULT:
@@ -738,10 +795,14 @@ static void convertInstruction(Instruction *Inst, ConversionState &State,
     case CmpInst::ICMP_SGT:
     case CmpInst::ICMP_SGE:
     case CmpInst::ICMP_SLT:
-    case CmpInst::ICMP_SLE:
-      errs() << "Comparison: " << *Icmp << "\n";
-      report_fatal_error("Comparisons other than equality not supported for"
-                         "integer types larger than 64 bit");
+    case CmpInst::ICMP_SLE: {
+      // The high parts decide, unless they are equal.
+      Value *Equal = IRB.CreateICmpEQ(Lhs.Hi, Rhs.Hi, Twine(Name, ".same"));
+      Value *Hi = IRB.CreateICmp(Icmp->getPredicate(), Lhs.Hi, Rhs.Hi, Twine(Name, ".hi"));
+      Value *Lo = IRB.CreateICmp(Icmp->getUnsignedPredicate(), Lhs.Lo, Rhs.Lo, Twine(Name, ".lo"));
+      State.recordConverted(Icmp, IRB.CreateSelect(Equal, Lo, Hi, Twine(Name, ".result")));
+      break;
+    }
     default:
       llvm_unreachable("Invalid integer comparison");
     }
@@ -802,6 +863,232 @@ bool ExpandLargeIntegers::runOnFunction(Function &F) {
   State.patchForwardPHIs();
   State.eraseReplacedInstructions();
   return Modified;
+}
+
+namespace {
+// Vectors of integers wider than 64 bits only come from bitcasts of ordinary
+// vectors, and the scalarizer keeps bitcasts as they are. Build every element
+// from its own piece of the ordinary vector instead, so that no wide vector is
+// left. Bitcasts with more components than one instruction can hold, such as
+// long16 to uchar128, are cut into pieces of 64 bits in the same way.
+class SplitVectorCasts : public FunctionPass {
+public:
+  static char ID;
+  SplitVectorCasts() : FunctionPass(ID) {}
+
+  static unsigned count(Type *Ty) {
+    FixedVectorType *V = dyn_cast<FixedVectorType>(Ty);
+    return V ? V->getNumElements() : 1;
+  }
+  static bool wide(Type *Ty) {
+    return Ty->isVectorTy() && Ty->getScalarType()->isIntegerTy() && Ty->getScalarSizeInBits() > kChunkBits;
+  }
+
+  // Elements below a byte: instcombine turns "v.x & 1" of a loaded long4 into
+  // a <256 x i1>.
+  static bool tiny(Type *Ty) {
+    return Ty->isVectorTy() && Ty->getScalarType()->isIntegerTy() && Ty->getScalarSizeInBits() < 8;
+  }
+  // An i24 or i48 made of a char3 or short3.
+  static bool odd(Type *Ty) {
+    return Ty->isIntegerTy() && Ty->getIntegerBitWidth() < kChunkBits && !isPowerOf2_32(Ty->getIntegerBitWidth());
+  }
+  static bool needed(Type *From, Type *To) {
+    return wide(From) || wide(To) || tiny(From) != tiny(To) || odd(From) || odd(To) ||
+           (count(From) != count(To) && std::max(count(From), count(To)) > 16);
+  }
+  static Value *cast(IRBuilder<> &IRB, Value *V, Type *Ty) {
+    V = IRB.CreateBitCast(V, Ty);
+    BitCastInst *Cast = dyn_cast<BitCastInst>(V);
+    if (Cast && needed(Cast->getSrcTy(), Ty))
+      if (Value *New = split(Cast)) {
+        Cast->eraseFromParent();
+        return New;
+      }
+    return V;
+  }
+
+  // Tiny elements, and those of odd integers, are put together and taken out
+  // with shifts in words of up to 64 bits.
+  static Value *splitTiny(BitCastInst *Cast) {
+    IRBuilder<> IRB(Cast);
+    Value *Src = Cast->getOperand(0);
+    Type *Dst = Cast->getType();
+    const unsigned Bits = Dst->getPrimitiveSizeInBits();
+    if (Bits > kChunkBits && Bits % kChunkBits)
+      return NULL;
+    Type *Word = IRB.getIntNTy(std::max(8u, unsigned(PowerOf2Ceil(std::min(Bits, kChunkBits)))));
+    Type *Words = Bits > kChunkBits ? FixedVectorType::get(Word, Bits / kChunkBits) : Word;
+    const bool From = tiny(Src->getType()) || (odd(Dst) && Src->getType()->isVectorTy());
+    const unsigned Size = (From ? Src->getType() : Dst)->getScalarSizeInBits();
+    if (Bits > kChunkBits && kChunkBits % Size)
+      return NULL;
+    Type *Exact = IRB.getIntNTy(std::min(Bits, kChunkBits));
+    const unsigned N = std::min(Bits, kChunkBits) / Size;
+    if (From) {
+      Value *Res = PoisonValue::get(Words);
+      for (unsigned i = 0; i < count(Words); i++) {
+        Value *W = Constant::getNullValue(Word);
+        for (unsigned j = 0; j < N; j++)
+          W = IRB.CreateOr(W, IRB.CreateShl(IRB.CreateZExt(IRB.CreateExtractElement(Src, i * N + j), Word), j * Size));
+        Res = Words->isVectorTy() ? IRB.CreateInsertElement(Res, W, i) : W;
+      }
+      return cast(IRB, Words->isVectorTy() ? Res : IRB.CreateTrunc(Res, Exact), Dst);
+    }
+    Value *Plain = Words->isVectorTy() ? cast(IRB, Src, Words) : IRB.CreateZExt(cast(IRB, Src, Exact), Word);
+    auto element = [&](IRBuilder<> &B, unsigned i) {
+      Value *W = Words->isVectorTy() ? B.CreateExtractElement(Plain, i / N) : Plain;
+      // The backend wants a truncation to bool as a comparison.
+      if (Size == 1)
+        return B.CreateICmpNE(B.CreateAnd(W, ConstantInt::get(Word, uint64_t(1) << (i % N))),
+                              ConstantInt::get(Word, 0));
+      if (i % N)
+        W = B.CreateLShr(W, (i % N) * Size);
+      return B.CreateTrunc(W, Dst->getScalarType());
+    };
+    // Mostly a few elements are used of very many.
+    for (User *U : make_early_inc_range(Cast->users())) {
+      ExtractElementInst *E = dyn_cast<ExtractElementInst>(U);
+      ConstantInt *Index = E ? dyn_cast<ConstantInt>(E->getIndexOperand()) : NULL;
+      if (!Index || Index->getValue().uge(count(Dst)))
+        continue;
+      IRBuilder<> B(E);
+      E->replaceAllUsesWith(element(B, Index->getZExtValue()));
+      E->eraseFromParent();
+    }
+    if (Cast->use_empty())
+      return PoisonValue::get(Dst);
+    Value *Res = PoisonValue::get(Dst);
+    for (unsigned i = 0; i < count(Dst); i++)
+      Res = IRB.CreateInsertElement(Res, element(IRB, i), i);
+    return Res;
+  }
+
+  // The bits of V from From on, as type Ty.
+  static Value *piece(IRBuilder<> &IRB, Value *V, unsigned From, Type *Ty) {
+    const unsigned Elem = V->getType()->getScalarSizeInBits();
+    const unsigned N = Ty->getPrimitiveSizeInBits() / Elem;
+    if (N == count(V->getType()))
+      return IRB.CreateBitCast(V, Ty);
+    if (N == 1)
+      return IRB.CreateBitCast(IRB.CreateExtractElement(V, From / Elem), Ty);
+    SmallVector<int, 16> Mask;
+    for (unsigned i = 0; i < N; i++)
+      Mask.push_back(From / Elem + i);
+    return IRB.CreateBitCast(IRB.CreateShuffleVector(V, Mask), Ty);
+  }
+
+  static Value *split(BitCastInst *Cast) {
+    IRBuilder<> IRB(Cast);
+    Value *Src = Cast->getOperand(0);
+    Type *Dst = Cast->getType();
+    const unsigned Bits = Dst->getPrimitiveSizeInBits();
+    if (tiny(Src->getType()) || tiny(Dst) || odd(Src->getType()) || odd(Dst))
+      return splitTiny(Cast);
+    if (Bits % kChunkBits)
+      return NULL;
+    Type *Chunk = IRB.getInt64Ty();
+    // Cut both sides into elements of at most 64 bits.
+    SmallVector<Value *, 16> Parts;
+    if (wide(Src->getType())) {
+      if (Src->getType()->getScalarSizeInBits() % kChunkBits)
+        return NULL;
+      const unsigned N = Src->getType()->getScalarSizeInBits() / kChunkBits;
+      for (unsigned i = 0; i < count(Src->getType()); i++) {
+        Value *E = IRB.CreateBitCast(IRB.CreateExtractElement(Src, i), FixedVectorType::get(Chunk, N));
+        for (unsigned j = 0; j < N; j++)
+          Parts.push_back(IRB.CreateExtractElement(E, j));
+      }
+    } else if (!Src->getType()->isVectorTy()) {
+      Src = IRB.CreateBitCast(Src, FixedVectorType::get(Chunk, Bits / kChunkBits));
+      for (unsigned i = 0; i < Bits / kChunkBits; i++)
+        Parts.push_back(IRB.CreateExtractElement(Src, i));
+    }
+
+    if (!Dst->isVectorTy()) {
+      if (Parts.empty())
+        for (unsigned i = 0; i < Bits; i += kChunkBits)
+          Parts.push_back(piece(IRB, Src, i, Chunk));
+      Value *V = PoisonValue::get(FixedVectorType::get(Chunk, Parts.size()));
+      for (unsigned i = 0; i < Parts.size(); i++)
+        V = IRB.CreateInsertElement(V, Parts[i], i);
+      return IRB.CreateBitCast(V, Dst);
+    }
+
+    Value *Res = PoisonValue::get(Dst);
+    Type *Elem = Dst->getScalarType();
+    const unsigned Size = Dst->getScalarSizeInBits();
+    if (Size >= kChunkBits) {
+      if (Size % kChunkBits)
+        return NULL;
+      for (unsigned i = 0; i < count(Dst); i++) {
+        Value *E;
+        if (Parts.empty())
+          E = piece(IRB, Src, i * Size, Elem);
+        else {
+          E = PoisonValue::get(FixedVectorType::get(Chunk, Size / kChunkBits));
+          for (unsigned j = 0; j < Size / kChunkBits; j++)
+            E = IRB.CreateInsertElement(E, Parts[i * (Size / kChunkBits) + j], j);
+          E = IRB.CreateBitCast(E, Elem);
+        }
+        Res = IRB.CreateInsertElement(Res, E, i);
+      }
+      return Res;
+    }
+    const unsigned N = kChunkBits / Size;
+    Type *Small = FixedVectorType::get(Elem, N);
+    for (unsigned i = 0; i < Bits / kChunkBits; i++) {
+      Value *V = Parts.empty() ? piece(IRB, Src, i * kChunkBits, Small) : IRB.CreateBitCast(Parts[i], Small);
+      for (unsigned j = 0; j < N; j++)
+        Res = IRB.CreateInsertElement(Res, IRB.CreateExtractElement(V, j), i * N + j);
+    }
+    return Res;
+  }
+
+  bool runOnFunction(Function &F) override {
+    SmallVector<Instruction *, 16> Work;
+    for (BasicBlock &BB : F)
+      for (Instruction &I : BB) {
+        if (isa<BitCastInst>(I)) {
+          Type *From = I.getOperand(0)->getType(), *To = I.getType();
+          if (needed(From, To))
+            Work.push_back(&I);
+        } else if ((isa<LoadInst>(I) && (wide(I.getType()) || tiny(I.getType()))) ||
+                   (isa<StoreInst>(I) && (wide(I.getOperand(0)->getType()) || tiny(I.getOperand(0)->getType()))))
+          Work.push_back(&I);
+      }
+    bool Changed = false;
+    for (Instruction *I : Work) {
+      BitCastInst *Cast = dyn_cast<BitCastInst>(I);
+      Type *Ty = isa<StoreInst>(I) ? I->getOperand(0)->getType() : I->getType();
+      const unsigned Bits = Ty->getPrimitiveSizeInBits(), Unit = Bits % kChunkBits ? 8 : kChunkBits;
+      if (!Cast && Bits % Unit)
+        continue;
+      Type *Plain = FixedVectorType::get(IntegerType::get(F.getContext(), Unit), std::max(1u, Bits / Unit));
+      if (StoreInst *St = dyn_cast<StoreInst>(I)) {
+        Cast = llvm::cast<BitCastInst>(CastInst::Create(Instruction::BitCast, St->getValueOperand(), Plain, "", St->getIterator()));
+        St->setOperand(0, Cast);
+      } else if (LoadInst *Ld = dyn_cast<LoadInst>(I)) {
+        LoadInst *New = new LoadInst(Plain, Ld->getPointerOperand(), "", Ld->isVolatile(), Ld->getAlign(), Ld->getIterator());
+        Cast = llvm::cast<BitCastInst>(CastInst::Create(Instruction::BitCast, New, Ty, "", Ld->getIterator()));
+        Ld->replaceAllUsesWith(Cast);
+        Ld->eraseFromParent();
+      }
+      Value *New = split(Cast);
+      if (New) {
+        Cast->replaceAllUsesWith(New);
+        Cast->eraseFromParent();
+      }
+      Changed = true;
+    }
+    return Changed;
+  }
+};
+char SplitVectorCasts::ID = 0;
+}
+
+FunctionPass *llvm::createSplitVectorCastsPass() {
+  return new SplitVectorCasts();
 }
 
 FunctionPass *llvm::createExpandLargeIntegersPass() {

@@ -45,6 +45,7 @@ namespace llvm {
   void PhiSafeReplaceUses(llvm::Use *U, llvm::Value *NewVal);
 
   FunctionPass *createExpandConstantExprPass();
+  FunctionPass *createSplitVectorCastsPass();
   FunctionPass *createExpandLargeIntegersPass();
   FunctionPass *createPromoteIntegersPass();
   FunctionPass *createStripAttributesPass(bool lastTime);

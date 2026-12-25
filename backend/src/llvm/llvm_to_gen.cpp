@@ -247,18 +247,21 @@ namespace gbe
     passes.legacy({createPrintfParserPass(unit),
                    createExpandConstantExprPass(),    // expand ConstantExpr
                    createLowerUnaryOpsPass(),         // fneg/freeze -> forms the backend knows
+                   createSplitVectorCastsPass(),      // no vectors of integers over 64 bits
                    createScalarizePass(),             // Expand all vector ops
                    createExpandLargeIntegersPass()}); // legalize large integer operation
     // legalize will generate some silly instructions
     passes.opt(std::string("function(") + instcombine + ",instsimplify)");
     passes.legacy({createExpandConstantExprPass(),    // constant prop may generate ConstantExpr
                    createLowerUnaryOpsPass(),         // instcombine forms min/max/... of any width again
+                   createSplitVectorCastsPass(),      // instcombine sees char3 as i24 again
                    createPromoteIntegersPass(),       // align integer size to power of two
                    createRemoveGEPPass(unit)});       // Constant prop may generate gep
     passes.opt("function(dce,simplifycfg,lower-switch)"); // simplify cfg will generate switch-case instruction
     if (profiling)
       passes.legacy({createProfilingInserterPass(profiling, unit)}); // insert the time stamp for profiling.
     passes.legacy({createLowerUnaryOpsPass(),         // fneg/freeze -> forms the backend knows
+                   createSplitVectorCastsPass(),
                    createScalarizePass()});           // Expand all vector ops
     if (OCL_OUTPUT_CFG) passes.opt("function(dot-cfg)");
     if (OCL_OUTPUT_CFG_ONLY) passes.opt("function(dot-cfg-only)");

@@ -501,10 +501,22 @@ namespace gbe
           Type *Ty = a->getType();
           Value *c = II->getArgOperand(2);
           unsigned w = Ty->getScalarSizeInBits();
+          bool left = II->getIntrinsicID() == Intrinsic::fshl;
+          if (isPowerOf2_32(w)) {
+            // All shift counts stay below w, so no case needs a selection.
+            Value *mask = ConstantInt::get(Ty, w - 1);
+            Value *sh = B.CreateAnd(c, mask);
+            if (a == b) {
+              Value *inv = B.CreateAnd(B.CreateNeg(c), mask);
+              return B.CreateOr(B.CreateShl(a, left ? sh : inv), B.CreateLShr(a, left ? inv : sh));
+            }
+            Value *rest = B.CreateXor(sh, mask);        // w - 1 - sh
+            return left ? B.CreateOr(B.CreateShl(a, sh), B.CreateLShr(B.CreateLShr(b, 1), rest))
+                        : B.CreateOr(B.CreateShl(B.CreateShl(a, 1), rest), B.CreateLShr(b, sh));
+          }
           Value *W = ConstantInt::get(Ty, w);
           Value *sh = B.CreateURem(c, W);
           Value *inv = B.CreateSub(W, sh);
-          bool left = II->getIntrinsicID() == Intrinsic::fshl;
           Value *hi = B.CreateShl(a, left ? sh : inv);
           Value *lo = B.CreateLShr(b, left ? inv : sh);
           Value *isZero = B.CreateICmpEQ(sh, Constant::getNullValue(Ty));
@@ -598,7 +610,9 @@ namespace gbe
         }
       for (auto &BB : F)
         for (auto &I : BB) {
-          if (I.getOpcode() == Instruction::FNeg) worklist.push_back(&I);
+          if (I.getOpcode() == Instruction::FNeg ||
+              (isa<SIToFPInst>(I) && I.getOperand(0)->getType()->isIntOrIntVectorTy(1)))
+            worklist.push_back(&I);
           // trunc to i1 keeps the lowest bit only, the Gen writer would test
           // the whole value. InstCombine forms it from (x & 1) != 0.
           else if (isa<TruncInst>(I) && I.getType()->isIntOrIntVectorTy(1)) worklist.push_back(&I);
@@ -651,6 +665,11 @@ namespace gbe
           Value *src = I->getOperand(0);
           repl = B.CreateICmpNE(B.CreateAnd(src, ConstantInt::get(src->getType(), 1)),
                                 Constant::getNullValue(src->getType()));
+        } else if (isa<SIToFPInst>(I)) {
+          // "true" is -1 as a signed bit
+          IRBuilder<> B(I);
+          repl = B.CreateSelect(I->getOperand(0), ConstantFP::get(I->getType(), -1.0),
+                                Constant::getNullValue(I->getType()));
         } else if (I->getOpcode() == Instruction::FNeg) {
           Value *src = I->getOperand(0);
           repl = BinaryOperator::Create(Instruction::FSub,

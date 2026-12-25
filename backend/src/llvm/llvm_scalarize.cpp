@@ -69,23 +69,21 @@ using namespace llvm;
 namespace gbe {
 
   struct VectorValues {
-    VectorValues() : vals()
-    { }
-
     void setComponent(int c, llvm::Value* val)
     {
-      assert(c >= 0 && c < 32 && "Out of bounds component");
+      GBE_ASSERT(c >= 0);
+      if (size_t(c) >= vals.size()) vals.resize(c + 1);
       vals[c] = val;
     }
     llvm::Value* getComponent(int c)
     {
-      assert(c >= 0 && c < 32 && "Out of bounds component");
+      GBE_ASSERT(c >= 0 && size_t(c) < vals.size());
       assert(vals[c] && "Requesting non-existing component");
       return vals[c];
     }
 
     // {Value* x, Value* y, Value* z, Value* w}
-    llvm::Value* vals[32];
+    llvm::SmallVector<llvm::Value*, 16> vals;
   };
 
   class Scalarize : public FunctionPass {
@@ -204,20 +202,21 @@ namespace gbe {
       builder->SetInsertPoint(&*++next);
     }
 
-    DenseMap<Value*, VectorValues> vectorVals;
+    // usedVecVals points into this map, so its entries must never move.
+    std::map<Value*, VectorValues> vectorVals;
     struct VecValElement{
       VecValElement(VectorValues *v, uint32_t i) : vecVals(v), id(i) {}
       VectorValues *vecVals;
       uint32_t id;
     };
-    DenseMap<Value*, SmallVector<VecValElement, 16>> usedVecVals;
+    std::map<Value*, SmallVector<VecValElement, 16>> usedVecVals;
 
     void setComponent(VectorValues &vecVals, uint32_t c, llvm::Value* val) {
       vecVals.setComponent(c, val);
       usedVecVals[val].push_back(VecValElement(&vecVals, c));
     }
 
-    void replaceAllUsesOfWith(Instruction* from, Instruction* to);
+    void replaceAllUsesOfWith(Value* from, Value* to);
 
     Module* module;
     IRBuilder<>* builder;
@@ -231,9 +230,6 @@ namespace gbe {
     // of their operands hadn't before been visited (i.e. loop variant
     // variables)
     SmallVector<PHINode*, 16> incompletePhis;
-
-    // Map for alloca vec uesd for Extractelememt < vec, alloca >
-    std::map<Value*, Value*> vectorAlloca;
   };
 
   Value* Scalarize::getComponent(int component, Value* v)
@@ -439,7 +435,7 @@ namespace gbe {
 
   void Scalarize::makeScalarizedCalls(Function* f, ArrayRef<Value*> args, int count, VectorValues& vVals)
   {
-    assert(count > 0 && count <= 32 && "invalid number of vector components");
+    assert(count > 0 && "invalid number of vector components");
     for (int i = 0; i < count; ++i) {
       Value* res;
       SmallVector<Value*, 8> callArgs(args.begin(), args.end());
@@ -453,7 +449,7 @@ namespace gbe {
   void Scalarize::makePerComponentScalarizedCalls(Instruction* inst, ArrayRef<Value*> args)
   {
     int count = GetComponentCount(inst);
-    assert(count > 0 && count <= 32 && "invalid number of vector components");
+    assert(count > 0 && "invalid number of vector components");
     assert((inst->getNumOperands() == args.size() || isa<PHINode>(inst))
            && "not enough arguments passed for instruction");
 
@@ -771,13 +767,14 @@ namespace gbe {
     return false;
   }
 
-  void Scalarize::replaceAllUsesOfWith(Instruction* from, Instruction* to) {
-    GBE_ASSERT(from != NULL);
+  void Scalarize::replaceAllUsesOfWith(Value* from, Value* to) {
+    GBE_ASSERT(from != NULL && to != NULL);
     if (from == to)
       return;
-    for (auto &it : usedVecVals[from])
+    SmallVector<VecValElement, 16> uses = std::move(usedVecVals[from]);
+    usedVecVals.erase(from);
+    for (auto &it : uses)
       setComponent(*(it.vecVals), it.id, to);
-    usedVecVals[from].clear();
     from->replaceAllUsesWith(to);
   }
 
@@ -787,41 +784,15 @@ namespace gbe {
     // ==> nothing (just use %foo's %ith component instead of %res)
 
     if (! isa<Constant>(extr->getOperand(1))) {
-        // TODO: Variably referenced components. Probably handle/emulate through
-        // a series of selects.
-        //NOT_IMPLEMENTED; //gla::UnsupportedFunctionality("Variably referenced vector components");
-        //TODO: This is a implement for the non-constant index, we use an allocated new vector
-        //to store the need vector elements.
-        Value* foo = extr->getOperand(0);
-        Type* fooTy = foo ? foo->getType() : NULL;
-
-        Value* Alloc;
-        if(vectorAlloca.find(foo) == vectorAlloca.end())
-        {
-          BasicBlock &entry = extr->getParent()->getParent()->getEntryBlock();
-          BasicBlock::iterator bbIter = entry.begin();
-          while (isa<AllocaInst>(bbIter)) ++bbIter;
-
-          IRBuilder<> allocBuilder(&entry);
-          allocBuilder.SetInsertPoint(&*bbIter);
-
-          Alloc = allocBuilder.CreateAlloca(fooTy, nullptr, "");
-          for (int i = 0; i < GetComponentCount(foo); ++i)
-          {
-            Value* foo_i = getComponent(i, foo);
-            assert(foo_i && "There is unhandled vector component");
-            Value* idxs_i[] = {ConstantInt::get(intTy,0), ConstantInt::get(intTy,i)};
-            Value* storePtr_i = builder->CreateGEP(cast<AllocaInst>(Alloc)->getAllocatedType(), Alloc, idxs_i);
-            builder->CreateStore(foo_i, storePtr_i);
-          }
-          vectorAlloca[foo] = Alloc;
-        }
-        else Alloc = vectorAlloca[foo];
-
-        Value* Idxs[] = {ConstantInt::get(intTy,0), extr->getOperand(1)};
-        Value* getPtr = builder->CreateGEP(cast<AllocaInst>(Alloc)->getAllocatedType(), Alloc, Idxs);
-        Value* loadComp = builder->CreateLoad(extr->getType(), getPtr);
-        extr->replaceAllUsesWith(loadComp);
+        // Pick the component with selects. That needs no private memory, and
+        // is quicker than writing all the components there to read one back.
+        Value* vec = extr->getOperand(0);
+        Value* index = extr->getOperand(1);
+        Value* res = getComponent(0, vec);
+        for (int i = 1; i < GetComponentCount(vec); ++i)
+          res = builder->CreateSelect(builder->CreateICmpEQ(index, ConstantInt::get(index->getType(), i)),
+                                      getComponent(i, vec), res);
+        replaceAllUsesOfWith(extr, res);
         return true;
     }
     //if (isa<Argument>(extr->getOperand(0)))
@@ -831,7 +802,7 @@ namespace gbe {
       Value* v = getComponent(component, extr->getOperand(0));
       if(extr == v)
         return false;
-      replaceAllUsesOfWith(dyn_cast<Instruction>(extr), dyn_cast<Instruction>(v));
+      replaceAllUsesOfWith(extr, v);
 
       return true;
     }
@@ -843,9 +814,12 @@ namespace gbe {
     // ==> nothing (just make a new VectorValues with the new component)
 
     if (! isa<Constant>(ins->getOperand(2))) {
-      // TODO: Variably referenced components. Probably handle/emulate through
-      // a series of selects.
-      NOT_IMPLEMENTED;   //gla::UnsupportedFunctionality("Variably referenced vector components");
+      Value* index = ins->getOperand(2);
+      for (int i = 0; i < GetComponentCount(ins); ++i)
+        setComponent(vectorVals[ins], i,
+                     builder->CreateSelect(builder->CreateICmpEQ(index, ConstantInt::get(index->getType(), i)),
+                                           ins->getOperand(1), getComponent(i, ins->getOperand(0))));
+      return true;
     }
 
     int component = GetConstantInt(ins->getOperand(2));
@@ -938,7 +912,6 @@ namespace gbe {
     incompletePhis.clear();
     vectorVals.clear();
     usedVecVals.clear();
-    vectorAlloca.clear();
 
     delete builder;
     builder = 0;

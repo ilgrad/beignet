@@ -139,7 +139,8 @@ namespace gbe {
         ScalarEvolution &SE = AM.getResult<ScalarEvolutionAnalysis>(F);
         bool changed = false;
         // inner loops first
-        for (Loop *L : reverse(LI.getLoopsInPreorder())) {
+        const auto loops = LI.getLoopsInPreorder();
+        for (Loop *L : reverse(loops)) {
           if (GetUnrollMetadataValue(L, "llvm.loop.unroll.enable") ||
               GetUnrollMetadataValue(L, "llvm.loop.unroll.disable") ||
               GetUnrollCount(L, "llvm.loop.unroll.count") > 0)
