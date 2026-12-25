@@ -226,6 +226,7 @@ namespace gbe {
     }
 
     ctx->setASMFileName(this->asm_file_name);
+    ctx->setSimd16Only(codeGenStrategy == codeGenStrategySimd16);
 
     this->branchTooLong = false;
     for (; codeGen < codeGenNum; ++codeGen) {

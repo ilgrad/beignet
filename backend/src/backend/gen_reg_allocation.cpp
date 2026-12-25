@@ -894,7 +894,7 @@ namespace gbe
     }
     if (!spilledRegs.empty()) {
       GBE_ASSERT(reservedReg != 0);
-      if (ctx.getSimdWidth() == 16) {
+      if (ctx.getSimdWidth() == 16 && !ctx.isSimd16Only()) {
         if (spilledRegs.size() > (unsigned int)OCL_SIMD16_SPILL_THRESHOLD) {
           ctx.errCode = REGISTER_SPILL_EXCEED_THRESHOLD;
           return false;
