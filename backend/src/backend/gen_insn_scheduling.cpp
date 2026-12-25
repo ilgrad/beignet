@@ -329,6 +329,16 @@ namespace gbe
       return GenRegister::uw1grf(ir::Register(insn.state.flagIndex));
   }
 
+  /*! 64 bit shifts, divisions, saturated additions, messages with a dynamic
+   *  surface and others work with the temporary flag f0.1 inside. The selection
+   *  marks them with that flag but without a predicate. */
+  static bool writesFlag(const SelectionInstruction &insn) {
+    if (insn.opcode == SEL_OP_CMP || insn.opcode == SEL_OP_I64CMP || insn.state.modFlag)
+      return true;
+    return insn.state.physicalFlag && insn.state.flag == 0 && insn.state.subFlag == 1 &&
+           insn.state.predicate == GEN_PREDICATE_NONE;
+  }
+
   uint32_t DependencyTracker::getIndex(GenRegister reg) const {
     // Non GRF physical register
     if (reg.physical) {
@@ -388,7 +398,7 @@ namespace gbe
     }
 
     // Track writes in predicates
-    if (insn.opcode == SEL_OP_CMP || insn.opcode == SEL_OP_I64CMP || insn.state.modFlag) {
+    if (writesFlag(insn)) {
       const uint32_t index = this->getIndex(getFlag(insn));
       this->nodes[index] = node;
     }
@@ -526,7 +536,7 @@ namespace gbe
         tracker.addDependency(node, insn.dst(dstID), WRITE_AFTER_WRITE);
 
       // write-after-write for predicate
-      if (insn.opcode == SEL_OP_CMP || insn.opcode == SEL_OP_I64CMP || insn.state.modFlag)
+      if (writesFlag(insn))
         tracker.addDependency(node, getFlag(insn), WRITE_AFTER_WRITE);
 
       // write-after-write for accumulators

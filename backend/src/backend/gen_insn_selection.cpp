@@ -211,6 +211,12 @@ namespace gbe
            this->opcode == SEL_OP_I64MADSAT ||
            this->opcode == SEL_OP_I64DIV ||
            this->opcode == SEL_OP_I64REM ||
+           this->opcode == SEL_OP_I64SATADD ||
+           this->opcode == SEL_OP_I64SATSUB ||
+           this->opcode == SEL_OP_I64HADD ||
+           this->opcode == SEL_OP_I64RHADD ||
+           this->opcode == SEL_OP_CONVI64_TO_F ||
+           this->opcode == SEL_OP_CONVF_TO_I64 ||
            this->opcode == SEL_OP_MACH;
   }
 
@@ -2988,8 +2994,10 @@ extern bool OCL_DEBUGINFO; // first defined by calling BVAR in program.cpp
     // Right source can always be an immediate
     const int src0Index = dag.insn.isMemberOf<SelectInstruction>() ? SelectInstruction::src0Index : 0;
     const int src1Index = dag.insn.isMemberOf<SelectInstruction>() ? SelectInstruction::src1Index : 1;
+    // SUBSAT adds the negated source. That needs the source modifier: a negated
+    // immediate wraps around and changes where the addition saturates.
     if (OCL_OPTIMIZE_IMMEDIATE && dag1 != NULL && dag1->insn.getOpcode() == OP_LOADI &&
-        canGetRegisterFromImmediate(dag1->insn)) {
+        dag.insn.getOpcode() != OP_SUBSAT && canGetRegisterFromImmediate(dag1->insn)) {
       const auto &childInsn = cast<LoadImmInstruction>(dag1->insn);
       src0 = this->selReg(dag.insn.getSrc(src0Index), type);
       src1 = getRegisterFromImmediate(childInsn.getImmediate(), type);

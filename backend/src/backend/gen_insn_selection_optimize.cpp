@@ -514,6 +514,10 @@ namespace gbe
     if(var.file == GEN_IMMEDIATE_VALUE)
       return false;
 
+    // immediates have no source modifiers, "-reg" would become "+value"
+    if (var.negation || var.absolute)
+      return false;
+
     switch(insn.opcode)
     {
       // imm source is supported by these instructions. And
