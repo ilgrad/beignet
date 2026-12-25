@@ -43,7 +43,7 @@ OVERLOADABLE float mix(float x, float y, float a) {
   return __gen_ocl_lrp(a,y,x); //The lrp using a different order with mix
 }
 OVERLOADABLE float clamp(float v, float l, float u) {
-  return max(min(v, u), l);
+  return min(max(v, l), u); // in this order for a NaN
 }
 
 

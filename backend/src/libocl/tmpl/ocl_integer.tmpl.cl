@@ -151,10 +151,11 @@ DEF(long, ulong)
 DEF(ulong, ulong)
 #undef DEF
 
-OVERLOADABLE int mul24(int a, int b) { return a*b; }
+/* no signed arithmetic: the result may wrap around */
+OVERLOADABLE int mul24(int a, int b) { return (uint)a*(uint)b; }
 OVERLOADABLE uint mul24(uint a, uint b) { return a*b; }
 
-OVERLOADABLE int mad24(int a, int b, int c) { return mul24(a, b) + c; }
+OVERLOADABLE int mad24(int a, int b, int c) { return (uint)a*(uint)b + (uint)c; }
 OVERLOADABLE uint mad24(uint a, uint b, uint c) { return mul24(a, b) + c; }
 
 OVERLOADABLE char mad_sat(char a, char b, char c) {

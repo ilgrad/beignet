@@ -213,7 +213,7 @@ OVERLOADABLE half frexp(half x, private int *exp) {
     return as_float(hx & 0x80000000u); \
   } \
   *i = __gen_ocl_rndz(x); \
-  return x - *i;
+  return as_float(as_uint(x - *i) | (hx & 0x80000000u));
 OVERLOADABLE float modf(float x, global float *i) { BODY; }
 OVERLOADABLE float modf(float x, local float *i) { BODY; }
 OVERLOADABLE float modf(float x, private float *i) { BODY; }
@@ -327,7 +327,7 @@ OVERLOADABLE half modf(half x, private half *i) {
 		return x * x;  \
 	if (ix == 0)  \
 		return ((x + one) / zero);  \
-	if (ix < 0x1c800000) {  \
+	if (ix < 0x35000000) {  \
 		if (hx < 0) {  \
 			*signgamp = -1;  \
 			return -native_log(-x);  \

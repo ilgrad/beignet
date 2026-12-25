@@ -72,24 +72,27 @@ OVERLOADABLE float native_exp(float x) { return __gen_ocl_exp(M_LOG2E_F*x); }
 OVERLOADABLE float native_exp10(float x) { return __gen_ocl_exp(M_LOG210_F*x); }
 OVERLOADABLE float native_divide(float x, float y) { return x/y; }
 
+OVERLOADABLE float __gen_ocl_internal_copysign(float x, float y);
+
 /* Fast path */
 OVERLOADABLE float __gen_ocl_internal_fastpath_acosh (float x) {
     return native_log(x + native_sqrt(x + 1) * native_sqrt(x - 1));
 }
 OVERLOADABLE float __gen_ocl_internal_fastpath_asinh (float x) {
-    return native_log(x + native_sqrt(x * x + 1));
+    float a = __gen_ocl_fabs(x);
+    return __gen_ocl_internal_copysign(native_log(a + native_sqrt(a * a + 1)), x);
 }
 OVERLOADABLE float __gen_ocl_internal_fastpath_atanh (float x) {
-    return 0.5f * native_log((1 + x) / (1 - x));
+    return __gen_ocl_fabs(x) < 0x1p-10f ? x : 0.5f * native_log((1 + x) / (1 - x));
 }
 OVERLOADABLE float __gen_ocl_internal_fastpath_cbrt (float x) {
-    return __gen_ocl_pow(x, 0.3333333333f);
+    return __gen_ocl_internal_copysign(__gen_ocl_pow(__gen_ocl_fabs(x), 0.3333333333f), x);
 }
 OVERLOADABLE float __gen_ocl_internal_fastpath_cos (float x) {
     return native_cos(x);
 }
 OVERLOADABLE float __gen_ocl_internal_fastpath_cosh (float x) {
-    return (1 + native_exp(-2 * x)) / (2 * native_exp(-x));
+    return 0.5f * (native_exp(x) + native_exp(-x));
 }
 OVERLOADABLE float __gen_ocl_internal_fastpath_cospi (float x) {
     return __gen_ocl_cos(x * M_PI_F);
@@ -109,12 +112,6 @@ OVERLOADABLE float __gen_ocl_internal_fastpath_fmod (float x, float y) {
 OVERLOADABLE float __gen_ocl_internal_fastpath_hypot (float x, float y) {
     return __gen_ocl_sqrt(x*x + y*y);
 }
-OVERLOADABLE int __gen_ocl_internal_fastpath_ilogb (float x) {
-    return __gen_ocl_rndd(native_log2(x));
-}
-OVERLOADABLE float __gen_ocl_internal_fastpath_ldexp (float x, int n) {
-    return __gen_ocl_pow(2, n) * x;
-}
 OVERLOADABLE float __gen_ocl_internal_fastpath_log (float x) {
     return native_log(x);
 }
@@ -127,9 +124,6 @@ OVERLOADABLE float __gen_ocl_internal_fastpath_log10 (float x) {
 OVERLOADABLE float __gen_ocl_internal_fastpath_log1p (float x) {
     return native_log(x + 1);
 }
-OVERLOADABLE float __gen_ocl_internal_fastpath_logb (float x) {
-    return __gen_ocl_rndd(native_log2(x));
-}
 OVERLOADABLE float __gen_ocl_internal_fastpath_remainder (float x, float y) {
     return x-y*__gen_ocl_rnde(x/y);
 }
@@ -141,7 +135,7 @@ OVERLOADABLE float __gen_ocl_internal_fastpath_sin (float x) {
 }
 
 OVERLOADABLE float __gen_ocl_internal_fastpath_sinh (float x) {
-    return (1 - native_exp(-2 * x)) / (2 * native_exp(-x));
+    return __gen_ocl_fabs(x) < 0x1p-10f ? x : 0.5f * (native_exp(x) - native_exp(-x));
 }
 OVERLOADABLE float __gen_ocl_internal_fastpath_sinpi (float x) {
     return __gen_ocl_sin(x * M_PI_F);
@@ -150,8 +144,9 @@ OVERLOADABLE float __gen_ocl_internal_fastpath_tan (float x) {
     return native_tan(x);
 }
 OVERLOADABLE float __gen_ocl_internal_fastpath_tanh (float x) {
-    float y = native_exp(-2 * x);
-    return (1 - y) / (1 + y);
+    float a = __gen_ocl_fabs(x);
+    float y = native_exp(-2 * a);  // never infinite
+    return a < 0x1p-10f ? x : __gen_ocl_internal_copysign((1 - y) / (1 + y), x);
 }
 
 
@@ -667,7 +662,7 @@ OVERLOADABLE float __gen_ocl_internal_sinpi(float x) {
   if(isinf(x)) return NAN;
   if(x < 0.0f) { x = -x; sign = -1.0f; }
   GEN_OCL_GET_FLOAT_WORD(ix, x);
-  if(x> 0x1.0p24) return 0.0f;
+  if(x> 0x1.0p24) return sign*0.0f;
   float m = __gen_ocl_internal_floor(x);
   ix = (int)m;
   m = x-m;
@@ -682,7 +677,7 @@ OVERLOADABLE float __gen_ocl_internal_sinpi(float x) {
     return sign*__kernel_cosf((m-0.5f)*M_PI_F, 0.0f);
    case 3:
    case 4:
-    return -sign*__kernel_sinf((m-1.0f)*M_PI_F);
+    return sign*__kernel_sinf((1.0f-m)*M_PI_F);  // sinpi(1) is +0
    case 5:
    case 6:
     return -sign*__kernel_cosf((m-1.5f)*M_PI_F, 0.0f);
@@ -777,7 +772,7 @@ OVERLOADABLE float lgamma(float x) {
 		return x * x;
 	if (ix == 0)
 		return ((x + one) / zero);
-	if (ix < 0x1c800000) {
+	if (ix < 0x35000000) {
 		if (hx < 0) {
 			return -native_log(-x);
 		} else
@@ -975,9 +970,6 @@ OVERLOADABLE float log1p(float x) {
 }
 
 OVERLOADABLE float logb(float x) {
-  if (__ocl_math_fastpath_flag)
-    return __gen_ocl_internal_fastpath_logb(x);
-
   union {float f; unsigned i;} u;
   u.f = x;
   int e =  ((u.i & 0x7f800000) >> 23);
@@ -991,9 +983,6 @@ OVERLOADABLE float logb(float x) {
 }
 
 OVERLOADABLE int ilogb(float x) {
-  if (__ocl_math_fastpath_flag)
-    return __gen_ocl_internal_fastpath_ilogb(x);
-
   union { int i; float f; } u;
   if (isnan(x))
     return FP_ILOGBNAN;
@@ -1022,7 +1011,7 @@ OVERLOADABLE float __gen_ocl_internal_tanpi(float x) {
   if(isinf(x)) return NAN;
   if(x < 0.0f) { x = -x; sign = -1.0f; }
   GEN_OCL_GET_FLOAT_WORD(ix, x);
-  if(x> 0x1.0p24) return 0.0f;
+  if(x> 0x1.0p24) return sign*0.0f;
   float m = __gen_ocl_internal_floor(x);
   ix = (int)m;
   m = x-m;
@@ -1031,7 +1020,7 @@ OVERLOADABLE float __gen_ocl_internal_tanpi(float x) {
     return (ix&0x1) == 0 ? sign*INFINITY : sign*-INFINITY;
   }
   if(m == 0.0f) {
-    return (ix&0x1) == 0 ? 0.0f : -0.0f;
+    return (ix&0x1) == 0 ? sign*0.0f : sign*-0.0f;
   }
 
   switch(n) {
@@ -1076,8 +1065,7 @@ OVERLOADABLE float __gen_ocl_internal_cbrt(float x) {
     {
     //SET_FLOAT_WORD(t,0x4b800000); /* set t= 2**24 */
      //t*=x; GET_FLOAT_WORD(high,t); SET_FLOAT_WORD(t,high/3+B2);
-      t = (sign = 0) ? 0.0f : -0.0f;
-      return t;
+      return as_float(sign);  // the hardware flushes subnormal numbers
     }
   else
     GEN_OCL_SET_FLOAT_WORD(t,hx/3+B1);
@@ -2069,20 +2057,25 @@ OVERLOADABLE float __gen_ocl_internal_remainder(float x, float p){
   hp &= 0x7fffffff;
   hx &= 0x7fffffff;
   /* purge off exception values */
-  if(hp==0) return (x*p)/(x*p);	        /* p = 0 */
+  if(hp<0x00800000) return NAN;         /* p = 0 or flushed to 0 */
   if((hx>=0x7f800000)||               /* x not finite */
     ((hp>0x7f800000)))	               /* p is NaN */
     return (x*p)/(x*p);
   if (hp<=0x7effffff) x = __gen_ocl_internal_fmod(x,p+p); /* now x < 2p */
   if ((hx-hp)==0) return zero*x;
-  x = __gen_ocl_fabs(x);
-  p = __gen_ocl_fabs(p);
   if (hp<0x01000000) {
-    if(x+x>p) {
-      x-=p;
-      if(x+x>=p) x -= p;
+    /* Halves of p are denormal and would be flushed: count in units of 2**-149. */
+    hx = as_int(x) & 0x7fffffff;
+    if (hx >= 0x01000000) hx = ((hx & 0x007fffff) | 0x00800000) << 1;
+    if (hx+hx>hp) {
+      hx -= hp;
+      if (hx+hx>=hp) hx -= hp;
     }
+    if (hx < 0) { hx = -hx; sx ^= 0x80000000; }
+    return as_float(hx | sx);
   } else {
+    x = __gen_ocl_fabs(x);
+    p = __gen_ocl_fabs(p);
     p_half = (float)0.5*p;
     if(x>p_half) {
       x-=p;
@@ -2297,9 +2290,6 @@ OVERLOADABLE float remainder(float x, float p) {
 }
 
 OVERLOADABLE float ldexp(float x, int n) {
-  if (__ocl_math_fastpath_flag)
-    return __gen_ocl_internal_fastpath_ldexp(x, n);
-
   if (x == (float)0.0f) x = 0.0f;
   return __gen_ocl_internal_ldexp(x, n);
 }
@@ -2387,6 +2377,13 @@ OVERLOADABLE float __gen_ocl_internal_pow(float x, float y) {
   GEN_OCL_GET_FLOAT_WORD(hy,y);
   ax   = __gen_ocl_fabs(x);
   ix = as_int(ax);  iy = as_int(fabs(y));
+
+  if(ix < 0x00800000)  /* the hardware flushes subnormal numbers */
+  {
+     hx &= 0x80000000;
+     ix = 0;
+     ax = 0.0f;
+  }
 
   if(iy < 0x00800000)
   {
@@ -2563,10 +2560,10 @@ OVERLOADABLE float __gen_ocl_internal_pow(float x, float y) {
   {
     if(!bRet)
     {
-       retVal = (fabs(z) > 150.0f)? 0.0:retVal;
+       retVal = (fabs(z) > 150.0f)? sn*0.0f:retVal;
        retVal = (z > 128.0f) ? sn*INFINITY:retVal;
        retVal = (z == 128.0f && p_l+ovt>z-p_h)? sn*INFINITY:retVal;
-       retVal = (z == -150.0f && p_l<=z-p_h)? 0.0:retVal;
+       retVal = (z == -150.0f && p_l<=z-p_h)? sn*0.0f:retVal;
        bRet = ((fabs(z) > 150.0f) || (z == -150.0f && p_l<=z-p_h) || retVal == sn*INFINITY)? true:false;
     }
   }
@@ -2770,8 +2767,8 @@ float __gen_ocl_internal_pown(float x, int y) {
     /* |y| is huge */
   if(iy>0x08000000) { /* if |y| > 2**27 */
     /* over/underflow if x is not close to one */
-      if(ix<0x3f7ffff8) return (y<0)? sn*huge*huge:tiny*tiny;
-      if(ix>0x3f800007) return (y>0)? sn*huge*huge:tiny*tiny;
+      if(ix<0x3f7ffff8) return (y<0)? sn*huge*huge:sn*tiny*tiny;
+      if(ix>0x3f800007) return (y>0)? sn*huge*huge:sn*tiny*tiny;
     /* now |1-x| is tiny <= 2**-20, suffice to compute
      log(x) by x-x^2/2+x^3/3-x^4/4 */
       t = ax-1;   /* t has 20 trailing zeros */
@@ -3112,8 +3109,13 @@ OVERLOADABLE float rootn(float x, int n) {
     sign = 1;
   if (__ocl_math_fastpath_flag)
     re = __gen_ocl_pow(ax, 1.f/n);
-  else
-    re = __gen_ocl_internal_pow(ax,1.f/n);
+  else {
+    float y = 1.f/n;
+    re = __gen_ocl_internal_pow(ax, y);
+    // y is not exactly 1/n: x**(1/n) = x**y * x**d with the small d = 1/n - y
+    if (!isinf(ax) && !isinf(re))
+      re = mad(re, native_log(ax) * y * mad(-y, (float)n, 1.0f), re);
+  }
   if(sign)
     re = -re;
   return re;
