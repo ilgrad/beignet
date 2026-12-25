@@ -30,6 +30,7 @@
  * Segovia) the right to use another license for it (MIT here)
  */
 
+#include "llvm/IR/PatternMatch.h"
 #include "llvm_includes.hpp"
 
 #include "llvm/llvm_gen_backend.hpp"
@@ -38,6 +39,7 @@
 #include "sys/map.hpp"
 
 using namespace llvm;
+using namespace llvm::PatternMatch;
 template class cfg::Update<BasicBlock *>;
 namespace gbe
 {
@@ -346,6 +348,32 @@ namespace gbe
    * InstCombine canonicalizes fsub -0.0 back to fneg, so this must run after
    * the last InstCombine and before each Scalarize pass. */
   class LowerUnaryOps : public FunctionPass {
+    static Type *integerLike(Type *Ty) {
+      Type *Int = IntegerType::get(Ty->getContext(), Ty->getScalarSizeInBits());
+      return Ty->isVectorTy() ? (Type*)FixedVectorType::get(Int, cast<FixedVectorType>(Ty)->getNumElements()) : Int;
+    }
+    // Is the value used for calculations, and not only stored or passed on?
+    static bool isArithmetic(const Instruction *I, int depth) {
+      if (isa<PHINode>(I) || isa<SelectInst>(I) || isa<ExtractElementInst>(I) ||
+          isa<InsertElementInst>(I) || isa<ShuffleVectorInst>(I))
+        return depth < 4 && all_of(I->users(), [=](const User *U) {
+          return isArithmetic(cast<Instruction>(U), depth + 1); });
+      return !isa<StoreInst>(I) && !isa<BitCastInst>(I) && !isa<FreezeInst>(I) && !isa<ReturnInst>(I);
+    }
+    // The bits of a float. InstCombine makes fabs and fneg out of operations on
+    // the sign bit, but the hardware flushes denormals in them. So they have to
+    // become integer operations again, unless the result goes into another float
+    // operation, which would flush it anyway.
+    static Value *floatBits(IRBuilder<> &B, Value *V) {
+      Type *Int = integerLike(V->getType());
+      const APInt sign = APInt::getSignMask(Int->getScalarSizeInBits());
+      Value *X;
+      if (match(V, m_FAbs(m_Value(X))))
+        return B.CreateAnd(floatBits(B, X), ConstantInt::get(Int, ~sign));
+      if (match(V, m_FNeg(m_Value(X))))
+        return B.CreateXor(floatBits(B, X), ConstantInt::get(Int, sign));
+      return B.CreateBitCast(V, Int);
+    }
     /* Integer intrinsics InstCombine forms from idioms since LLVM 12 */
     /* Bit counts: the Gen writer handles ctpop/ctlz/cttz only on scalar
      * i32 (ctpop maps to CBIT, which always yields u32). Since LLVM 12 the
@@ -525,13 +553,10 @@ namespace gbe
         case Intrinsic::copysign: {
           // (|a| bits) | (sign bit of b)
           Type *FTy = a->getType();
-          Type *ITy = FTy->isVectorTy()
-            ? (Type*)FixedVectorType::get(B.getIntNTy(FTy->getScalarSizeInBits()),
-                                          cast<FixedVectorType>(FTy)->getNumElements())
-            : (Type*)B.getIntNTy(FTy->getScalarSizeInBits());
+          Type *ITy = integerLike(FTy);
           APInt sign = APInt::getSignMask(FTy->getScalarSizeInBits());
-          Value *mag = B.CreateAnd(B.CreateBitCast(a, ITy), ConstantInt::get(ITy, ~sign));
-          Value *sgn = B.CreateAnd(B.CreateBitCast(b, ITy), ConstantInt::get(ITy, sign));
+          Value *mag = B.CreateAnd(floatBits(B, a), ConstantInt::get(ITy, ~sign));
+          Value *sgn = B.CreateAnd(floatBits(B, b), ConstantInt::get(ITy, sign));
           return B.CreateBitCast(B.CreateOr(mag, sgn), FTy);
         }
         case Intrinsic::uadd_sat: {
@@ -607,6 +632,24 @@ namespace gbe
             II->eraseFromParent();
             changed = true;
           }
+        }
+      for (auto &BB : F)
+        for (auto &I : make_early_inc_range(BB)) {
+          if (!match(&I, m_FNeg(m_Value())) && !match(&I, m_FAbs(m_Value())))
+            continue;
+          Value *bits = nullptr;
+          for (Use &U : make_early_inc_range(I.uses())) {
+            if (isArithmetic(cast<Instruction>(U.getUser()), 0))
+              continue;
+            if (!bits) {
+              IRBuilder<> B(&I);
+              bits = B.CreateBitCast(floatBits(B, &I), I.getType());
+            }
+            U.set(bits);
+            changed = true;
+          }
+          if (I.use_empty())
+            I.eraseFromParent();
         }
       for (auto &BB : F)
         for (auto &I : BB) {

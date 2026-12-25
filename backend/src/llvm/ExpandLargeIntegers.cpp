@@ -915,16 +915,18 @@ public:
     Value *Src = Cast->getOperand(0);
     Type *Dst = Cast->getType();
     const unsigned Bits = Dst->getPrimitiveSizeInBits();
-    if (Bits > kChunkBits && Bits % kChunkBits)
+    // The largest word that fits without a rest: 32 bits for an int3.
+    const unsigned Unit = Bits > kChunkBits ? std::min(kChunkBits, Bits & -Bits) : Bits;
+    if (Unit < 8 && Bits > kChunkBits)
       return NULL;
-    Type *Word = IRB.getIntNTy(std::max(8u, unsigned(PowerOf2Ceil(std::min(Bits, kChunkBits)))));
-    Type *Words = Bits > kChunkBits ? FixedVectorType::get(Word, Bits / kChunkBits) : Word;
+    Type *Word = IRB.getIntNTy(std::max(8u, unsigned(PowerOf2Ceil(Unit))));
+    Type *Words = Bits > kChunkBits ? FixedVectorType::get(Word, Bits / Unit) : Word;
     const bool From = tiny(Src->getType()) || (odd(Dst) && Src->getType()->isVectorTy());
     const unsigned Size = (From ? Src->getType() : Dst)->getScalarSizeInBits();
-    if (Bits > kChunkBits && kChunkBits % Size)
+    if (Bits > kChunkBits && Unit % Size)
       return NULL;
-    Type *Exact = IRB.getIntNTy(std::min(Bits, kChunkBits));
-    const unsigned N = std::min(Bits, kChunkBits) / Size;
+    Type *Exact = IRB.getIntNTy(Unit);
+    const unsigned N = Unit / Size;
     if (From) {
       Value *Res = PoisonValue::get(Words);
       for (unsigned i = 0; i < count(Words); i++) {
