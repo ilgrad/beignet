@@ -34,6 +34,18 @@ kernels gave wrong results. Most of these bugs are old and also exist in the LLV
 - a uniform dynamic buffer index hung the graphics unit;
 - `restrict` pointers could crash the compiler.
 
+A second generator (`fuzz-types.py`: all integer types, vectors, float conversions, private and
+local memory, barriers, atomics) found more. With it, 58 of 190 kernels were still wrong:
+
+- `hadd`, `rhadd`, `abs`, `abs_diff`, `mad_hi`, `mul_hi`, `clz` and `ctz` had wrong results for
+  some types or at the edges of their range;
+- `mul_hi`, `mad_hi` and `convert_float` of `long` were wrong inside branches;
+- a spilled 64-bit `select` lost half of its lanes;
+- negations moved into operations that read them differently, `0x80000000` was taken for zero;
+- vectors that LLVM turns into odd types (`char3` as a 24-bit integer, `<256 x i1>`), and vector
+  components with a computed number, stopped the compiler or gave wrong results;
+- branches and loops longer than about 256 KB of machine code did not compile.
+
 An instruction the compiler does not know is now a build error of that program. Before,
 it was silently ignored or stopped the application.
 
@@ -41,24 +53,26 @@ it was silently ignored or stopped the application.
 
 - Simpler addresses, fewer copies and flags used directly by branches: the inner loop
   of an n-body kernel went from 44 to 35 instruction slots.
+- `rotate` of `uint` went through memory: 1.2 -> 9.0 G/s.
 - Better automatic work-group sizes. A prime global size used to run one item per group.
 
 Results on the HD 4000
 ----------------------
 
-- beignet's own tests: **1,005 of 1,005 pass**. Three tests of the source tree
+- beignet's own tests: **1,011 of 1,011 pass**. Three tests of the source tree
   (`enqueue_built_in_kernels`, `runtime_climage_from_boname`,
   `test_load_program_from_bin_file`) are not part of this build
-- `contrib/llvm23/fuzz.py`: **1,538 random kernels, 0 wrong**, every bit compared with the
-  same code compiled by gcc; `check-single-ops.py`: 451 operations, 0 wrong
+- random kernels, every bit compared with the same code compiled by gcc: `fuzz.py` **1,221
+  kernels, 0 wrong**; `fuzz-types.py` **1,331 kernels, 0 wrong**, also with relaxed math and SIMD8
+- `check-single-ops.py`: 451 operations, 0 wrong
 
 | `contrib/llvm23/bench.py`, every result checked against NumPy | first LLVM 23 port | now |
 |---|---|---|
-| float multiply-add | 231-235 GFLOPS | 234-235 GFLOPS |
-| sin cos exp log sqrt | 807-808 M values/s | 831-872 M values/s |
-| n-body | 1,154-1,439 M pairs/s | 1,148-1,393 M pairs/s |
-| 32-bit integer math | 39-40 G ops/s | 42 G ops/s |
-| a*x+y, limited by memory | 17-19 GB/s | 17 GB/s |
+| float multiply-add | 231-235 GFLOPS | 233-235 GFLOPS |
+| sin cos exp log sqrt | 807-808 M values/s | 831-879 M values/s |
+| n-body | 1,154-1,439 M pairs/s | 1,132-1,456 M pairs/s |
+| 32-bit integer math | 39-40 G ops/s | 42-43 G ops/s |
+| a*x+y, limited by memory | 17-19 GB/s | 12-19 GB/s |
 
 | 200 `sin` per item, no local size given | first LLVM 23 port | now |
 |---|---|---|
@@ -102,6 +116,7 @@ Checking
 
     python contrib/llvm23/bench.py HD        # speed and correctness (pyopencl, numpy)
     python contrib/llvm23/fuzz.py 60 1       # 60 s of random kernels, seed 1 (also gcc)
+    python contrib/llvm23/fuzz-types.py 60 1 # the same with all types, vectors and local memory
     python contrib/llvm23/check-single-ops.py
 
 If you suspect the compiler, switch single steps off: `OCL_OPTIMIZE_PHI_MOVES=0`,
