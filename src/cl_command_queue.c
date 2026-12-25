@@ -181,9 +181,9 @@ cl_command_queue_bind_surface(cl_command_queue queue, cl_kernel k, cl_gpgpu gpgp
           arg_type == GBE_ARG_PIPE) ||
         !k->args[i].mem)
       continue;
+    // -1: the kernel does not need the address itself. It may still use the
+    // buffer through its surface, so bind it in any case.
     offset = interp_kernel_get_curbe_offset(k->opaque, GBE_CURBE_KERNEL_ARGUMENT, i);
-    if (offset < 0)
-      continue;
     bti = interp_kernel_get_arg_bti(k->opaque, i);
     if(*max_bti < bti)
       *max_bti = bti;
