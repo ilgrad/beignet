@@ -130,6 +130,9 @@ set (utests_sources
   compiler_store_order.cpp
   compiler_sub_sat_const.cpp
   compiler_integer_mul_loop.cpp
+  compiler_integer_edges.cpp
+  compiler_vector_casts.cpp
+  compiler_far_jump.cpp
   compiler_hadd.cpp
   compiler_if_else.cpp
   compiler_integer_division.cpp
