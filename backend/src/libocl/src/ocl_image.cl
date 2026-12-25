@@ -308,41 +308,43 @@ bool __gen_sampler_need_rounding_fix(const sampler_t sampler)
   return __gen_ocl_sampler_need_rounding_fix(sampler);
 }
 
+// The sampler rounds to 1/256 of a pixel, so that a coordinate just below 0
+// would not get the border color.
 INLINE_OVERLOADABLE float __gen_fixup_float_coord(float tmpCoord)
 {
-  if (tmpCoord < 0 && tmpCoord > -0x1p-20f)
-    tmpCoord += -0x1p-9f;
+  if (tmpCoord < 0 && tmpCoord > -0x1p-8f)
+    tmpCoord += -0x1p-8f;
   return tmpCoord;
 }
 
 INLINE_OVERLOADABLE float2 __gen_fixup_float_coord(float2 tmpCoord)
 {
-  if (tmpCoord.s0 < 0 && tmpCoord.s0 > -0x1p-20f)
-    tmpCoord.s0 += -0x1p-9f;
-  if (tmpCoord.s1 < 0 && tmpCoord.s1 > -0x1p-20f)
-    tmpCoord.s1 += -0x1p-9f;
+  if (tmpCoord.s0 < 0 && tmpCoord.s0 > -0x1p-8f)
+    tmpCoord.s0 += -0x1p-8f;
+  if (tmpCoord.s1 < 0 && tmpCoord.s1 > -0x1p-8f)
+    tmpCoord.s1 += -0x1p-8f;
   return tmpCoord;
 }
 
 INLINE_OVERLOADABLE float3 __gen_fixup_float_coord(float3 tmpCoord)
 {
-  if (tmpCoord.s0 < 0 && tmpCoord.s0 > -0x1p-20f)
-    tmpCoord.s0 += -0x1p-9f;
-  if (tmpCoord.s1 < 0 && tmpCoord.s1 > -0x1p-20f)
-    tmpCoord.s1 += -0x1p-9f;
-  if (tmpCoord.s2 < 0 && tmpCoord.s2 > -0x1p-20f)
-    tmpCoord.s2 += -0x1p-9f;
+  if (tmpCoord.s0 < 0 && tmpCoord.s0 > -0x1p-8f)
+    tmpCoord.s0 += -0x1p-8f;
+  if (tmpCoord.s1 < 0 && tmpCoord.s1 > -0x1p-8f)
+    tmpCoord.s1 += -0x1p-8f;
+  if (tmpCoord.s2 < 0 && tmpCoord.s2 > -0x1p-8f)
+    tmpCoord.s2 += -0x1p-8f;
   return tmpCoord;
 }
 
 INLINE_OVERLOADABLE float4 __gen_fixup_float_coord(float4 tmpCoord)
 {
-  if (tmpCoord.s0 < 0 && tmpCoord.s0 > -0x1p-20f)
-    tmpCoord.s0 += -0x1p-9f;
-  if (tmpCoord.s1 < 0 && tmpCoord.s1 > -0x1p-20f)
-    tmpCoord.s1 += -0x1p-9f;
-  if (tmpCoord.s2 < 0 && tmpCoord.s2 > -0x1p-20f)
-    tmpCoord.s2 += -0x1p-9f;
+  if (tmpCoord.s0 < 0 && tmpCoord.s0 > -0x1p-8f)
+    tmpCoord.s0 += -0x1p-8f;
+  if (tmpCoord.s1 < 0 && tmpCoord.s1 > -0x1p-8f)
+    tmpCoord.s1 += -0x1p-8f;
+  if (tmpCoord.s2 < 0 && tmpCoord.s2 > -0x1p-8f)
+    tmpCoord.s2 += -0x1p-8f;
   return tmpCoord;
 }
 

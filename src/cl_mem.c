@@ -910,8 +910,8 @@ _cl_mem_new_image(cl_context ctx,
              image_type == CL_MEM_OBJECT_IMAGE1D_BUFFER) {
 
     if (image_type == CL_MEM_OBJECT_IMAGE1D_BUFFER) {
-      if (UNLIKELY(w > ctx->devices[0]->image_mem_size)) DO_IMAGE_ERROR;
-      /* This is an image1d buffer which exceeds normal image size restrication
+      /* w is the size of the whole buffer here, the caller checked the size
+         of the image. This is an image1d buffer which exceeds normal image size restrication
          We have to use a 2D image to simulate this 1D image. */
       h = (w + ctx->devices[0]->image2d_max_width - 1) / ctx->devices[0]->image2d_max_width;
       w = w > ctx->devices[0]->image2d_max_width ? ctx->devices[0]->image2d_max_width : w;
@@ -1049,7 +1049,7 @@ _cl_mem_new_image(cl_context ctx,
     mem = cl_mem_allocate(CL_MEM_BUFFER1D_IMAGE_TYPE, ctx, flags, sz, tiling != CL_NO_TILE, NULL, NULL, &err);
     if (mem != NULL && err == CL_SUCCESS) {
       struct _cl_mem_buffer1d_image *buffer1d_image = (struct _cl_mem_buffer1d_image *)mem;
-      buffer1d_image->size = origin_width;;
+      buffer1d_image->size = origin_width;
     }
   }
 
@@ -1354,6 +1354,10 @@ _cl_mem_new_image_from_buffer(cl_context ctx,
     cl_mem_unmap(buffer);
     struct _cl_mem_buffer1d_image* image_buffer = (struct _cl_mem_buffer1d_image*)image;
     image_buffer->descbuffer = buffer;
+    /* The image can be smaller than the buffer. */
+    image_buffer->size = image_desc->image_width;
+    if (cl_mem_image(image)->h == 1)
+      cl_mem_image(image)->w = image_desc->image_width;
   }
   else
     assert(0);
@@ -1995,6 +1999,26 @@ cl_mem_copy_buffer_rect(cl_command_queue queue, cl_event event, cl_mem src_buf, 
   return ret;
 }
 
+/* The kernels that copy between images and buffers know 2D and 3D images. The
+   others have the same layout in memory. Gen7 and later take surfaces up to
+   16384 pixels wide, which only counts for a very wide image and an offset in
+   the buffer that is no multiple of the pixel size. */
+#define MAX_SURFACE_WIDTH 16384
+static cl_mem_object_type
+get_image_type_for_copy_kernel(const struct _cl_mem_image *image)
+{
+  switch (image->image_type) {
+    case CL_MEM_OBJECT_IMAGE1D:
+    case CL_MEM_OBJECT_IMAGE1D_BUFFER:
+      return CL_MEM_OBJECT_IMAGE2D;
+    case CL_MEM_OBJECT_IMAGE1D_ARRAY:
+    case CL_MEM_OBJECT_IMAGE2D_ARRAY:
+      return CL_MEM_OBJECT_IMAGE3D;
+    default:
+      return image->image_type;
+  }
+}
+
 LOCAL cl_int
 cl_mem_kernel_copy_image(cl_command_queue queue, cl_event event, struct _cl_mem_image* src_image,
                          struct _cl_mem_image* dst_image, const size_t *src_origin,
@@ -2006,6 +2030,8 @@ cl_mem_kernel_copy_image(cl_command_queue queue, cl_event event, struct _cl_mem_
   size_t local_sz[] = {LOCAL_SZ_0,LOCAL_SZ_1,LOCAL_SZ_2};
   uint32_t fixupDataType;
   uint32_t savedIntelFmt;
+  const cl_mem_object_type src_type = src_image->image_type;
+  const cl_mem_object_type dst_type = dst_image->image_type;
 
   if(region[1] == 1) local_sz[1] = 1;
   if(region[2] == 1) local_sz[2] = 1;
@@ -2040,6 +2066,11 @@ cl_mem_kernel_copy_image(cl_command_queue queue, cl_event event, struct _cl_mem_
 
   /* We use one kernel to copy the data. The kernel is lazily created. */
   assert(src_image->base.ctx == dst_image->base.ctx);
+
+  if (src_type != dst_type || src_type == CL_MEM_OBJECT_IMAGE1D_BUFFER) {
+    src_image->image_type = get_image_type_for_copy_kernel(src_image);
+    dst_image->image_type = get_image_type_for_copy_kernel(dst_image);
+  }
 
   /* setup the kernel and run. */
   if(src_image->image_type == CL_MEM_OBJECT_IMAGE1D) {
@@ -2147,6 +2178,8 @@ cl_mem_kernel_copy_image(cl_command_queue queue, cl_event event, struct _cl_mem_
 fail:
 
   cl_kernel_delete(ker);
+  src_image->image_type = src_type;
+  dst_image->image_type = dst_type;
   if (fixupDataType) {
     src_image->intel_fmt = savedIntelFmt;
     dst_image->intel_fmt = savedIntelFmt;
@@ -2192,6 +2225,7 @@ cl_mem_copy_image_to_buffer(cl_command_queue queue, cl_event event, struct _cl_m
   size_t global_sz[] = {1,1,1};
   size_t local_sz[] = {LOCAL_SZ_0,LOCAL_SZ_1,LOCAL_SZ_2};
   uint32_t intel_fmt, bpp;
+  const cl_mem_object_type image_type = image->image_type;
   cl_image_format fmt;
   size_t origin0, region0;
   size_t kn_dst_offset;
@@ -2213,6 +2247,9 @@ cl_mem_copy_image_to_buffer(cl_command_queue queue, cl_event event, struct _cl_m
   region0 = region[0] * bpp;
   kn_dst_offset = dst_offset;
   align_size = get_align_size_for_copy_kernel(image, src_origin[0], region0, dst_offset, &fmt);
+  if (image->w * image->bpp / align_size > MAX_SURFACE_WIDTH)
+    return CL_OUT_OF_RESOURCES;
+  image->image_type = get_image_type_for_copy_kernel(image);
   image->intel_fmt = cl_image_get_intel_format(&fmt);
   image->w = (image->w * image->bpp) / align_size;
   image->bpp = align_size;
@@ -2292,6 +2329,7 @@ cl_mem_copy_image_to_buffer(cl_command_queue queue, cl_event event, struct _cl_m
 fail:
 
   cl_kernel_delete(ker);
+  image->image_type = image_type;
   image->intel_fmt = intel_fmt;
   image->bpp = bpp;
   image->w = w_saved;
@@ -2309,6 +2347,7 @@ cl_mem_copy_buffer_to_image(cl_command_queue queue, cl_event event, cl_mem buffe
   size_t global_sz[] = {1,1,1};
   size_t local_sz[] = {LOCAL_SZ_0,LOCAL_SZ_1,LOCAL_SZ_2};
   uint32_t intel_fmt, bpp;
+  const cl_mem_object_type image_type = image->image_type;
   cl_image_format fmt;
   size_t origin0, region0;
   size_t kn_src_offset;
@@ -2330,6 +2369,9 @@ cl_mem_copy_buffer_to_image(cl_command_queue queue, cl_event event, cl_mem buffe
   region0 = region[0] * bpp;
   kn_src_offset = src_offset;
   align_size = get_align_size_for_copy_kernel(image, dst_origin[0], region0, src_offset, &fmt);
+  if (image->w * image->bpp / align_size > MAX_SURFACE_WIDTH)
+    return CL_OUT_OF_RESOURCES;
+  image->image_type = get_image_type_for_copy_kernel(image);
   image->intel_fmt = cl_image_get_intel_format(&fmt);
   image->w = (image->w * image->bpp) / align_size;
   image->bpp = align_size;
@@ -2386,8 +2428,10 @@ cl_mem_copy_buffer_to_image(cl_command_queue queue, cl_event event, cl_mem buffe
           cl_internal_copy_buffer_to_image_3d_str, (size_t)cl_internal_copy_buffer_to_image_3d_str_size, NULL);
     }
   }
-  if (!ker)
-    return CL_OUT_OF_RESOURCES;
+  if (!ker) {
+    ret = CL_OUT_OF_RESOURCES;
+    goto fail;
+  }
 
   cl_kernel_set_arg(ker, 0, sizeof(cl_mem), &image);
   cl_kernel_set_arg(ker, 1, sizeof(cl_mem), &buffer);
@@ -2401,8 +2445,10 @@ cl_mem_copy_buffer_to_image(cl_command_queue queue, cl_event event, cl_mem buffe
 
   ret = cl_command_queue_ND_range(queue, ker, event, 1, global_off,
                                   global_off, global_sz, global_sz, local_sz, local_sz);
-  cl_kernel_delete(ker);
 
+fail:
+  cl_kernel_delete(ker);
+  image->image_type = image_type;
   image->intel_fmt = intel_fmt;
   image->bpp = bpp;
   image->w = w_saved;

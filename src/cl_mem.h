@@ -161,7 +161,7 @@ struct _cl_mem_gl_image {
 
 struct _cl_mem_buffer1d_image {
   struct _cl_mem_image base;
-  uint32_t size;
+  size_t size;              /* width in pixels, base.w is the width of a row */
   _cl_mem * descbuffer;
 };
 

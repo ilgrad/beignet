@@ -109,7 +109,8 @@ set_image_info(char *curbe,
                struct _cl_mem_image *image)
 {
   if (image_info->wSlot >= 0)
-    *(uint32_t*)(curbe + image_info->wSlot) = image->w;
+    *(uint32_t*)(curbe + image_info->wSlot) = image->image_type == CL_MEM_OBJECT_IMAGE1D_BUFFER ?
+      ((struct _cl_mem_buffer1d_image *)image)->size : image->w;
   if (image_info->hSlot >= 0)
     *(uint32_t*)(curbe + image_info->hSlot) = image->h;
   if (image_info->depthSlot >= 0)

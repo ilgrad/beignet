@@ -122,7 +122,7 @@ namespace gbe {
           const ConstantInt *ci = dyn_cast<ConstantInt>(I->getOperand(0));
           uint32_t samplerInt = ci->getZExtValue();
 #endif
-          needFix = samplerInt & CLK_NORMALIZED_COORDS_TRUE;
+          needFix = (samplerInt & CLK_NORMALIZED_COORDS_TRUE) == 0;
           needFixVal = ConstantInt::get(boolTy, needFix);
         } else {
           IRBuilder<> Builder(I->getParent());
