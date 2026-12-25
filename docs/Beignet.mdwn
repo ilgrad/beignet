@@ -1,3 +1,118 @@
+Beignet for LLVM 23 (Ivy Bridge, Gen7)
+======================================
+
+OpenCL 1.2 on old Intel graphics units, built with the **current LLVM/Clang 23** and
+tested on an HD Graphics 4000 (Ivy Bridge GT2, ThinkPad X230) with Fedora 45, Linux 7.3.
+
+[Beignet](https://gitlab.freedesktop.org/beignet/beignet) is Intel's OpenCL
+implementation for Gen7 to Gen9. Intel stopped its development in 2018. This repository
+continues [seantrue/beignet](https://github.com/seantrue/beignet), which brought it to
+LLVM 14 and fixed many bugs on Haswell. The notes of that port follow below, then the
+original README.
+
+What is new here
+----------------
+
+**Port to LLVM 23**: new pass manager, opaque pointers, `target("spirv.Image")` types,
+shared LLVM libraries, new intrinsics. OpenCL 2.0 device enqueue is left out, because
+Gen7 cannot run it. Only LLVM 23 is supported on this branch.
+
+**Wrong results fixed.** The official tests passed, but more than 10% of random integer
+kernels gave wrong results. Most of these bugs are old and also exist in the LLVM 14 version:
+
+- registers were shared by values that are alive at the same time (PHI copies), or
+  reused in blocks that some SIMD lanes skip or repeat;
+- the last, smaller work-group overwrote the results of group 0;
+- a buffer was not bound if the kernel did not use its address directly;
+- a copy after a predicated load overwrote lanes that had skipped the load;
+- loops with a 32-bit integer multiplication returned zeros;
+- `FCMP_UEQ` (comparison with NaN, seen in `frexp`) was wrong;
+- arithmetic with overflow flags produced no code at all;
+- merged loads and stores could pass other accesses to the same memory;
+- `sub_sat(x, constant)` saturated at the wrong place;
+- the scheduler moved 64-bit operations between a comparison and the use of its flag;
+- a uniform dynamic buffer index hung the graphics unit;
+- `restrict` pointers could crash the compiler.
+
+An instruction the compiler does not know is now a build error of that program. Before,
+it was silently ignored or stopped the application.
+
+**Speed**
+
+- Simpler addresses, fewer copies and flags used directly by branches: the inner loop
+  of an n-body kernel went from 44 to 35 instruction slots.
+- Better automatic work-group sizes. A prime global size used to run one item per group.
+
+Results on the HD 4000
+----------------------
+
+- beignet's own tests: **1,005 of 1,005 pass**. Three tests of the source tree
+  (`enqueue_built_in_kernels`, `runtime_climage_from_boname`,
+  `test_load_program_from_bin_file`) are not part of this build
+- `contrib/llvm23/fuzz.py`: **1,538 random kernels, 0 wrong**, every bit compared with the
+  same code compiled by gcc; `check-single-ops.py`: 451 operations, 0 wrong
+
+| `contrib/llvm23/bench.py`, every result checked against NumPy | first LLVM 23 port | now |
+|---|---|---|
+| float multiply-add | 231-235 GFLOPS | 234-235 GFLOPS |
+| sin cos exp log sqrt | 807-808 M values/s | 831-872 M values/s |
+| n-body | 1,154-1,439 M pairs/s | 1,148-1,393 M pairs/s |
+| 32-bit integer math | 39-40 G ops/s | 42 G ops/s |
+| a*x+y, limited by memory | 17-19 GB/s | 17 GB/s |
+
+| 200 `sin` per item, no local size given | first LLVM 23 port | now |
+|---|---|---|
+| 262,144 items | 2,709 M/s | 2,906 M/s |
+| 100,000 items | 2,043 M/s | 2,957 M/s |
+| 100,003 items | 80 M/s | 2,953 M/s |
+| 1021 x 257 items | 81 M/s | 1,641 M/s |
+
+n-body changes between runs of the same code, so the shorter loop does not show there.
+
+Limits
+------
+
+- Tested on Ivy Bridge GT2 only. Other generations share most of the code, but nobody
+  has tried this branch on them. For Haswell, seantrue's LLVM 14 branch is the tested one.
+- OpenCL 1.2. No double precision, the hardware has none.
+- The graphics unit also draws the desktop. The kernel driver resets kernels that run
+  for many seconds, so split long work into several calls.
+
+Building and installing
+-----------------------
+
+With podman, for the current user, no root needed:
+
+    contrib/llvm23/build.sh
+    mkdir -p ~/.config/OpenCL/vendors
+    echo ~/.local/lib/beignet-llvm23/libcl.so > ~/.config/OpenCL/vendors/beignet.icd
+    export OCL_ICD_VENDORS=~/.config/OpenCL/vendors
+
+The script builds in a Fedora 45 container and installs a private copy of the LLVM
+libraries next to beignet, so a system update does not break it.
+
+Directly on a system with LLVM 23 (package list: `contrib/llvm23/Containerfile`):
+
+    cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DENABLE_OPENCL_20=OFF \
+          -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DLLVM_INSTALL_DIR=/usr/bin
+    ninja -C build
+
+Checking
+--------
+
+    python contrib/llvm23/bench.py HD        # speed and correctness (pyopencl, numpy)
+    python contrib/llvm23/fuzz.py 60 1       # 60 s of random kernels, seed 1 (also gcc)
+    python contrib/llvm23/check-single-ops.py
+
+If you suspect the compiler, switch single steps off: `OCL_OPTIMIZE_PHI_MOVES=0`,
+`OCL_OPTIMIZE_ADDRESS=0`, `OCL_OPTIMIZE_BRANCH_FLAG=0`, `OCL_OPTIMIZE_IF_BLOCK=0`,
+`OCL_REUSE_HOLE_REG=0`.
+
+License: LGPL 2.1 or later, see `COPYING`. The port and the fixes in this branch were
+written with the help of Claude, an AI model, and tested on real hardware.
+
+---
+
 Beignet for LLVM 14 and current Linux (Haswell)
 ================================================
 

@@ -1,0 +1,3 @@
+FROM registry.fedoraproject.org/fedora:45
+RUN dnf -q -y install gcc gcc-c++ cmake ninja-build git python3 llvm-devel llvm-static clang-devel clang clang-tools-extra-devel libdrm-devel libX11-devel libXext-devel libXfixes-devel mesa-libEGL-devel mesa-libGL-devel ocl-icd-devel zlib-ng-compat-devel libzstd-devel libxml2-devel libedit-devel libffi-devel spirv-llvm-translator-devel && dnf clean all
+RUN git config --system --add safe.directory "*"
