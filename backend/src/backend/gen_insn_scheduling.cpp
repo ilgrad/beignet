@@ -118,13 +118,6 @@ namespace gbe
   {
     INLINE ScheduleDAGNode(SelectionInstruction &insn) :
       insn(insn), refNum(0), depNum(0), retiredCycle(0), preRetired(false), readDistance(0x7fffffff) {}
-    bool dependsOn(ScheduleDAGNode *node) const {
-      GBE_ASSERT(node != NULL);
-      for (auto child : node->children)
-        if (child.node == this)
-          return true;
-      return false;
-    }
     /*! Children that depends on us */
     intrusive_list<ScheduleListNode> children;
     /*! Instruction after code selection */
@@ -167,6 +160,8 @@ namespace gbe
     uint32_t getIndex(GenRegister reg) const;
     /*! Get an index in the node array for the given memory system */
     uint32_t getMemoryIndex() const;
+    /*! Does node0 already depend on node1? */
+    bool dependsOn(const ScheduleDAGNode *node0, const ScheduleDAGNode *node1) const;
     /*! Add a new dependency "node0 depends on node1" */
     void addDependency(ScheduleDAGNode *node0, ScheduleDAGNode *node1, DepMode m);
     /*! Add a new dependency "node0 depends on node located at index" */
@@ -189,8 +184,8 @@ namespace gbe
     void addDependency(ScheduleDAGNode *node0, GenRegister reg, DepMode m);
     /*! Add a new dependency "node set for register reg depends on node0" */
     void addDependency(GenRegister reg, ScheduleDAGNode *node0, DepMode m);
-    /*! Make the node located at insnID a barrier */
-    void makeBarrier(int32_t insnID, int32_t insnNum);
+    /*! Make the node located at insnID a barrier between first and end */
+    void makeBarrier(int32_t insnID, int32_t first, int32_t end);
     /*! Update all the writes (memory, predicates, registers) */
     void updateWrites(ScheduleDAGNode *node);
     /*! Maximum number of *physical* flag registers */
@@ -281,8 +276,21 @@ namespace gbe
     }
   }
 
+  // Search the shorter one of both lists: a label or a constant register has
+  // about as many children as the block has instructions.
+  bool DependencyTracker::dependsOn(const ScheduleDAGNode *node0, const ScheduleDAGNode *node1) const {
+    if (node0->refNum < node1->depNum) {
+      auto it = deps.find(const_cast<ScheduleDAGNode *>(node0));
+      return it != deps.end() && std::find(it->second.begin(), it->second.end(), node1) != it->second.end();
+    }
+    for (auto child : node1->children)
+      if (child.node == node0)
+        return true;
+    return false;
+  }
+
   void DependencyTracker::addDependency(ScheduleDAGNode *node0, ScheduleDAGNode *node1, DepMode depMode) {
-    if (node0 != NULL && node1 != NULL && node0 != node1 && node0->dependsOn(node1) == false) {
+    if (node0 != NULL && node1 != NULL && node0 != node1 && this->dependsOn(node0, node1) == false) {
       if (node1->insn.isRead())
         depMode = depMode == READ_AFTER_WRITE ? READ_AFTER_WRITE_MEMORY : depMode;
       ScheduleListNode *dep = scheduler.newScheduleListNode(node0, depMode);
@@ -308,15 +316,16 @@ namespace gbe
     this->addDependency(this->nodes[index], node, m);
   }
 
-  void DependencyTracker::makeBarrier(int32_t barrierID, int32_t insnNum) {
+  // The barriers around it (first and end - 1) take care of the nodes behind them.
+  void DependencyTracker::makeBarrier(int32_t barrierID, int32_t first, int32_t end) {
     ScheduleDAGNode *barrier = this->insnNodes[barrierID];
 
     // The barrier depends on all nodes before it
-    for (int32_t insnID = 0; insnID < barrierID; ++insnID)
+    for (int32_t insnID = first; insnID < barrierID; ++insnID)
       this->addDependency(barrier, this->insnNodes[insnID], WRITE_AFTER_WRITE);
 
     // All nodes after barriers depend on the barrier
-    for (int32_t insnID = barrierID + 1; insnID < insnNum; ++insnID)
+    for (int32_t insnID = barrierID + 1; insnID < end; ++insnID)
       this->addDependency(this->insnNodes[insnID], barrier, WRITE_AFTER_WRITE);
   }
 
@@ -607,6 +616,7 @@ namespace gbe
     }
 
     // Make labels and branches non-schedulable (i.e. they act as barriers)
+    vector<int32_t> barriers;
     for (int32_t insnID = 0; insnID < insnNum; ++insnID) {
       ScheduleDAGNode *node = tracker.insnNodes[insnID];
       if (node->insn.isBranch() || node->insn.isLabel()
@@ -621,8 +631,11 @@ namespace gbe
           || node->insn.opcode == SEL_OP_STORE_PROFILING
           || node->insn.opcode == SEL_OP_WAIT
           || node->insn.opcode == SEL_OP_WORKGROUP_OP)
-        tracker.makeBarrier(insnID, insnNum);
+        barriers.push_back(insnID);
     }
+    for (size_t i = 0; i < barriers.size(); ++i)
+      tracker.makeBarrier(barriers[i], i ? barriers[i - 1] : 0,
+                          i + 1 < barriers.size() ? barriers[i + 1] + 1 : insnNum);
 
     // Build the initial ready list (should only be the label actually)
     for (int32_t insnID = 0; insnID < insnNum; ++insnID) {
