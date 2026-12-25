@@ -54,6 +54,7 @@ namespace gbe
     this->asmFileName = NULL;
     this->ifEndifFix = false;
     this->longJumps = false;
+    this->simd16Only = false;
     this->regSpillTick = 0;
     this->inProfilingMode = false;
   }
@@ -624,36 +625,35 @@ namespace gbe
     GenRegister src1 = ra->genReg(insn.src(1));
     GenRegister tmp = ra->genReg(insn.dst(1));
     switch (insn.opcode) {
-      case SEL_OP_I64ADD: {
-        tmp = GenRegister::retype(tmp, GEN_TYPE_UL);
-        GenRegister x = tmp.bottom_half();
-        GenRegister y = tmp.top_half(this->simdWidth);
-
-        loadBottomHalf(x, src0);
-        loadBottomHalf(y, src1);
-        addWithCarry(x, x, y);
-        storeBottomHalf(dst, x);
-        loadTopHalf(x, src0);
-        p->ADD(x, x, y);
-        loadTopHalf(y, src1);
-        p->ADD(x, x, y);
-        storeTopHalf(dst, x);
-        break;
-      }
+      case SEL_OP_I64ADD:
       case SEL_OP_I64SUB: {
+        const bool sub = insn.opcode == SEL_OP_I64SUB;
         tmp = GenRegister::retype(tmp, GEN_TYPE_UL);
-        GenRegister x = tmp.bottom_half();
-        GenRegister y = tmp.top_half(this->simdWidth);
+        const GenRegister low = tmp.bottom_half();
+        const GenRegister carry = tmp.top_half(this->simdWidth);
+        const GenRegister low0 = GenRegister::retype(src0.bottom_half(), GEN_TYPE_UD);
+        const GenRegister low1 = GenRegister::retype(src1.bottom_half(), GEN_TYPE_UD);
+        const GenRegister high0 = GenRegister::retype(src0.top_half(this->simdWidth), GEN_TYPE_UD);
+        const GenRegister high1 = GenRegister::retype(src1.top_half(this->simdWidth), GEN_TYPE_UD);
+        const uint32_t width = p->curr.execWidth;
 
-        loadBottomHalf(x, src0);
-        loadBottomHalf(y, src1);
-        subWithBorrow(x, x, y);
-        storeBottomHalf(dst, x);
-        loadTopHalf(x, src0);
-        subWithBorrow(x, x, y);
-        loadTopHalf(y, src1);
-        subWithBorrow(x, x, y);
-        storeTopHalf(dst, x);
+        // The accumulator gets the carry or the borrow of eight channels
+        p->push();
+        p->curr.execWidth = 8;
+        for (uint32_t i = 0; i == 0 || i < width / 8; i++) {
+          if (width == 16)
+            p->curr.quarterControl = i;
+          if (sub)
+            p->SUBB(GenRegister::Qn(low, i), GenRegister::Qn(low0, i), GenRegister::Qn(low1, i));
+          else
+            p->ADDC(GenRegister::Qn(low, i), GenRegister::Qn(low0, i), GenRegister::Qn(low1, i));
+          p->MOV(GenRegister::Qn(carry, i), GenRegister::retype(GenRegister::acc(), GEN_TYPE_UD));
+        }
+        p->pop();
+        // dst may be one of the sources, so it is written at the end
+        p->ADD(carry, high0, sub ? GenRegister::negate(carry) : carry);
+        p->ADD(GenRegister::retype(dst.top_half(this->simdWidth), GEN_TYPE_UD), carry, sub ? GenRegister::negate(high1) : high1);
+        p->MOV(GenRegister::retype(dst.bottom_half(), GEN_TYPE_UD), low);
         break;
       }
       case SEL_OP_MUL_HI: {
@@ -1062,6 +1062,64 @@ namespace gbe
     p->OR(c, c, d);
     storeBottomHalf(dest, a);
     storeTopHalf(dest, c);
+  }
+
+  void GenContext::emitI64ShiftImmInstruction(const SelectionInstruction &insn) {
+    const GenRegister dst = ra->genReg(insn.dst(0));
+    const GenRegister src = ra->genReg(insn.src(0));
+    const GenRegister tmp0 = GenRegister::retype(ra->genReg(insn.dst(1)), GEN_TYPE_UD);
+    const GenRegister tmp1 = GenRegister::retype(ra->genReg(insn.dst(2)), GEN_TYPE_UD);
+    const uint32_t count = insn.src(1).value.ud;
+    const uint32_t type = insn.extra.function == SEL_OP_I64ASR ? GEN_TYPE_D : GEN_TYPE_UD;
+    const GenRegister low = GenRegister::retype(src.bottom_half(), GEN_TYPE_UD);
+    const GenRegister high = GenRegister::retype(src.top_half(this->simdWidth), type);
+    const GenRegister highBits = GenRegister::retype(high, GEN_TYPE_UD);
+    const GenRegister dstLow = GenRegister::retype(dst.bottom_half(), GEN_TYPE_UD);
+    const GenRegister dstHigh = GenRegister::retype(dst.top_half(this->simdWidth), type);
+    const GenRegister dstHighBits = GenRegister::retype(dstHigh, GEN_TYPE_UD);
+    GBE_ASSERT(count < 64);
+
+    // src and dst may be the same register. Every half is read before it is written.
+    if (count == 0) {
+      p->MOV(dstLow, low);
+      p->MOV(dstHighBits, highBits);
+    } else if (insn.extra.function == SEL_OP_I64SHL) {
+      if (count < 32) {
+        p->SHL(tmp0, highBits, GenRegister::immud(count));
+        p->SHR(tmp1, low, GenRegister::immud(32 - count));
+        p->OR(dstHighBits, tmp0, tmp1);
+        p->SHL(dstLow, low, GenRegister::immud(count));
+      } else {
+        if (count == 32)
+          p->MOV(dstHighBits, low);
+        else
+          p->SHL(dstHighBits, low, GenRegister::immud(count - 32));
+        p->MOV(dstLow, GenRegister::immud(0));
+      }
+    } else {
+      const bool arithmetic = type == GEN_TYPE_D;
+      auto shift = [&](GenRegister to, GenRegister from, uint32_t n) {
+        if (arithmetic)
+          p->ASR(to, from, GenRegister::immud(n));
+        else
+          p->SHR(to, from, GenRegister::immud(n));
+      };
+      if (count < 32) {
+        p->SHR(tmp0, low, GenRegister::immud(count));
+        p->SHL(tmp1, highBits, GenRegister::immud(32 - count));
+        p->OR(dstLow, tmp0, tmp1);
+        shift(dstHigh, high, count);
+      } else {
+        if (count == 32)
+          p->MOV(dstLow, highBits);
+        else
+          shift(GenRegister::retype(dstLow, type), high, count - 32);
+        if (arithmetic)
+          shift(dstHigh, high, 31);
+        else
+          p->MOV(dstHigh, GenRegister::immud(0));
+      }
+    }
   }
 
   void GenContext::emitI64ShiftInstruction(const SelectionInstruction &insn) {
@@ -1621,28 +1679,40 @@ namespace gbe
     GenRegister dest = ra->genReg(insn.dst(0));
     GenRegister x = ra->genReg(insn.src(0));
     GenRegister y = ra->genReg(insn.src(1));
-    GenRegister a = ra->genReg(insn.dst(1));
-    GenRegister b = ra->genReg(insn.dst(2));
-    GenRegister c = ra->genReg(insn.dst(3));
-    GenRegister d = ra->genReg(insn.dst(4));
-    GenRegister e = ra->genReg(insn.dst(5));
-    GenRegister f = ra->genReg(insn.dst(6));
-    a.type = b.type = c.type = d.type = e.type = f.type = GEN_TYPE_UD;
-    loadTopHalf(a, x);
-    loadBottomHalf(b, x);
-    loadTopHalf(c, y);
-    loadBottomHalf(d, y);
+    GenRegister tmp[6];
+    for (int i = 0; i < 6; i++)
+      tmp[i] = GenRegister::retype(ra->genReg(insn.dst(i + 1)), GEN_TYPE_UD);
+    // The upper half of a 32-bit source is zero
+    if (!x.isint64())
+      std::swap(x, y);
+    const bool wideX = x.isint64(), wideY = y.isint64();
     p->push();
     p->curr.predicate = GEN_PREDICATE_NONE;
     p->curr.noMask = 1;
-    I32FullMult(GenRegister::retype(GenRegister::null(), GEN_TYPE_D), e, b, c);
-    I32FullMult(GenRegister::retype(GenRegister::null(), GEN_TYPE_D), f, a, d);
-    p->ADD(e, e, f);
-    I32FullMult(f, a, b, d);
-    p->ADD(e, e, f);
+    // I32FullMult() cannot read one value for all channels
+    auto load = [&](GenRegister reg, GenRegister t) {
+      reg = GenRegister::retype(reg, GEN_TYPE_UD);
+      if (reg.hstride != GEN_HORIZONTAL_STRIDE_0)
+        return reg;
+      p->MOV(t, reg);
+      return t;
+    };
+    const GenRegister null = GenRegister::retype(GenRegister::null(), GEN_TYPE_D);
+    const GenRegister lowX = load(wideX ? x.bottom_half() : x, tmp[0]);
+    const GenRegister lowY = load(wideY ? y.bottom_half() : y, tmp[1]);
+    const GenRegister low = tmp[2], high = tmp[3], product = tmp[4];
+    I32FullMult(high, low, lowX, lowY);
+    if (wideX) {
+      I32FullMult(null, product, load(x.top_half(this->simdWidth), tmp[5]), lowY);
+      p->ADD(high, high, product);
+    }
+    if (wideY) {
+      I32FullMult(null, product, lowX, load(y.top_half(this->simdWidth), tmp[5]));
+      p->ADD(high, high, product);
+    }
     p->pop();
-    storeTopHalf(dest, e);
-    storeBottomHalf(dest, a);
+    storeTopHalf(dest, high);
+    storeBottomHalf(dest, low);
   }
 
   void GenContext::emitI64DIVREMInstruction(const SelectionInstruction &insn) {

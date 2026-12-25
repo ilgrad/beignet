@@ -144,6 +144,7 @@ namespace gbe
     virtual void emitI64HADDInstruction(const SelectionInstruction &insn);
     virtual void emitI64RHADDInstruction(const SelectionInstruction &insn);
     virtual void emitI64ShiftInstruction(const SelectionInstruction &insn);
+    void emitI64ShiftImmInstruction(const SelectionInstruction &insn);
     virtual void emitI64CompareInstruction(const SelectionInstruction &insn);
     virtual void emitI64SATADDInstruction(const SelectionInstruction &insn);
     virtual void emitI64SATSUBInstruction(const SelectionInstruction &insn);
@@ -233,6 +234,9 @@ namespace gbe
     /*! Leave room behind every jump for one that goes further than 16 bits */
     bool getLongJumps(void) const { return longJumps; }
     void setLongJumps(bool b) { longJumps = b; }
+    /*! There is no SIMD8 version to fall back to, however much is spilled */
+    bool isSimd16Only(void) const { return simd16Only; }
+    void setSimd16Only(bool b) { simd16Only = b; }
     bool getProfilingMode(void) const { return inProfilingMode; }
     void setProfilingMode(bool b) { inProfilingMode = b; }
     CompileErrorCode getErrCode() { return errCode; }
@@ -254,6 +258,7 @@ namespace gbe
     CompileErrorCode errCode;
     bool ifEndifFix;
     bool longJumps;
+    bool simd16Only;
     bool inProfilingMode;
     uint32_t regSpillTick;
     const char* asmFileName;

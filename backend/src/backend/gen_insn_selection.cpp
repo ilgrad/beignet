@@ -656,6 +656,8 @@ namespace gbe
     void I64RHADD(Reg dst, Reg src0, Reg src1, GenRegister *tmp, int tmp_num);
     /*! Shift a 64-bit integer */
     void I64Shift(SelectionOpcode opcode, Reg dst, Reg src0, Reg src1, GenRegister tmp[7]);
+    /*! Shift by a constant below 64 */
+    void I64SHIFT_IMM(SelectionOpcode kind, Reg dst, Reg src, uint32_t count, Reg tmp0, Reg tmp1);
     /*! Compare 64-bit integer */
     void I64CMP(uint32_t conditional, Reg src0, Reg src1, GenRegister tmp[3]);
     /*! Saturated addition of 64-bit integer */
@@ -2256,6 +2258,16 @@ namespace gbe
       insn->dst(i + 1) = tmp[i];
   }
 
+  void Selection::Opaque::I64SHIFT_IMM(SelectionOpcode kind, Reg dst, Reg src, uint32_t count, Reg tmp0, Reg tmp1) {
+    SelectionInstruction *insn = this->appendInsn(SEL_OP_I64SHIFT_IMM, 3, 2);
+    insn->dst(0) = dst;
+    insn->dst(1) = tmp0;
+    insn->dst(2) = tmp1;
+    insn->src(0) = src;
+    insn->src(1) = GenRegister::immud(count);
+    insn->extra.function = kind;
+  }
+
   void Selection::Opaque::CALC_TIMESTAMP(GenRegister ts[5], int tsN, GenRegister tmp, uint32_t pointNum, uint32_t tsType) {
     SelectionInstruction *insn = NULL;
     if (!this->hasLongType()) {
@@ -3313,6 +3325,24 @@ extern bool OCL_DEBUGINFO; // first defined by calling BVAR in program.cpp
           this->opcodes.push_back(ir::Opcode(op));
     }
 
+    /*! A source of a 64-bit multiplication. It gets the type UD if its upper
+     *  half is known to be zero, which saves one or two of three products */
+    GenRegister getMulSrc64(Selection::Opaque &sel, SelectionDAG &dag, uint32_t srcID, ir::Type type) const
+    {
+      using namespace ir;
+      SelectionDAG *child = dag.child[srcID];
+      if (child != NULL && child->insn.getOpcode() == OP_CVT && dag.isMergeable(srcID)) {
+        const ConvertInstruction &cvt = cast<ConvertInstruction>(child->insn);
+        const Type from = cvt.getSrcType();
+        if ((cvt.getDstType() == TYPE_U64 || cvt.getDstType() == TYPE_S64) && from == TYPE_U32) {
+          if (child->child[0]) child->child[0]->isRoot = 1;
+          return sel.selReg(cvt.getSrc(0), from);
+        }
+      }
+      if (child != NULL) child->isRoot = 1;
+      return sel.selReg(dag.insn.getSrc(srcID), type);
+    }
+
     bool emitDivRemInst(Selection::Opaque &sel, SelectionDAG &dag, ir::Opcode op) const
     {
       using namespace ir;
@@ -3497,6 +3527,30 @@ extern bool OCL_DEBUGINFO; // first defined by calling BVAR in program.cpp
         markAllChildren(dag);
         sel.pop();
         return true;
+      }
+
+      if ((type == TYPE_U64 || type == TYPE_S64) && !sel.hasLongType()) {
+        SelectionDAG *count = dag.child[1];
+        if ((opcode == OP_SHL || opcode == OP_SHR || opcode == OP_ASR) &&
+            count != NULL && count->insn.getOpcode() == OP_LOADI) {
+          const Immediate imm = cast<LoadImmInstruction>(count->insn).getImmediate();
+          if (dag.child[0]) dag.child[0]->isRoot = 1;
+          sel.I64SHIFT_IMM(opcode == OP_SHL ? SEL_OP_I64SHL : opcode == OP_SHR ? SEL_OP_I64SHR : SEL_OP_I64ASR,
+                           dst, sel.selReg(insn.getSrc(0), type), imm.getIntegerValue() & 63,
+                           sel.selReg(sel.reg(FAMILY_DWORD), TYPE_U32), sel.selReg(sel.reg(FAMILY_DWORD), TYPE_U32));
+          sel.pop();
+          return true;
+        }
+        if (opcode == OP_MUL) {
+          const GenRegister src0 = this->getMulSrc64(sel, dag, 0, type);
+          const GenRegister src1 = this->getMulSrc64(sel, dag, 1, type);
+          GenRegister tmp[6];
+          for (int i = 0; i < 6; i++)
+            tmp[i] = sel.selReg(sel.reg(FAMILY_DWORD));
+          sel.I64MUL(dst, src0, src1, tmp, false);
+          sel.pop();
+          return true;
+        }
       }
 
       // Look for immediate values

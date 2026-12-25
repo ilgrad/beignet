@@ -142,6 +142,12 @@ namespace gbe
 
   /*! Lower instructions newer than the Gen writer (fneg, freeze) */
   llvm::FunctionPass* createLowerUnaryOpsPass();
+
+  /*! 64-bit integer division with float estimates */
+  llvm::FunctionPass* createLowerInt64DivPass();
+
+  /*! Mark the 32-bit factors of 64-bit multiplications */
+  llvm::FunctionPass* createNarrowInt64MulPass();
   /*! Remove/add NoDuplicate function attribute for barrier functions. */
   llvm::ModulePass* createBarrierNodupPass(bool);
 

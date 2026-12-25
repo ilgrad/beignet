@@ -249,7 +249,8 @@ namespace gbe
                    createLowerUnaryOpsPass(),         // fneg/freeze -> forms the backend knows
                    createSplitVectorCastsPass(),      // no vectors of integers over 64 bits
                    createScalarizePass(),             // Expand all vector ops
-                   createExpandLargeIntegersPass()}); // legalize large integer operation
+                   createExpandLargeIntegersPass(), // legalize large integer operation
+                   createLowerInt64DivPass()});       // 64-bit / and % with float estimates
     // legalize will generate some silly instructions
     passes.opt(std::string("function(") + instcombine + ",instsimplify)");
     passes.legacy({createExpandConstantExprPass(),    // constant prop may generate ConstantExpr
@@ -262,7 +263,8 @@ namespace gbe
       passes.legacy({createProfilingInserterPass(profiling, unit)}); // insert the time stamp for profiling.
     passes.legacy({createLowerUnaryOpsPass(),         // fneg/freeze -> forms the backend knows
                    createSplitVectorCastsPass(),
-                   createScalarizePass()});           // Expand all vector ops
+                   createScalarizePass(),             // Expand all vector ops
+                   createNarrowInt64MulPass()});
     if (OCL_OUTPUT_CFG) passes.opt("function(dot-cfg)");
     if (OCL_OUTPUT_CFG_ONLY) passes.opt("function(dot-cfg-only)");
     passes.legacy({createGenPass(unit)});
