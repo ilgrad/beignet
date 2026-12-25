@@ -104,9 +104,6 @@ for union_size in $union_sizes; do
 	    for ttype in $TYPES; do
 		tbasetype=`IFS=:; set -- dummy $ttype; echo $2`
 		tbasesize=`IFS=:; set -- dummy $ttype; echo $3`
-		if test $fbasetype = $tbasetype; then
-		    continue
-		fi
 		for tvector_length in $VECTOR_LENGTHS; do
 		    if test $tvector_length -eq 3; then
 			tvector_size_length="4"

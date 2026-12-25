@@ -130,7 +130,7 @@ OVERLOADABLE ulong __gen_ocl_mul_hi(ulong x, ulong y);
 OVERLOADABLE char mul_hi(char x, char y) { return (x * y) >> 8; }
 OVERLOADABLE uchar mul_hi(uchar x, uchar y) { return (x * y) >> 8; }
 OVERLOADABLE short mul_hi(short x, short y) { return (x * y) >> 16; }
-OVERLOADABLE ushort mul_hi(ushort x, ushort y) { return (x * y) >> 16; }
+OVERLOADABLE ushort mul_hi(ushort x, ushort y) { return ((uint)x * y) >> 16; }
 OVERLOADABLE int mul_hi(int x, int y) { return __gen_ocl_mul_hi(x, y); }
 OVERLOADABLE uint mul_hi(uint x, uint y) { return __gen_ocl_mul_hi(x, y); }
 OVERLOADABLE long mul_hi(long x, long y) {
@@ -140,15 +140,15 @@ OVERLOADABLE ulong mul_hi(ulong x, ulong y) {
   return __gen_ocl_mul_hi(x, y);
 }
 
-#define DEF(type) OVERLOADABLE type mad_hi(type a, type b, type c) { return mul_hi(a, b) + c; }
-DEF(char)
-DEF(uchar)
-DEF(short)
-DEF(ushort)
-DEF(int)
-DEF(uint)
-DEF(long)
-DEF(ulong)
+#define DEF(type, utype) OVERLOADABLE type mad_hi(type a, type b, type c) { return (utype)mul_hi(a, b) + (utype)c; }
+DEF(char, uchar)
+DEF(uchar, uchar)
+DEF(short, ushort)
+DEF(ushort, ushort)
+DEF(int, uint)
+DEF(uint, uint)
+DEF(long, ulong)
+DEF(ulong, ulong)
 #undef DEF
 
 OVERLOADABLE int mul24(int a, int b) { return a*b; }
@@ -216,16 +216,21 @@ OVERLOADABLE ulong mad_sat(ulong a, ulong b, ulong c) {
   return __gen_ocl_mad_sat(a, b, c);
 }
 
-// the 'volatile' is to make the LLVM optimizer leave these alone, as it would convert them to intrinsics (fshl/fshr) that we don't implement
-OVERLOADABLE uchar __rotate_left(uchar x, uchar y) { volatile uchar z; z = (x << y); return z | (x >> (8 - y)); }
-OVERLOADABLE char __rotate_left(char x, char y) { return __rotate_left((uchar)x, (uchar)y); }
-OVERLOADABLE ushort __rotate_left(ushort x, ushort y) { volatile ushort z; z = (x << y); return z | (x >> (16 - y)); }
-OVERLOADABLE short __rotate_left(short x, short y) { return __rotate_left((ushort)x, (ushort)y); }
-OVERLOADABLE uint __rotate_left(uint x, uint y) { volatile uint z; z = (x << y); return z | (x >> (32 - y)); }
-OVERLOADABLE int __rotate_left(int x, int y) { return __rotate_left((uint)x, (uint)y); }
-OVERLOADABLE ulong __rotate_left(ulong x, ulong y) { volatile ulong z; z = (x << y); return z | (x >> (64 - y)); }
-OVERLOADABLE long __rotate_left(long x, long y) { return __rotate_left((ulong)x, (ulong)y); }
-#define DEF(type, m) OVERLOADABLE type rotate(type x, type y) { return __rotate_left(x, (type)(y & m)); }
+// The second shift count is masked: a shift by the full width is undefined.
+#define ROT(type, utype, m) \
+OVERLOADABLE type __rotate_left(type x, type y) { \
+  return (utype)((utype)((utype)x << (y & m)) | (utype)((utype)x >> (-y & m))); \
+}
+ROT(char, uchar, 7)
+ROT(uchar, uchar, 7)
+ROT(short, ushort, 15)
+ROT(ushort, ushort, 15)
+ROT(int, uint, 31)
+ROT(uint, uint, 31)
+ROT(long, ulong, 63)
+ROT(ulong, ulong, 63)
+#undef ROT
+#define DEF(type, m) OVERLOADABLE type rotate(type x, type y) { return __rotate_left(x, y); }
 DEF(char, 7)
 DEF(uchar, 7)
 DEF(short, 15)
@@ -236,13 +241,11 @@ DEF(long, 63)
 DEF(ulong, 63)
 #undef DEF
 
-OVERLOADABLE short __gen_ocl_upsample(short hi, short lo);
-OVERLOADABLE int __gen_ocl_upsample(int hi, int lo);
 OVERLOADABLE long __gen_ocl_upsample(long hi, long lo);
-OVERLOADABLE short upsample(char hi, uchar lo) { return __gen_ocl_upsample((short)hi, (short)lo); }
-OVERLOADABLE ushort upsample(uchar hi, uchar lo) { return __gen_ocl_upsample((short)hi, (short)lo); }
-OVERLOADABLE int upsample(short hi, ushort lo) { return __gen_ocl_upsample((int)hi, (int)lo); }
-OVERLOADABLE uint upsample(ushort hi, ushort lo) { return __gen_ocl_upsample((int)hi, (int)lo); }
+OVERLOADABLE short upsample(char hi, uchar lo) { return (short)(((uint)(uchar)hi << 8) | lo); }
+OVERLOADABLE ushort upsample(uchar hi, uchar lo) { return (ushort)(((uint)hi << 8) | lo); }
+OVERLOADABLE int upsample(short hi, ushort lo) { return (int)(((uint)(ushort)hi << 16) | lo); }
+OVERLOADABLE uint upsample(ushort hi, ushort lo) { return ((uint)hi << 16) | lo; }
 OVERLOADABLE long upsample(int hi, uint lo) {
   return __gen_ocl_upsample((long)hi, (long)lo);
 }
@@ -260,36 +263,16 @@ DEC
 DEC
 #undef DEF
 #undef DEC
-OVERLOADABLE int hadd(int x, int y) {
-  return (x < 0 && y > 0) || (x > 0 && y < 0) ?
-         ((x + y) >> 1) :
-         __gen_ocl_hadd((uint)x, (uint)y);
-}
 OVERLOADABLE uint hadd(uint x, uint y) { return __gen_ocl_hadd(x, y); }
-OVERLOADABLE int rhadd(int x, int y) {
-  return (x < 0 && y > 0) || (x > 0 && y < 0) ?
-         ((x + y + 1) >> 1) :
-         __gen_ocl_rhadd((uint)x, (uint)y);
- }
 OVERLOADABLE uint rhadd(uint x, uint y) { return __gen_ocl_rhadd(x, y); }
-OVERLOADABLE ulong __gen_ocl_hadd(ulong x, ulong y);
-OVERLOADABLE ulong __gen_ocl_rhadd(ulong x, ulong y);
-OVERLOADABLE long hadd(long x, long y) {
-  return (x < 0 && y > 0) || (x > 0 && y < 0) ?
-         ((x + y) >> 1) :
-         __gen_ocl_hadd((ulong)x, (ulong)y);
-}
-OVERLOADABLE ulong hadd(ulong x, ulong y) {
-  return __gen_ocl_hadd(x, y);
-}
-OVERLOADABLE long rhadd(long x, long y) {
-  return (x < 0 && y > 0) || (x > 0 && y < 0) ?
-         ((x + y + 1) >> 1) :
-         __gen_ocl_rhadd((ulong)x, (ulong)y);
-}
-OVERLOADABLE ulong rhadd(ulong x, ulong y) {
-  return __gen_ocl_rhadd(x, y);
-}
+// x + y = 2 * (x & y) + (x ^ y) = 2 * (x | y) - (x ^ y), without overflow
+#define DEF(type) \
+OVERLOADABLE type hadd(type x, type y) { return (x & y) + ((x ^ y) >> 1); } \
+OVERLOADABLE type rhadd(type x, type y) { return (x | y) - ((x ^ y) >> 1); }
+DEF(int)
+DEF(long)
+DEF(ulong)
+#undef DEF
 
 PURE CONST OVERLOADABLE char __gen_ocl_abs(char x);
 PURE CONST OVERLOADABLE short __gen_ocl_abs(short x);
@@ -299,7 +282,7 @@ DEC(int)
 DEC(short)
 DEC(char)
 #undef DEC
-OVERLOADABLE ulong abs(long x) { return x < 0 ? -x : x; }
+OVERLOADABLE ulong abs(long x) { return x < 0 ? -(ulong)x : (ulong)x; }
 /* For unsigned types, do nothing. */
 #define DEC(TYPE) OVERLOADABLE TYPE abs(TYPE x) { return x; }
 DEC(uint)
@@ -309,9 +292,9 @@ DEC(ulong)
 #undef DEC
 
 /* Char and short type abs diff */
-/* promote char and short to int and will be no module overflow */
+/* subtract as unsigned: the difference of two int or long may not fit */
 #define DEC(TYPE, UTYPE) OVERLOADABLE UTYPE abs_diff(TYPE x, TYPE y) \
-      { return y > x ? (y -x) : (x - y); }
+      { return y > x ? (UTYPE)((UTYPE)y - (UTYPE)x) : (UTYPE)((UTYPE)x - (UTYPE)y); }
 DEC(char, uchar)
 DEC(uchar, uchar)
 DEC(short, ushort)

@@ -45,7 +45,7 @@ define i64 @ctz_s64(i64 %x) nounwind readnone alwaysinline {
   %cmp = icmp ult i32 %call1, 32
   %4 = add i32 %call2, 32
   %5 = select i1 %cmp, i32 %call1, i32 %4
-  %6 = insertelement <2 x i32> undef, i32 %5, i32 0
+  %6 = insertelement <2 x i32> <i32 undef, i32 0>, i32 %5, i32 0
   %call = bitcast <2 x i32> %6 to i64
   ret i64 %call
 }
@@ -59,7 +59,7 @@ define i64 @ctz_u64(i64 %x) nounwind readnone alwaysinline {
   %cmp = icmp ult i32 %call1, 32
   %4 = add i32 %call2, 32
   %5 = select i1 %cmp, i32 %call1, i32 %4
-  %6 = insertelement <2 x i32> undef, i32 %5, i32 0
+  %6 = insertelement <2 x i32> <i32 undef, i32 0>, i32 %5, i32 0
   %call = bitcast <2 x i32> %6 to i64
   ret i64 %call
 }
