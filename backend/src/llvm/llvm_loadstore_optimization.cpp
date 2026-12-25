@@ -31,6 +31,7 @@ namespace gbe {
   public:
     static char ID;
     ScalarEvolution *SE;
+    AAResults *AA;
     const DataLayout *TD;
     GenLoadStoreOptimization() : FunctionPass(ID) {}
 
@@ -42,11 +43,13 @@ namespace gbe {
       AU.addRequired<ScalarEvolution>();
       AU.addPreserved<ScalarEvolution>();
 #endif
+      AU.addRequired<AAResultsWrapperPass>();
       AU.setPreservesCFG();
     }
 
     virtual bool runOnFunction(Function &F) {
         bool changedAnyBlock = false;
+        AA = &getAnalysis<AAResultsWrapperPass>().getAAResults();
         for (BasicBlock &BB : F) {
 #if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 38
       SE = &getAnalysis<ScalarEvolutionWrapperPass>().getSE();
@@ -71,6 +74,8 @@ namespace gbe {
     bool isSimpleLoadStore(Value *I);
     bool optimizeLoadStore(BasicBlock &BB);
 
+    /*! False if the two may access the same memory */
+    bool isDisjoint(Instruction *A, Instruction *B);
     bool isLoadStoreCompatible(Value *A, Value *B, int *dist, int *elementSize,
                                int maxVecSize);
     void mergeLoad(BasicBlock &BB, SmallVector<Instruction *, 16> &merged,
@@ -151,6 +156,18 @@ namespace gbe {
     return (abs(-offset) < sz*maxVecSize);
   }
 
+  bool GenLoadStoreOptimization::isDisjoint(Instruction *A, Instruction *B) {
+    if (AA->isNoAlias(MemoryLocation::get(A), MemoryLocation::get(B))) return true;
+    // the same base and a known distance
+    Value *ptrA = getPointerOperand(A), *ptrB = getPointerOperand(B);
+    if (ptrA->getType() != ptrB->getType()) return false;
+    const SCEVConstant *distance = dyn_cast<SCEVConstant>(SE->getMinusSCEV(SE->getSCEV(ptrB), SE->getSCEV(ptrA)));
+    if (!distance) return false;
+    const int64_t d = distance->getValue()->getSExtValue();
+    const int64_t sizeA = TD->getTypeStoreSize(getValueType(A)), sizeB = TD->getTypeStoreSize(getValueType(B));
+    return d >= sizeA || -d >= sizeB;
+  }
+
   void GenLoadStoreOptimization::mergeLoad(BasicBlock &BB,
                                             SmallVector<Instruction*, 16> &merged,
                                             Instruction *first,
@@ -187,7 +204,7 @@ namespace gbe {
     FixedVectorType *vecTy = FixedVectorType::get(ld->getType(), size);
     Value *vecPtr = newPtr;
     LoadInst *vecValue = Builder.CreateLoad(vecTy, vecPtr);
-    if (align) vecValue->setAlignment(*align);
+    if (align) vecValue->setAlignment(commonAlignment(*align, offset));
 
     for (unsigned i = 0; i < size; ++i) {
       Value *S = Builder.CreateExtractElement(vecValue, Builder.getInt32(i));
@@ -213,6 +230,11 @@ namespace gbe {
     }
   };
 
+  // Merged loads move up to the first of them and merged stores move down to the
+  // last one. So the search ends where a load would pass a write to its memory,
+  // or a store a read or another write: accesses that may overlap, atomics,
+  // barriers and other calls.
+  //
   // When searching for consecutive memory access, we do it in a small window,
   // if the window is too large, it would take up too much compiling time.
   // An Important rule we have followed is don't try to change load/store order.
@@ -252,8 +274,20 @@ namespace gbe {
     searchInsnArray.push_back(&meInfoArray[0]);
 
     for(unsigned ss = 0; J!= E && ss <= maxLimit; ++ss, ++J) {
+      if (isa<LoadInst>(*J) || isa<StoreInst>(*J)) {
+        if (!isSimpleLoadStore(&*J)) break;
+      } else if (isLoad ? J->mayWriteToMemory() : J->mayReadOrWriteMemory()) {
+        IntrinsicInst *II = dyn_cast<IntrinsicInst>(&*J);
+        if (!II || !II->isAssumeLikeIntrinsic()) break;
+      }
       if((isLoad && isa<LoadInst>(*J)) || (!isLoad && isa<StoreInst>(*J))) {
           int distance;
+          if (!isLoad && getAddressSpace(&*J) == targetAddrSpace) {
+            bool disjoint = true;
+            for (mergedInfo *info : searchInsnArray)
+              disjoint = disjoint && isDisjoint(info->mInsn, &*J);
+            if (!disjoint) break;
+          }
           if(isLoadStoreCompatible(searchInsnArray[0]->mInsn, &*J, &distance, &elementSize, maxVecSize))
           {
             meInfoArray[indx].init(&*J, distance);
@@ -390,7 +424,7 @@ namespace gbe {
 
     Value *newPtr = newSPtr;
     StoreInst *newST = Builder.CreateStore(parent, newPtr);
-    if (align) newST->setAlignment(*align);
+    if (align) newST->setAlignment(commonAlignment(*align, offset));
   }
 
   // Find the safe iterator (will not be deleted after the merge) we can
