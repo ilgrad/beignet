@@ -127,6 +127,8 @@ set (utests_sources
   compiler_global_constant_2.cpp
   compiler_group_size.cpp
   compiler_uneven_group.cpp
+  compiler_store_order.cpp
+  compiler_sub_sat_const.cpp
   compiler_integer_mul_loop.cpp
   compiler_hadd.cpp
   compiler_if_else.cpp
