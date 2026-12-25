@@ -74,6 +74,52 @@ clGetKernelInfo(cl_kernel kernel,
                             param_value, param_value_size, param_value_size_ret);
 }
 
+/* Speed of a work-group size in percent of the best one: the share of SIMD lanes
+   it keeps busy, and less for groups of only a few threads (measured on HD 4000) */
+static size_t
+cl_group_size_score(size_t group_size, size_t simd)
+{
+  static const size_t thread_score[] = {0, 45, 75, 90, 100};
+  const size_t threads = (group_size + simd - 1) / simd;
+  return thread_score[threads < 4 ? threads : 4] * group_size / (threads * simd);
+}
+
+/* Small groups are slow, in the worst case (a prime global size) they have one
+   item. Look for a better divisor of the largest dimension. If there is none,
+   use groups of 64 and one smaller group at the end, clEnqueueNDRangeKernel can
+   already split the range like that. The second batch costs about 40 us. */
+static size_t
+cl_improve_local_size(cl_uint work_dim, const size_t *global, size_t *local, size_t group_size, size_t simd)
+{
+  size_t j, rest, best, best_score, items = 1;
+  cl_uint i, d = 0;
+
+  for (i = 0; i < work_dim; i++) {
+    items *= global[i];
+    if (global[i] > global[d])
+      d = i;
+  }
+  rest = group_size / local[d];
+  best = local[d];
+  best_score = cl_group_size_score(group_size, simd);
+  if (best_score >= 90)
+    return group_size;
+
+  for (j = 64; j > 0; j--) {
+    if (global[d] % j == 0 && j * rest <= 256 && cl_group_size_score(j * rest, simd) > best_score) {
+      best = j;
+      best_score = cl_group_size_score(j * rest, simd);
+    }
+  }
+  if ((best_score < 90 && items >= 16384) || (best_score < 45 && items >= 256)) {
+    best = 64;
+    while (best > 1 && (best > global[d] || best * rest > 256))
+      best /= 2;
+  }
+  local[d] = best;
+  return best * rest;
+}
+
 cl_int
 clEnqueueNDRangeKernel(cl_command_queue command_queue,
                        cl_kernel kernel,
@@ -164,6 +210,10 @@ clEnqueueNDRangeKernel(cl_command_queue command_queue,
           }
           realGroupSize *= fixed_local_sz[i];
         }
+
+        if (!kernel->compile_wg_sz[0])
+          realGroupSize = cl_improve_local_size(work_dim, global_work_size, fixed_local_sz,
+                                                realGroupSize, cl_kernel_get_simd_width(kernel));
 
         //in a loop of conformance test (such as test_api repeated_setup_cleanup), in each loop:
         //create a new context, a new command queue, and uses 'globalsize[0]=1000, localsize=NULL' to enqueu kernel
