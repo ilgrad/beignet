@@ -133,6 +133,9 @@ set (utests_sources
   compiler_integer_edges.cpp
   compiler_vector_casts.cpp
   compiler_far_jump.cpp
+  compiler_int64_division.cpp
+  builtin_float_special.cpp
+  image_edge_cases.cpp
   compiler_hadd.cpp
   compiler_if_else.cpp
   compiler_integer_division.cpp
