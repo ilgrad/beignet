@@ -1158,7 +1158,7 @@ namespace gbe
             tmp.width= selReg.width;
             SpillRegs[selReg.value.reg] = tmp;
 
-            if (insn.opcode == SEL_OP_SEL)
+            if (insn.opcode == SEL_OP_SEL || insn.opcode == SEL_OP_SEL_INT64)
               spill->state.predicate = GEN_PREDICATE_NONE;
             spill->src(0) = GenRegister(GEN_GENERAL_REGISTER_FILE,
                                         registerPool + regSlot.poolOffset, 0,
@@ -1234,7 +1234,7 @@ namespace gbe
         // A predicated instruction leaves the other lanes of its destination
         // alone, and so must the copy (if_opt() predicates whole blocks).
         // SEL is different: its predicate chooses between the two sources.
-        if (insn->opcode != SEL_OP_SEL &&
+        if (insn->opcode != SEL_OP_SEL && insn->opcode != SEL_OP_SEL_INT64 &&
             insn->state.predicate != GEN_PREDICATE_NONE) {
           mov->state.predicate = insn->state.predicate;
           mov->state.inversePredicate = insn->state.inversePredicate;

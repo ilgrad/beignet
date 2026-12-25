@@ -163,11 +163,12 @@ namespace gbe
   void SelBasicBlockOptimizer::addToReplaceInfoMap(SelectionInstruction& insn)
   {
     assert(insn.opcode == SEL_OP_MOV || insn.opcode == SEL_OP_ADD);
-    GenRegister &src = insn.src(0);
-    if (insn.opcode == SEL_OP_ADD) {
-      if (src.file == GEN_IMMEDIATE_VALUE)
-        src = insn.src(1);
-    }
+    const GenRegister &src = insn.opcode == SEL_OP_ADD && insn.src(0).file == GEN_IMMEDIATE_VALUE ?
+                             insn.src(1) : insn.src(0);
+
+    // The limits of the saturation change the value.
+    if (insn.state.saturate)
+      return;
 
     // This also sets a flag register, which branches and selects refer to
     // without naming it as a source. A predicated copy is only a partial one.
@@ -228,6 +229,34 @@ namespace gbe
           return false;
         default:
           break;
+      }
+    }
+
+    // The EU computes "-x" and "(abs)x" with one more bit, so -INT_MIN is
+    // +2147483648 there and not INT_MIN again. That is only the same thing
+    // where nothing but the low bits of the result count.
+    const uint32_t type = info->replacement.type;
+    if ((info->replacement.negation || info->replacement.absolute) &&
+        type != GEN_TYPE_F && type != GEN_TYPE_DF && type != GEN_TYPE_HF) {
+      if (insn.state.saturate || insn.state.modFlag || insn.dstNum == 0 ||
+          insn.dst(0).file != GEN_GENERAL_REGISTER_FILE)
+        return false;
+      switch (insn.opcode) {
+        case SEL_OP_MOV:
+        case SEL_OP_ADD:
+        case SEL_OP_MUL:
+        case SEL_OP_SHL:
+        case SEL_OP_AND:
+        case SEL_OP_OR:
+        case SEL_OP_XOR:
+        case SEL_OP_SEL: {
+          const uint32_t to = insn.dst(0).type;
+          if (to == GEN_TYPE_F || to == GEN_TYPE_DF || to == GEN_TYPE_HF || typeSize(to) > typeSize(type))
+            return false;
+          break;
+        }
+        default:
+          return false;
       }
     }
 
@@ -313,8 +342,15 @@ namespace gbe
     if (insn.opcode == SEL_OP_ADD) {
       GenRegister src0 = insn.src(0);
       GenRegister src1 = insn.src(1);
-      if ((src1.file == GEN_IMMEDIATE_VALUE && src1.value.f == 0.0f) ||
-          (src0.file == GEN_IMMEDIATE_VALUE && src0.value.f == 0.0f))
+      // 0x80000000 is -0.0f, the neutral element for floats: x + 0.0f is not x
+      // when x is -0.0f.
+      auto isZero = [](const GenRegister &imm) {
+        if (imm.file != GEN_IMMEDIATE_VALUE) return false;
+        if (imm.type == GEN_TYPE_F) return imm.value.ud == 0x80000000u;
+        if (imm.type == GEN_TYPE_UD || imm.type == GEN_TYPE_D) return imm.value.ud == 0;
+        return false;
+      };
+      if (isZero(src0) || isZero(src1))
         addToReplaceInfoMap(insn);
     }
   }
@@ -516,6 +552,10 @@ namespace gbe
 
     // immediates have no source modifiers, "-reg" would become "+value"
     if (var.negation || var.absolute)
+      return false;
+
+    // Folding two immediates knows nothing about saturation.
+    if (insn.state.saturate)
       return false;
 
     switch(insn.opcode)

@@ -673,41 +673,21 @@ namespace gbe
         p->pop();
         break;
        }
-     case SEL_OP_HADD: {
-        int w = p->curr.execWidth;
-        p->push();
-        p->curr.execWidth = 8;
-        for (int i = 0; i < w / 8; i ++) {
-          p->curr.quarterControl = i;
-          p->ADDC(dst, src0, src1);
-          p->SHR(dst, dst, GenRegister::immud(1));
-          p->SHL(tmp, GenRegister::retype(GenRegister::acc(), GEN_TYPE_D), GenRegister::immud(31));
-          p->OR(dst, dst, tmp);
-          dst = GenRegister::Qn(dst, 1);
-          src0 = GenRegister::Qn(src0, 1);
-          src1 = GenRegister::Qn(src1, 1);
-        }
-        p->pop();
-        break;
-       }
+      // The average without a carry out of the sum:
+      //   down: (a & b) + ((a ^ b) >> 1)    up: (a | b) - ((a ^ b) >> 1)
+      case SEL_OP_HADD:
       case SEL_OP_RHADD: {
-        int w = p->curr.execWidth;
-        p->push();
-        p->curr.execWidth = 8;
-        for (int i = 0; i < w / 8; i ++) {
-          p->curr.quarterControl = i;
-          p->ADDC(dst, src0, src1);
-          p->ADD(dst, dst, GenRegister::immud(1));
-          p->SHR(dst, dst, GenRegister::immud(1));
-          p->SHL(tmp, GenRegister::retype(GenRegister::acc(), GEN_TYPE_D), GenRegister::immud(31));
-          p->OR(dst, dst, tmp);
-          dst = GenRegister::Qn(dst, 1);
-          src0 = GenRegister::Qn(src0, 1);
-          src1 = GenRegister::Qn(src1, 1);
-        }
-        p->pop();
+        const bool up = insn.opcode == SEL_OP_RHADD;
+        const GenRegister half = GenRegister::retype(tmp, GEN_TYPE_UD);
+        p->XOR(half, src0, src1);
+        p->SHR(half, half, GenRegister::immud(1));
+        if (up)
+          p->OR(dst, src0, src1);
+        else
+          p->AND(dst, src0, src1);
+        p->ADD(dst, dst, up ? GenRegister::negate(half) : half);
         break;
-       }
+      }
       default:
         NOT_IMPLEMENTED;
     }
@@ -1334,6 +1314,8 @@ namespace gbe
       p->curr.useFlag(flagReg.flag_nr(), flagReg.flag_subnr());
       p->CMP(GEN_CONDITIONAL_GE, tmp_high, GenRegister::immud(0x80000000));
       p->curr.predicate = GEN_PREDICATE_NORMAL;
+      // The other channels may keep a value in this register.
+      p->curr.noMask = 0;
       dest.type = GEN_TYPE_UD;
       p->OR(dest, dest, GenRegister::immud(0x80000000));
       p->pop();
@@ -1610,6 +1592,11 @@ namespace gbe
     GenRegister acc = GenRegister::retype(GenRegister::acc(), GEN_TYPE_UD);
     int execWidth = p->curr.execWidth;
     p->push();
+    // The accumulator only belongs to the first eight channels, so the second
+    // half is computed there as well and must not see their mask. The results
+    // are always temporaries.
+    p->curr.predicate = GEN_PREDICATE_NONE;
+    p->curr.noMask = 1;
     p->curr.execWidth = 8;
     for(int i = 0; i < execWidth; i += 8) {
       p->MUL(acc, src0, GenRegister::h2(GenRegister::retype(src1, GEN_TYPE_UW)));
