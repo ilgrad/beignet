@@ -1,7 +1,7 @@
-"""Draw the charts of the README (docs/images/*.svg, light and dark) and print its tables of speed.
+"""Draw the charts of the README and docs/llvm23.md (docs/images/*.svg, light and dark) and print its tables of speed.
 
     python charts.py
-The numbers were measured on one laptop (Core i7-3520M, HD Graphics 4000, DDR3-1600), see the README.
+The numbers were measured on one laptop (Core i7-3520M, HD Graphics 4000, DDR3-1600), see docs/llvm23.md.
 """
 import os, re
 from html import escape
@@ -62,12 +62,12 @@ chart("wrong-results", "Share of checks with a wrong result", "Random programs a
 chart("processor", "Graphics unit compared with the processor of the same laptop", "HD Graphics 4000 with this version, Core i7-3520M with C code or NumPy; above 1x the graphics unit is faster",
       [(n, [("now", b / p if more else p / b)]) for n, _, b, p, _, more in TASKS], range(0, 9, 2), lambda t: f"{t}x", times, ref=(1, "1x: processor"))
 
-# the table of fixed bugs in the README is the source of this chart
-text = open(os.path.join(DOCS, "Beignet.mdwn")).read(); part = re.search(r"<!-- bugs -->(.*?)<!-- /bugs -->", text, re.S); count = {}
+# the table of fixed bugs in docs/llvm23.md is the source of this chart
+text = open(os.path.join(DOCS, "llvm23.md")).read(); part = re.search(r"<!-- bugs -->(.*?)<!-- /bugs -->", text, re.S); count = {}
 for row in re.findall(r"^\| ([^|]+?) \|", part[1] if part else "", re.M):
     if row != "Part" and row.strip("-"): count[row] = count.get(row, 0) + 1
 if count:
-    chart("bugs", f"Fixed bugs by part: {sum(count.values())}", "Rows of the table of fixed bugs in the README", [(n, [("now", v)]) for n, v in sorted(count.items(), key=lambda t: -t[1])], range(0, max(count.values()) + 3, 2), plain, plain)
+    chart("bugs", f"Fixed bugs by part: {sum(count.values())}", "Rows of the table of fixed bugs", [(n, [("now", v)]) for n, v in sorted(count.items(), key=lambda t: -t[1])], range(0, max(count.values()) + 3, 2), plain, plain)
 
 g3 = lambda v: f"{v:.3g}" if v < 1000 else f"{v:,.0f}"
 print("| Operation | LLVM 14 version | this version | faster |\n|---|---|---|---|")

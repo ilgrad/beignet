@@ -9,7 +9,7 @@ W=${1:-$(dirname "$SRC")/build-llvm23}; mkdir -p "$W"; W=$(readlink -f "$W")
 podman image exists beignet-llvm23 || podman build -t beignet-llvm23 -f "$HERE/Containerfile" "$HERE"
 podman run --rm --security-opt label=disable -v "$SRC:/src" -v "$W:/b" -e D="$D" beignet-llvm23 bash -euc '
   cmake -S /src -B /b/build -G Ninja -Wno-dev -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS=-w -DCMAKE_CXX_FLAGS=-w \
-    -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_INSTALL_PREFIX=$D -DLIB_INSTALL_DIR=$D -DBEIGNET_INSTALL_DIR=$D \
+    -DCMAKE_INSTALL_PREFIX=$D -DLIB_INSTALL_DIR=$D -DBEIGNET_INSTALL_DIR=$D \
     -DCMAKE_INSTALL_RPATH=$D/llvm -DENABLE_OPENCL_20=OFF -DLLVM_INSTALL_DIR=/usr/bin
   ninja -C /b/build
   DESTDIR=/b/stage cmake --install /b/build --strip

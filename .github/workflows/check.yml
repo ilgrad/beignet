@@ -1,0 +1,20 @@
+name: check
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:      # the whole driver, as described in the README
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - run: PREFIX=$PWD/../installed contrib/llvm23/build.sh ../build
+  kernels:    # the compiler with all test kernels; machines of GitHub have no Intel graphics unit
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - run: contrib/llvm23/check-kernels.sh ../kernels
