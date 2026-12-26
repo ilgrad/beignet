@@ -62,8 +62,8 @@ int main() {
   t = BEST(_Pragma("omp parallel for") for (int i = 0; i < m; i++) {
     real a = 0, b = 0, c = 0;
     _Pragma("omp simd reduction(+:a,b,c)") for (int j = 0; j < m; j++) {
-      real dx = X[j] - X[i], dy = Y[j] - Y[i], dz = Z[j] - Z[i], r = 1 / F(sqrt)(dx * dx + dy * dy + dz * dz + (real).01),
-            s = W[j] * r * r * r;
+      real dx = X[j] - X[i], dy = Y[j] - Y[i], dz = Z[j] - Z[i],
+           r = 1 / F(sqrt)(dx * dx + dy * dy + dz * dz + (real).01), s = W[j] * r * r * r;
       a += dx * s;
       b += dy * s;
       c += dz * s;
