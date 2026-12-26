@@ -15,7 +15,9 @@ inline unsigned computeNumSignBits(const llvm::Value *value, const llvm::DataLay
   return llvm::ComputeNumSignBits(value, layout);
 }
 inline llvm::PassBuilder makePassBuilder(llvm::LLVMContext &) { return llvm::PassBuilder(); }
-inline llvm::InlineParams getInlineParams(llvm::LLVMContext &, int threshold) { return llvm::getInlineParams(threshold); }
+inline llvm::InlineParams getInlineParams(llvm::LLVMContext &, int threshold) {
+  return llvm::getInlineParams(threshold);
+}
 #else
 using llvm::computeNumSignBits;
 using llvm::getInlineParams;

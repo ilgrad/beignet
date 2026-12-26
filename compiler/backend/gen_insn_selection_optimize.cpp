@@ -1,4 +1,5 @@
 
+#include <memory>
 #include "backend/gen_insn_selection.hpp"
 #include "backend/gen_context.hpp"
 #include "ir/function.hpp"
@@ -47,7 +48,6 @@ public:
     this->elements = CalculateElements(intermedia, insn.state.execWidth);
     replacementOverwritten = false;
   }
-  ~ReplaceInfo() { this->toBeReplaceds.clear(); }
 
   SelectionInstruction &insn;
   const GenRegister &intermedia;
@@ -78,7 +78,7 @@ public:
 private:
   // local copy propagation
 
-  typedef map<ir::Register, ReplaceInfo *> ReplaceInfoMap;
+  typedef map<ir::Register, std::unique_ptr<ReplaceInfo>> ReplaceInfoMap;
   ReplaceInfoMap replaceInfoMap;
   void doLocalCopyPropagation();
   void addToReplaceInfoMap(SelectionInstruction &insn);
@@ -104,17 +104,13 @@ void SelBasicBlockOptimizer::doReplacement(ReplaceInfo *info) {
 }
 
 void SelBasicBlockOptimizer::cleanReplaceInfoMap() {
-  for (auto &pair : replaceInfoMap) {
-    ReplaceInfo *info = pair.second;
-    doReplacement(info);
-    delete info;
-  }
+  for (auto &pair : replaceInfoMap) doReplacement(pair.second.get());
   replaceInfoMap.clear();
 }
 
 void SelBasicBlockOptimizer::removeFromReplaceInfoMap(const SelectionInstruction &insn, const GenRegister &var) {
   for (ReplaceInfoMap::iterator pos = replaceInfoMap.begin(); pos != replaceInfoMap.end(); ++pos) {
-    ReplaceInfo *info = pos->second;
+    ReplaceInfo *info = pos->second.get();
     if (info->intermedia.reg() == var.reg()) { //intermedia is overwritten
       if (info->intermedia.quarter == var.quarter && info->intermedia.subnr == var.subnr &&
           info->intermedia.nr == var.nr) {
@@ -122,7 +118,6 @@ void SelBasicBlockOptimizer::removeFromReplaceInfoMap(const SelectionInstruction
         if (CanBeReplaced(info, insn, var)) doReplacement(info);
       }
       replaceInfoMap.erase(pos);
-      delete info;
       return;
     }
     if (info->replacement.reg() == var.reg()) { //replacement is overwritten
@@ -159,8 +154,7 @@ void SelBasicBlockOptimizer::addToReplaceInfoMap(SelectionInstruction &insn) {
 
   if (liveout.find(dst.reg()) != liveout.end()) return;
 
-  ReplaceInfo *info = new ReplaceInfo(insn, dst, src);
-  replaceInfoMap[dst.reg()] = info;
+  replaceInfoMap[dst.reg()] = std::make_unique<ReplaceInfo>(insn, dst, src);
 }
 
 bool SelBasicBlockOptimizer::CanBeReplaced(const ReplaceInfo *info, const SelectionInstruction &insn,
@@ -244,7 +238,7 @@ bool SelBasicBlockOptimizer::CanBeReplaced(const ReplaceInfo *info, const Select
 void SelBasicBlockOptimizer::changeInsideReplaceInfoMap(const SelectionInstruction &insn, GenRegister &var) {
   ReplaceInfoMap::iterator it = replaceInfoMap.find(var.reg());
   if (it != replaceInfoMap.end()) { //same ir register
-    ReplaceInfo *info = it->second;
+    ReplaceInfo *info = it->second.get();
     if (CanBeReplaced(info, insn, var)) {
       info->toBeReplaceds.insert(&var);
     } else {
@@ -252,7 +246,6 @@ void SelBasicBlockOptimizer::changeInsideReplaceInfoMap(const SelectionInstructi
       //that means we could not remove MOV instruction, and so no replacement,
       //so we'll remove the info for this case.
       replaceInfoMap.erase(it);
-      delete info;
     }
   }
 }
@@ -328,18 +321,14 @@ public:
 private:
   intrusive_list<SelectionBlock> *mblockList;
 
-  typedef map<ir::Register, ReplaceInfo *> ReplaceInfoMap;
+  typedef map<ir::Register, std::unique_ptr<ReplaceInfo>> ReplaceInfoMap;
   ReplaceInfoMap replaceInfoMap;
 };
 
 extern void outputSelectionInst(SelectionInstruction &insn);
 
 void SelGlobalImmMovOpt::cleanReplaceInfoMap() {
-  for (auto &pair : replaceInfoMap) {
-    ReplaceInfo *info = pair.second;
-    doReplacement(info);
-    delete info;
-  }
+  for (auto &pair : replaceInfoMap) doReplacement(pair.second.get());
   replaceInfoMap.clear();
 }
 
@@ -405,8 +394,7 @@ void SelGlobalImmMovOpt::addToReplaceInfoMap(SelectionInstruction &insn) {
   const GenRegister &dst = insn.dst(0);
   if (src.type != dst.type) return;
 
-  ReplaceInfo *info = new ReplaceInfo(insn, dst, src);
-  replaceInfoMap[dst.reg()] = info;
+  replaceInfoMap[dst.reg()] = std::make_unique<ReplaceInfo>(insn, dst, src);
 }
 
 bool SelGlobalImmMovOpt::CanBeReplaced(const ReplaceInfo *info, SelectionInstruction &insn, const GenRegister &var) {
@@ -451,13 +439,12 @@ void SelGlobalImmMovOpt::doGlobalCopyPropagation() {
       for (uint8_t i = 0; i < insn.srcNum; ++i) {
         ReplaceInfoMap::iterator it = replaceInfoMap.find(insn.src(i).reg());
         if (it != replaceInfoMap.end()) {
-          ReplaceInfo *info = it->second;
+          ReplaceInfo *info = it->second.get();
           if (CanBeReplaced(info, insn, insn.src(i))) {
             info->toBeReplaceds.insert(&insn.src(i));
             info->toBeReplacedInsns.insert(&insn);
           } else {
             replaceInfoMap.erase(it);
-            delete info;
           }
         }
       }
@@ -465,10 +452,9 @@ void SelGlobalImmMovOpt::doGlobalCopyPropagation() {
       for (uint8_t i = 0; i < insn.dstNum; ++i) {
         ReplaceInfoMap::iterator it = replaceInfoMap.find(insn.dst(i).reg());
         if (it != replaceInfoMap.end()) {
-          ReplaceInfo *info = it->second;
+          ReplaceInfo *info = it->second.get();
           if (&(info->insn) != &insn) {
             replaceInfoMap.erase(it);
-            delete info;
           }
         }
       }

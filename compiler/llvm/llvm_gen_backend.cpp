@@ -4249,8 +4249,8 @@ void MemoryInstHelper::emitUnalignedDQLoadStore(Value *llvmValues) {
   const ir::Type type = getType(ctx, elemType);
   const unsigned elemSize = getTypeByteSize(writer->TheModule->getDataLayout(), elemType);
 
-  // One instruction can not take the 128 bytes of a long16
-  const unsigned maxNum = 64 / elemSize;
+  // One instruction can not take all bytes of a long16
+  const unsigned maxNum = ir::Instruction::MAX_DST_NUM / elemSize;
   for (unsigned start = 0; start < elemNum; start += maxNum) {
     const unsigned num = std::min(maxNum, elemNum - start);
     const unsigned byteSize = num * elemSize;
