@@ -120,8 +120,7 @@ public:
         }
       } else if (from->isDoubleTy() && to->isIntegerTy()) {
         const bool sign = cast->getOpcode() == Instruction::FPToSI;
-        if (to->getIntegerBitWidth() < 32)
-          result = B.CreateTrunc(B.CreateFPToSI(x, B.getInt32Ty()), to);
+        if (to->getIntegerBitWidth() < 32) result = B.CreateTrunc(B.CreateFPToSI(x, B.getInt32Ty()), to);
         if (to->getIntegerBitWidth() == 64) result = sign ? toInt64(B, x) : toUInt64(B, x);
       }
       if (!result) continue;

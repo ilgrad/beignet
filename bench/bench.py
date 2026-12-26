@@ -4,7 +4,7 @@
     python bench.py HD       only devices with HD in the name
 Needs pyopencl and numpy. Times include waiting for the result, but not the compilation.
 """
-import sys, time
+import re, sys, time
 import numpy as np, pyopencl as cl
 
 SRC = """
@@ -33,6 +33,8 @@ __kernel void intmix(__global uint *o) { uint x = get_global_id(0);
   for (int i = 0; i < 256; i++) { x ^= x << 13; x ^= x >> 17; x ^= x << 5; x *= 2654435761u; }
   o[get_global_id(0)] = x; }
 """
+# The same kernels with double
+DOUBLE = re.sub(r"(\d)f\b", r"\1", SRC).replace("float", "double")
 F, rng = cl.mem_flags, np.random.default_rng(1)
 
 
@@ -71,6 +73,16 @@ def run(dev):
     n = 1 << 20; o = cl.Buffer(ctx, F.READ_WRITE, 4 * n); t = job("intmix", (n,), o); x = np.arange(n, dtype="u4")
     for _ in range(256): x ^= x << np.uint32(13); x ^= x >> np.uint32(17); x ^= x << np.uint32(5); x *= np.uint32(2654435761)
     show("integer math", n * 256 * 7 / t / 1e9, "G ops/s", float(np.sum(get(o, x) != x)), 0)
+    if "cl_khr_fp64" not in dev.extensions: return
+    K.update((k.function_name, k) for k in cl.Program(ctx, DOUBLE).build().all_kernels())
+    n = 1 << 18; o = cl.Buffer(ctx, F.READ_WRITE, 8 * n); t = job("flops", (n,), o, np.float64(1)); a = np.arange(4)[None] + 1 + np.arange(n)[:, None] * 1e-6
+    for _ in range(128): a = a * .999 + .001
+    show("double: pure math", n * 128 * 8 / t / 1e9, "GFLOPS", np.max(abs(get(o, a[:, 0]) / a.sum(1) - 1)), 1e-13)
+    n = 1 << 20; x = rng.random(n) * 10; o = cl.Buffer(ctx, F.READ_WRITE, 8 * n); t = job("trig", (n,), o, rd(x))
+    show("  sin cos exp log sqrt", n / t / 1e6, "M values/s", np.max(abs(get(o, x) - (np.sin(x) * np.cos(x) + np.exp(-x) + np.sqrt(x) + np.log(x + 1)))), 1e-14)
+    n = 2048; a = rng.random((n, 4)); o = cl.Buffer(ctx, F.READ_WRITE, 32 * n); t = job("nbody", (n,), o, rd(a), np.int32(n)); r = get(o, a)[:, :3]
+    d = a[None, :, :3] - a[:, None, :3]; w = (d * (a[None, :, 3:] * ((d ** 2).sum(2, keepdims=True) + .01) ** -1.5)).sum(1)
+    show("  n-body, 2048 points", n * n / t / 1e6, "M pairs/s", np.max(abs(r - w)) / np.max(abs(w)), 1e-13)
 
 
 for plat in cl.get_platforms():

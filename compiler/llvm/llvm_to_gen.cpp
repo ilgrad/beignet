@@ -218,8 +218,7 @@ bool llvmToGen(ir::Unit &unit, Module &module, bool optimize, bool strictMath, s
   passes.legacy({createLowerUnaryOpsPass(),             // fneg/freeze -> forms the backend knows
                  createSplitVectorCastsPass(),
                  createScalarizePass(), // Expand all vector ops
-                 createLowerDoubleCastsPass(),
-                 createNarrowInt64MulPass()});
+                 createLowerDoubleCastsPass(), createNarrowInt64MulPass()});
   if (OCL_OUTPUT_CFG) passes.opt("function(dot-cfg)");
   if (OCL_OUTPUT_CFG_ONLY) passes.opt("function(dot-cfg-only)");
   passes.legacy({createGenPass(unit)});

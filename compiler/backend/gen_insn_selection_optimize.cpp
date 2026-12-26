@@ -530,7 +530,7 @@ void SelDoublePackOpt::run() {
 }
 
 void SelDoublePackOpt::reusePacked() {
-  map<ir::Register, Packed> packedOf;             // 64-bit register -> the same value packed
+  map<ir::Register, Packed> packedOf;          // 64-bit register -> the same value packed
   map<ir::Register, GenRegister> replacements; // packed register -> another one with the same value
   for (auto it = bb.insnList.begin(); it != bb.insnList.end();) {
     SelectionInstruction &insn = *it++;

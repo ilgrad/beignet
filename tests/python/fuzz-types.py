@@ -190,7 +190,7 @@ class Gen:
         if k < 4: o = "+-*+"[k]; e, f = f"{a} {o} {b}", lambda l: f"{ca(l)}{o}{cb(l)}"
         elif k == 4: q = r.choice(["fabs", "floor", "ceil", "trunc", "rint"]); e, f = f"{q}({a})", lambda l: f"{q}{F}({ca(l)})"
         elif k == 5: q = r.choice(["fmin", "fmax"]); e, f = f"{q}({a}, {b}) + 0.0f", lambda l: f"{q}{F}({ca(l)},{cb(l)})+0.0f"
-        elif k == 6: e, f = f"copysign({a}, {b})", lambda l: f"copysign{F}({ca(l)},{cb(l)})"
+        elif k == 6: e, f = f"copysign({a}, {b} != {b} ? fabs({b}) : {b})", lambda l: f"copysign{F}({ca(l)},{cb(l)}!={cb(l)}?1:{cb(l)})"      # the sign of NaN is open
         elif k in (7, 8):
             u = self.pick(n=n)
             if not u or u[1] == t: return

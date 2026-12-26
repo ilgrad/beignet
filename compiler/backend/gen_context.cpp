@@ -1786,9 +1786,7 @@ void GenContext::emitDoubleInstruction(const SelectionInstruction &insn) {
 
   if (insn.opcode == SEL_OP_DOUBLE_UNPACK || insn.opcode == SEL_OP_DOUBLE_LOW) {
     const uint32_t parts = insn.opcode == SEL_OP_DOUBLE_LOW ? 1 : 2;
-    const auto to = [&](uint32_t part) {
-      return parts == 1 ? GenRegister::retype(dst, GEN_TYPE_UD) : half(dst, part);
-    };
+    const auto to = [&](uint32_t part) { return parts == 1 ? GenRegister::retype(dst, GEN_TYPE_UD) : half(dst, part); };
     if (width == 1) {
       for (uint32_t part = 0; part < parts; ++part) p->MOV(to(part), GenRegister::ud1grf(src[0].nr, part));
       return;
@@ -1859,7 +1857,8 @@ void GenContext::emitDoubleMode(void) {
   for (auto &block : *sel->blockList)
     for (auto &insn : block.insnList) used |= insn.isDouble();
   if (!used) return;
-  GenRegister cr0 = GenRegister::retype(GenRegister::vec1(GEN_ARCHITECTURE_REGISTER_FILE, GEN_ARF_CONTROL, 0), GEN_TYPE_UD);
+  GenRegister cr0 =
+      GenRegister::retype(GenRegister::vec1(GEN_ARCHITECTURE_REGISTER_FILE, GEN_ARF_CONTROL, 0), GEN_TYPE_UD);
   p->push();
   p->curr.execWidth = 1;
   p->curr.noMask = 1;

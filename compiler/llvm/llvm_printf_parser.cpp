@@ -479,7 +479,9 @@ bool PrintfParser::generateOneParameterInst(PrintfSlot &slot, Value *arg, Value 
     case PRINTF_CONVERSION_G:
     case PRINTF_CONVERSION_g:
     case PRINTF_CONVERSION_A:
-    case PRINTF_CONVERSION_a: new_arg = builder->CreateFPCast(arg, Type::getDoubleTy(module->getContext())); return true;
+    case PRINTF_CONVERSION_a:
+      new_arg = builder->CreateFPCast(arg, Type::getDoubleTy(module->getContext()));
+      return true;
 
     default: return false;
     }

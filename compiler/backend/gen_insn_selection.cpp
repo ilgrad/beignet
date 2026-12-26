@@ -3943,7 +3943,8 @@ public:
         sel.ALU1(SEL_OP_DOUBLE_LOW, mask1, sel.packedDouble(SEL_OP_DOUBLE_CMP, {src1, src1}, GEN_CONDITIONAL_EQ));
         sel.AND(mask, mask, mask1);
       } else
-        sel.ALU1(SEL_OP_DOUBLE_LOW, mask, sel.packedDouble(SEL_OP_DOUBLE_CMP, {src0, src1}, getGenCompare(opcode, false)));
+        sel.ALU1(SEL_OP_DOUBLE_LOW, mask,
+                 sel.packedDouble(SEL_OP_DOUBLE_CMP, {src0, src1}, getGenCompare(opcode, false)));
       src0 = mask;
       src1 = GenRegister::immd(0);
       tmpDst = GenRegister::retype(GenRegister::null(), GEN_TYPE_F);

@@ -30,12 +30,30 @@ static void compiler_double(void) {
       const double x = a[i], y = b[i];
       uint64_t bits;
       std::memcpy(&bits, &x, sizeof(bits));
-      const double expected[24] = {
-          x + y, x - y, x * y, x / y, -x, std::fabs(x), std::sqrt(std::fabs(x)), std::fma(x, y, 0.1), x < y ? x : y,
-          double((x == y) + 2 * (x != y) + 4 * (x > y) + 8 * (x >= y) + 16 * (x <= y)), std::floor(x), std::rint(y),
-          std::fmod(x, y), double(int(y)), int(i) / 3.0, double(float(x)), double(int64_t(y * 1e6)), double(bits >> 1),
-          double(short(y)), double(uint8_t(int(std::fabs(y)))), std::ldexp(x, int(i) - 32), std::max(x, y), 0.1,
-          5e-324 * double(i + 1)};
+      const double expected[24] = {x + y,
+                                   x - y,
+                                   x * y,
+                                   x / y,
+                                   -x,
+                                   std::fabs(x),
+                                   std::sqrt(std::fabs(x)),
+                                   std::fma(x, y, 0.1),
+                                   x < y ? x : y,
+                                   double((x == y) + 2 * (x != y) + 4 * (x > y) + 8 * (x >= y) + 16 * (x <= y)),
+                                   std::floor(x),
+                                   std::rint(y),
+                                   std::fmod(x, y),
+                                   double(int(y)),
+                                   int(i) / 3.0,
+                                   double(float(x)),
+                                   double(int64_t(y * 1e6)),
+                                   double(bits >> 1),
+                                   double(short(y)),
+                                   double(uint8_t(int(std::fabs(y)))),
+                                   std::ldexp(x, int(i) - 32),
+                                   std::max(x, y),
+                                   0.1,
+                                   5e-324 * double(i + 1)};
       for (int j = 0; j < 24; ++j) {
         if (!same(out[24 * i + j], expected[j]))
           printf("result %d for %.17g and %.17g is %.17g, not %.17g\n", j, x, y, out[24 * i + j], expected[j]);
