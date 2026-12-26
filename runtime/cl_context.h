@@ -38,6 +38,11 @@ struct _cl_context {
   void *egl_display, *egl_context;                      /* for the textures of OpenGL */
   cl_context_properties *properties;                    /* as given by the user */
   cl_uint properties_num;
+  struct cl_context_callback { /* of clSetContextDestructorCallback(), the last one first */
+    struct cl_context_callback *next;
+    void(CL_CALLBACK *notify)(cl_context, void *user_data);
+    void *user_data;
+  } *callbacks;
 };
 
 #define CL_OBJECT_CONTEXT_MAGIC 0x20BBCADE993134AALL

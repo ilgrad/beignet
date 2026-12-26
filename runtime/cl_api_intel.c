@@ -32,6 +32,22 @@
 
 #include <string.h>
 
+/* The names from the time before OpenCL 2.0, 2.1 and 3.1 */
+cl_command_queue clCreateCommandQueueWithPropertiesKHR(cl_context context, cl_device_id device,
+                                                       const cl_queue_properties_khr *properties, cl_int *errcode_ret) {
+  return clCreateCommandQueueWithProperties(context, device, properties, errcode_ret);
+}
+
+cl_program clCreateProgramWithILKHR(cl_context context, const void *il, size_t length, cl_int *errcode_ret) {
+  return clCreateProgramWithIL(context, il, length, errcode_ret);
+}
+
+cl_int clGetKernelSuggestedLocalWorkSizeKHR(cl_command_queue queue, cl_kernel kernel, cl_uint work_dim,
+                                            const size_t *global_offset, const size_t *global_size,
+                                            size_t *suggested_local_size) {
+  return clGetKernelSuggestedLocalWorkSize(queue, kernel, work_dim, global_offset, global_size, suggested_local_size);
+}
+
 void *clGetExtensionFunctionAddress(const char *func_name) {
 #define FUNCTION(x) \
   {                 \
@@ -49,7 +65,8 @@ void *clGetExtensionFunctionAddress(const char *func_name) {
       FUNCTION(clCreateBufferFromFdINTEL),   FUNCTION(clCreateImageFromFdINTEL),
       FUNCTION(clCreateAcceleratorINTEL),    FUNCTION(clRetainAcceleratorINTEL),
       FUNCTION(clReleaseAcceleratorINTEL),   FUNCTION(clGetAcceleratorInfoINTEL),
-      FUNCTION(clGetKernelSubGroupInfoKHR),
+      FUNCTION(clGetKernelSubGroupInfoKHR),  FUNCTION(clCreateCommandQueueWithPropertiesKHR),
+      FUNCTION(clCreateProgramWithILKHR),    FUNCTION(clGetKernelSuggestedLocalWorkSizeKHR),
   };
 #undef FUNCTION
   for (size_t i = 0; func_name && i < ELEMENTS(functions); i++)

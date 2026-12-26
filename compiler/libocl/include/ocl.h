@@ -18,31 +18,6 @@
 #ifndef __OCL_H__
 #define __OCL_H__
 
-/* clang defines the extensions that a SPIR target could have: forget them, the list below is the right one. */
-#undef cl_khr_3d_image_writes
-#undef cl_khr_byte_addressable_store
-#undef cl_khr_fp16
-#undef cl_khr_fp64
-#undef cl_khr_global_int32_base_atomics
-#undef cl_khr_global_int32_extended_atomics
-#undef cl_khr_gl_sharing
-#undef cl_khr_icd
-#undef cl_khr_local_int32_base_atomics
-#undef cl_khr_local_int32_extended_atomics
-#undef cl_khr_d3d10_sharing
-#undef cl_khr_gl_event
-#undef cl_khr_int64_base_atomics
-#undef cl_khr_int64_extended_atomics
-#undef cl_khr_d3d11_sharing
-#undef cl_khr_depth_images
-#undef cl_khr_dx9_media_sharing
-#undef cl_khr_gl_depth_images
-#undef cl_khr_spir
-#undef cl_intel_subgroups
-#undef cl_intel_subgroups_short
-#undef cl_intel_planar_yuv
-#undef cl_intel_required_subgroup_size
-
 #include "ocl_defines.h"
 #include "ocl_types.h"
 #include "ocl_as.h"
@@ -61,25 +36,18 @@
 #include "ocl_sync.h"
 #include "ocl_vload.h"
 #include "ocl_atom.h"
+#include "ocl_atomic.h"
+#include "ocl_bits.h"
 #include "ocl_math.h"
 #include "ocl_workitem.h"
 #include "ocl_simd.h"
 #include "ocl_work_group.h"
 
-#define cl_khr_fp64
-#define cl_khr_global_int32_base_atomics
-#define cl_khr_global_int32_extended_atomics
-#define cl_khr_local_int32_base_atomics
-#define cl_khr_local_int32_extended_atomics
-#define cl_khr_byte_addressable_store
-#define cl_khr_icd
-#define cl_khr_gl_sharing
-#define cl_khr_spir
-#define cl_khr_3d_image_writes
-#define cl_intel_subgroups
-#define cl_intel_subgroups_short
-#define cl_intel_planar_yuv
-#define cl_intel_media_block_io
-#define cl_intel_required_subgroup_size
+/* Clang does not know these. It defines the others from the list in compiler/CMakeLists.txt */
+#define cl_khr_icd 1
+#define cl_khr_gl_sharing 1
+#define cl_khr_spir 1
+#define cl_intel_planar_yuv 1
+#define cl_intel_media_block_io 1
 
 #endif

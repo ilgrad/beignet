@@ -19,6 +19,7 @@
 
 #include "cl_device_id.h"
 #include "cl_driver.h"
+#include "cl_features.h"
 #include "cl_kernel.h"
 #include "cl_platform_id.h"
 #include "cl_program.h"
@@ -32,6 +33,11 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/sysinfo.h>
+
+#define ATOMIC_CAPABILITIES                                                                                \
+  (CL_DEVICE_ATOMIC_ORDER_RELAXED | CL_DEVICE_ATOMIC_ORDER_ACQ_REL | CL_DEVICE_ATOMIC_ORDER_SEQ_CST |     \
+   CL_DEVICE_ATOMIC_SCOPE_WORK_ITEM | CL_DEVICE_ATOMIC_SCOPE_WORK_GROUP | CL_DEVICE_ATOMIC_SCOPE_DEVICE | \
+   CL_DEVICE_ATOMIC_SCOPE_ALL_DEVICES)
 
 /* The only device: the GPU inside the processor */
 static struct _cl_device_id gpu;
@@ -163,8 +169,6 @@ cl_int cl_get_device_ids(cl_device_type device_type, cl_device_id *devices, cl_u
   return match ? CL_SUCCESS : CL_DEVICE_NOT_FOUND;
 }
 
-/* Kernels for clCreateProgramWithBuiltInKernels() by the number of dimensions */
-
 cl_int cl_get_device_info(cl_device_id device, cl_device_info param_name, size_t param_value_size, void *param_value,
                           size_t *param_value_size_ret) {
 #define RETURN(POINTER, SIZE) \
@@ -185,18 +189,52 @@ cl_int cl_get_device_info(cl_device_id device, cl_device_info param_name, size_t
     RETURN(value, strlen(value) + 1); \
   }
 
+#define VERSIONS(PARAM, CALL)                    \
+  case PARAM: {                                  \
+    const struct cl_name_versions value = CALL;  \
+    RETURN(value.list, value.size);              \
+  }
+
   if (device != &gpu) return CL_INVALID_DEVICE;
+
+  /* The graphics unit is always this PCI device */
+  static const cl_device_pci_bus_info_khr pci = {.pci_domain = 0, .pci_bus = 0, .pci_device = 2, .pci_function = 0};
+  /* The hardware multiplies bytes one by one, so nothing is faster than other code */
+  static const cl_device_integer_dot_product_acceleration_properties no_acceleration = {0};
+  static const cl_name_version motion_estimation = {CL_MAKE_VERSION(1, 0, 0), "block_motion_estimate_intel"};
+  static const cl_name_version c_versions[] = {
+      {CL_MAKE_VERSION(1, 0, 0), "OpenCL C"}, {CL_MAKE_VERSION(1, 1, 0), "OpenCL C"},
+      {CL_MAKE_VERSION(1, 2, 0), "OpenCL C"}, {CL_MAKE_VERSION(3, 0, 0), "OpenCL C"},
+      {CL_MAKE_VERSION(3, 1, 0), "OpenCL C"},
+  };
+  static const cl_name_version spirv_versions[] = {
+      {CL_MAKE_VERSION(1, 0, 0), "SPIR-V"}, {CL_MAKE_VERSION(1, 1, 0), "SPIR-V"},
+      {CL_MAKE_VERSION(1, 2, 0), "SPIR-V"}, {CL_MAKE_VERSION(1, 3, 0), "SPIR-V"},
+      {CL_MAKE_VERSION(1, 4, 0), "SPIR-V"},
+  };
 
   switch (param_name) {
     STRING(CL_DEVICE_NAME, gpu.name)
     STRING(CL_DEVICE_VENDOR, "Intel")
     STRING(CL_DEVICE_VERSION, LIBCL_VERSION_STRING)
-    STRING(CL_DEVICE_OPENCL_C_VERSION, LIBCL_C_VERSION_STRING)
+    /* Not higher: the parts of OpenCL C 3.0 are not complete */
+    STRING(CL_DEVICE_OPENCL_C_VERSION, "OpenCL C 1.2 ")
+    VALUE(CL_DEVICE_OPENCL_C_NUMERIC_VERSION_KHR, cl_version, CL_MAKE_VERSION(1, 2, 0))
+    VALUE(CL_DEVICE_NUMERIC_VERSION, cl_version, LIBCL_NUMERIC_VERSION)
+    case CL_DEVICE_OPENCL_C_ALL_VERSIONS: RETURN(c_versions, sizeof(c_versions));
+    VERSIONS(CL_DEVICE_OPENCL_C_FEATURES, cl_get_opencl_c_features())
+    STRING(CL_DEVICE_IL_VERSION, "SPIR-V_1.0 SPIR-V_1.1 SPIR-V_1.2 SPIR-V_1.3 SPIR-V_1.4")
+    case CL_DEVICE_ILS_WITH_VERSION: RETURN(spirv_versions, sizeof(spirv_versions));
+    /* Khronos did not test this driver */
+    /* Nobody has submitted results of the official tests to Khronos */
+    STRING(CL_DEVICE_LATEST_CONFORMANCE_VERSION_PASSED, "v0000-01-01-00")
     STRING(CL_DRIVER_VERSION, BEIGNET_VERSION)
     STRING(CL_DEVICE_PROFILE, "FULL_PROFILE")
     STRING(CL_DEVICE_SPIR_VERSIONS, "1.2")
-    STRING(CL_DEVICE_EXTENSIONS, gpu.gen75 ? CL_EXTENSIONS : CL_EXTENSIONS " cl_intel_motion_estimation")
-    STRING(CL_DEVICE_BUILT_IN_KERNELS, gpu.gen75 ? "" : "block_motion_estimate_intel")
+    STRING(CL_DEVICE_EXTENSIONS, cl_get_extensions(device))
+    VERSIONS(CL_DEVICE_EXTENSIONS_WITH_VERSION, cl_get_extensions_with_version(device))
+    STRING(CL_DEVICE_BUILT_IN_KERNELS, gpu.gen75 ? "" : motion_estimation.name)
+    case CL_DEVICE_BUILT_IN_KERNELS_WITH_VERSION: RETURN(&motion_estimation, gpu.gen75 ? 0 : sizeof(motion_estimation));
     VALUE(CL_DEVICE_TYPE, cl_device_type, CL_DEVICE_TYPE_GPU)
     VALUE(CL_DEVICE_VENDOR_ID, cl_uint, INTEL_VENDOR_ID)
     VALUE(CL_DEVICE_PLATFORM, cl_platform_id, cl_get_platform_default())
@@ -204,9 +242,20 @@ cl_int cl_get_device_info(cl_device_id device, cl_device_info param_name, size_t
     VALUE(CL_DEVICE_COMPILER_AVAILABLE, cl_bool, CL_TRUE)
     VALUE(CL_DEVICE_LINKER_AVAILABLE, cl_bool, CL_TRUE)
     VALUE(CL_DEVICE_EXECUTION_CAPABILITIES, cl_device_exec_capabilities, CL_EXEC_KERNEL | CL_EXEC_NATIVE_KERNEL)
-    VALUE(CL_DEVICE_QUEUE_PROPERTIES, cl_command_queue_properties, CL_QUEUE_PROFILING_ENABLE)
+    VALUE(CL_DEVICE_QUEUE_PROPERTIES, cl_command_queue_properties,
+          CL_QUEUE_PROFILING_ENABLE | CL_QUEUE_OUT_OF_ORDER_EXEC_MODE_ENABLE)
     VALUE(CL_DEVICE_PROFILING_TIMER_RESOLUTION, size_t, 80)
     VALUE(CL_DEVICE_REFERENCE_COUNT, cl_uint, 1)
+
+    /* Identity, the numbers do not change */
+    LIST(CL_DEVICE_UUID, cl_uchar, 'b', 'e', 'i', 'g', 'n', 'e', 't', 0, INTEL_VENDOR_ID & 0xff, INTEL_VENDOR_ID >> 8,
+         gpu.device_id & 0xff, gpu.device_id >> 8, 0, 0, 2, 0)
+    LIST(CL_DRIVER_UUID, cl_uchar, 'b', 'e', 'i', 'g', 'n', 'e', 't', 1, BEIGNET_VERSION_MAJOR, BEIGNET_VERSION_MINOR,
+         BEIGNET_VERSION_PATCH, 0, 0, 0, 0, 0)
+    VALUE(CL_DEVICE_LUID_VALID, cl_bool, CL_FALSE)
+    LIST(CL_DEVICE_LUID, cl_uchar, 0, 0, 0, 0, 0, 0, 0, 0)
+    VALUE(CL_DEVICE_NODE_MASK, cl_uint, 1)
+    case CL_DEVICE_PCI_BUS_INFO_KHR: RETURN(&pci, sizeof(pci));
 
     /* Execution */
     VALUE(CL_DEVICE_MAX_COMPUTE_UNITS, cl_uint, gpu.max_compute_unit)
@@ -215,6 +264,12 @@ cl_int cl_get_device_info(cl_device_id device, cl_device_info param_name, size_t
     VALUE(CL_DEVICE_MAX_WORK_GROUP_SIZE, size_t, gpu.max_work_group_size)
     LIST(CL_DEVICE_MAX_WORK_ITEM_SIZES, size_t, gpu.max_work_group_size, gpu.max_work_group_size,
          gpu.max_work_group_size)
+    VALUE(CL_DEVICE_PREFERRED_WORK_GROUP_SIZE_MULTIPLE, size_t, 16)
+    VALUE(CL_DEVICE_NON_UNIFORM_WORK_GROUP_SUPPORT, cl_bool, CL_TRUE)
+    VALUE(CL_DEVICE_WORK_GROUP_COLLECTIVE_FUNCTIONS_SUPPORT, cl_bool, CL_FALSE)
+    /* A sub-group is a thread of the hardware */
+    VALUE(CL_DEVICE_MAX_NUM_SUB_GROUPS, cl_uint, gpu.max_work_group_size / 8)
+    VALUE(CL_DEVICE_SUB_GROUP_INDEPENDENT_FORWARD_PROGRESS, cl_bool, CL_TRUE)
     LIST(CL_DEVICE_SUB_GROUP_SIZES_INTEL, size_t, 8, 16)
 
     /* Types */
@@ -237,6 +292,36 @@ cl_int cl_get_device_info(cl_device_id device, cl_device_info param_name, size_t
           CL_FP_DENORM | CL_FP_INF_NAN | CL_FP_ROUND_TO_NEAREST | CL_FP_ROUND_TO_ZERO | CL_FP_ROUND_TO_INF | CL_FP_FMA)
     VALUE(CL_DEVICE_HALF_FP_CONFIG, cl_device_fp_config, 0)
     VALUE(CL_DEVICE_ENDIAN_LITTLE, cl_bool, CL_TRUE)
+    VALUE(CL_DEVICE_INTEGER_DOT_PRODUCT_CAPABILITIES, cl_device_integer_dot_product_capabilities,
+          CL_DEVICE_INTEGER_DOT_PRODUCT_INPUT_4x8BIT_PACKED | CL_DEVICE_INTEGER_DOT_PRODUCT_INPUT_4x8BIT)
+    case CL_DEVICE_INTEGER_DOT_PRODUCT_ACCELERATION_PROPERTIES_8BIT:
+    case CL_DEVICE_INTEGER_DOT_PRODUCT_ACCELERATION_PROPERTIES_4x8BIT_PACKED:
+      RETURN(&no_acceleration, sizeof(no_acceleration));
+
+    /* Atomic operations go through one cache, there is no other device to share memory with */
+    VALUE(CL_DEVICE_ATOMIC_MEMORY_CAPABILITIES, cl_device_atomic_capabilities, ATOMIC_CAPABILITIES)
+    VALUE(CL_DEVICE_ATOMIC_FENCE_CAPABILITIES, cl_device_atomic_capabilities, ATOMIC_CAPABILITIES)
+    VALUE(CL_DEVICE_PREFERRED_PLATFORM_ATOMIC_ALIGNMENT, cl_uint, 0)
+    VALUE(CL_DEVICE_PREFERRED_GLOBAL_ATOMIC_ALIGNMENT, cl_uint, 0)
+    VALUE(CL_DEVICE_PREFERRED_LOCAL_ATOMIC_ALIGNMENT, cl_uint, 0)
+
+    /* Pointers have 32 bits: no memory with the addresses of the processor */
+    VALUE(CL_DEVICE_SVM_CAPABILITIES, cl_device_svm_capabilities, 0)
+    VALUE(CL_DEVICE_GENERIC_ADDRESS_SPACE_SUPPORT, cl_bool, CL_FALSE)
+    VALUE(CL_DEVICE_MAX_GLOBAL_VARIABLE_SIZE, size_t, 0)
+    VALUE(CL_DEVICE_GLOBAL_VARIABLE_PREFERRED_TOTAL_SIZE, size_t, 0)
+    VALUE(CL_DEVICE_PIPE_SUPPORT, cl_bool, CL_FALSE)
+    VALUE(CL_DEVICE_MAX_PIPE_ARGS, cl_uint, 0)
+    VALUE(CL_DEVICE_PIPE_MAX_ACTIVE_RESERVATIONS, cl_uint, 0)
+    VALUE(CL_DEVICE_PIPE_MAX_PACKET_SIZE, cl_uint, 0)
+
+    /* Kernels cannot start kernels */
+    VALUE(CL_DEVICE_DEVICE_ENQUEUE_CAPABILITIES, cl_device_device_enqueue_capabilities, 0)
+    VALUE(CL_DEVICE_QUEUE_ON_DEVICE_PROPERTIES, cl_command_queue_properties, 0)
+    VALUE(CL_DEVICE_QUEUE_ON_DEVICE_PREFERRED_SIZE, cl_uint, 0)
+    VALUE(CL_DEVICE_QUEUE_ON_DEVICE_MAX_SIZE, cl_uint, 0)
+    VALUE(CL_DEVICE_MAX_ON_DEVICE_QUEUES, cl_uint, 0)
+    VALUE(CL_DEVICE_MAX_ON_DEVICE_EVENTS, cl_uint, 0)
 
     /* Memory */
     VALUE(CL_DEVICE_ADDRESS_BITS, cl_uint, 32)
@@ -272,6 +357,7 @@ cl_int cl_get_device_info(cl_device_id device, cl_device_info param_name, size_t
     VALUE(CL_DEVICE_PLANAR_YUV_MAX_HEIGHT_INTEL, size_t, IMAGE_MAX_SIZE)
     VALUE(CL_DEVICE_MAX_READ_IMAGE_ARGS, cl_uint, BTI_MAX_READ_IMAGE_ARGS)
     VALUE(CL_DEVICE_MAX_WRITE_IMAGE_ARGS, cl_uint, BTI_MAX_WRITE_IMAGE_ARGS)
+    VALUE(CL_DEVICE_MAX_READ_WRITE_IMAGE_ARGS, cl_uint, 0)
     VALUE(CL_DEVICE_MAX_SAMPLERS, cl_uint, GEN_MAX_SAMPLERS)
 
     /* The device cannot be divided */
@@ -282,6 +368,7 @@ cl_int cl_get_device_info(cl_device_id device, cl_device_info param_name, size_t
     LIST(CL_DEVICE_PARTITION_TYPE, cl_device_partition_property, 0)
   }
   return CL_INVALID_VALUE;
+#undef VERSIONS
 #undef STRING
 #undef LIST
 #undef VALUE
@@ -351,22 +438,51 @@ cl_int cl_get_kernel_subgroup_info(cl_kernel kernel, cl_device_id device, cl_ker
   if (!CL_OBJECT_IS_KERNEL(kernel)) return CL_INVALID_KERNEL;
   if (device && device != &gpu) return CL_INVALID_DEVICE;
 
-  size_t size = gbe_kernel_get_simd_width(kernel->opaque);
-  if (param_name != CL_KERNEL_COMPILE_SUB_GROUP_SIZE_INTEL) {
+  const size_t simd = gbe_kernel_get_simd_width(kernel->opaque);
+  const size_t *input = input_value;
+  size_t output[3] = {0, 0, 0}, items = 1, n = 1;
+  switch (param_name) {
+  case CL_KERNEL_MAX_SUB_GROUP_SIZE_FOR_NDRANGE:
+  case CL_KERNEL_SUB_GROUP_COUNT_FOR_NDRANGE:
     /* The input is a work group size with 1 to 3 dimensions */
-    const size_t *local_size = input_value;
-    const size_t dim = input_value_size / sizeof(size_t);
-    size_t items = 1;
-    if (input_value == NULL || dim < 1 || dim > 3 || input_value_size % sizeof(size_t)) return CL_INVALID_VALUE;
-    for (size_t i = 0; i < dim; i++) items *= local_size[i];
-    if (param_name == CL_KERNEL_MAX_SUB_GROUP_SIZE_FOR_NDRANGE_KHR)
-      size = MIN(size, items);
-    else if (param_name == CL_KERNEL_SUB_GROUP_COUNT_FOR_NDRANGE_KHR)
-      size = (items + size - 1) / size;
-    else
+    if (input == NULL || input_value_size == 0 || input_value_size > 3 * sizeof(size_t) ||
+        input_value_size % sizeof(size_t))
       return CL_INVALID_VALUE;
+    for (size_t i = 0; i < input_value_size / sizeof(size_t); i++) items *= input[i];
+    output[0] = param_name == CL_KERNEL_MAX_SUB_GROUP_SIZE_FOR_NDRANGE ? MIN(simd, items) : (items + simd - 1) / simd;
+    break;
+  case CL_KERNEL_LOCAL_SIZE_FOR_SUB_GROUP_COUNT:
+    /* A work group with this many sub-groups, 0 if there is none */
+    if (input == NULL || input_value_size != sizeof(size_t)) return CL_INVALID_VALUE;
+    n = param_value_size / sizeof(size_t);
+    if (param_value == NULL) n = 1;
+    if (n < 1 || n > 3) return CL_INVALID_VALUE;
+    items = input[0] * simd;
+    if (items <= cl_get_kernel_max_wg_sz(kernel) && kernel->compile_wg_sz[0] == 0 && items > 0) {
+      output[0] = items;
+      output[1] = output[2] = 1;
+    } else if (kernel->compile_wg_sz[0]) {
+      items = kernel->compile_wg_sz[0] * kernel->compile_wg_sz[1] * kernel->compile_wg_sz[2];
+      if ((items + simd - 1) / simd == input[0]) memcpy(output, kernel->compile_wg_sz, sizeof(output));
+    }
+    break;
+  case CL_KERNEL_MAX_NUM_SUB_GROUPS: output[0] = cl_get_kernel_max_wg_sz(kernel) / simd; break;
+  case CL_KERNEL_COMPILE_NUM_SUB_GROUPS: break; /* only SPIR-V can demand a number */
+  case CL_KERNEL_COMPILE_SUB_GROUP_SIZE_INTEL: output[0] = simd; break;
+  default: return CL_INVALID_VALUE;
   }
-  return cl_get_info_helper(&size, sizeof(size), param_value, param_value_size, param_value_size_ret);
+  return cl_get_info_helper(output, n * sizeof(size_t), param_value, param_value_size, param_value_size_ret);
+}
+
+cl_ulong cl_device_get_timestamp(void) {
+  static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+  static cl_driver driver; /* stays open */
+
+  pthread_mutex_lock(&lock);
+  if (driver == NULL) driver = cl_driver_new();
+  const cl_ulong time = driver ? cl_driver_get_timestamp(driver) : 0;
+  pthread_mutex_unlock(&lock);
+  return time;
 }
 
 cl_int cl_devices_list_check(cl_uint num_devices, const cl_device_id *devices) {

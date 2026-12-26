@@ -89,8 +89,8 @@ bool parseBuildOptions(std::string_view text, BuildOptions &options, std::string
     else if (word.starts_with("-I\""))
       out.insert(out.end(), {"-I", withoutQuotes(word.substr(2))});
     else if (readValue(word, "-cl-std=", standard)) {
-      if (!contains({"CL1.1", "CL1.2"}, standard)) {
-        log += "Invalid build option: " + word + " (this device supports CL1.1 and CL1.2)\n";
+      if (!contains({"CL1.0", "CL1.1", "CL1.2", "CL3.0", "CL3.1"}, standard)) {
+        log += "Invalid build option: " + word + " (this device supports CL1.0, CL1.1, CL1.2, CL3.0 and CL3.1)\n";
         return false;
       }
     } else if (word == "-cl-fast-relaxed-math") {
@@ -102,14 +102,14 @@ bool parseBuildOptions(std::string_view text, BuildOptions &options, std::string
       continue;
     // Allowed, but nothing to do. -emit-llvm is always on
     else if (!contains({"-cl-denorms-are-zero", "-cl-strict-aliasing", "-cl-opt-disable", "-cl-no-signed-zeros",
-                        "-cl-fp32-correctly-rounded-divide-sqrt", "-emit-llvm", "-g"},
+                        "-cl-fp32-correctly-rounded-divide-sqrt", "-cl-uniform-work-group-size",
+                        "-cl-no-subgroup-ifp", "-emit-llvm", "-g"},
                        word))
       out.push_back(word);
     if (contains({"-cl-fast-relaxed-math", "-cl-finite-math-only", "-cl-unsafe-math-optimizations"}, word))
       precompiledHeader = false;
   }
   out.push_back("-cl-std=" + standard);
-  out.push_back(standard == "CL1.1" ? "-D__OPENCL_C_VERSION__=110" : "-D__OPENCL_C_VERSION__=120");
 
   out.push_back("-I" + dataFile("OCL_HEADER_FILE_DIR", "include"));
   const std::string header = dataFile("OCL_PCH_PATH", "beignet.pch");
@@ -189,8 +189,7 @@ std::unique_ptr<llvm::Module> compileSource(llvm::LLVMContext &context, const ch
                               // The hardware takes subnormal floats for 0
                               "-fdenormal-fp-math-f32=preserve-sign,preserve-sign",
                               "-DGEN7_SAMPLER_CLAMP_BORDER_WORKAROUND",
-                              // SPIR stands for every device, but this one is not that new
-                              "-cl-ext=-cl_khr_fp16,-cl_intel_device_side_avc_motion_estimation",
+                              "-cl-ext=" BEIGNET_CL_EXTENSIONS,
                           });
   if (OCL_DEBUGINFO) args.push_back("-debug-info-kind=limited");
   args.push_back(fileName);

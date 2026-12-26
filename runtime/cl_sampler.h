@@ -33,6 +33,7 @@ typedef struct _cl_sampler {
   cl_addressing_mode address; /* CLAMP / REPEAT and so on... */
   cl_filter_mode filter;      /* LINEAR / NEAREST mostly */
   uint32_t clkSamplerValue;
+  cl_property_list properties; /* of clCreateSamplerWithProperties() */
 } _cl_sampler;
 
 #define CL_OBJECT_SAMPLER_MAGIC 0x686a0ecba79ce32fLL

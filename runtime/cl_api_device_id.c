@@ -20,6 +20,8 @@
 #include "cl_device_id.h"
 #include "cl_platform_id.h"
 
+#include <time.h>
+
 cl_int clGetDeviceIDs(cl_platform_id platform, cl_device_type device_type, cl_uint num_entries, cl_device_id *devices,
                       cl_uint *num_devices) {
   const cl_device_type valid_type = CL_DEVICE_TYPE_GPU | CL_DEVICE_TYPE_CPU | CL_DEVICE_TYPE_ACCELERATOR |
@@ -61,4 +63,29 @@ cl_int clCreateSubDevices(cl_device_id in_device, const cl_device_partition_prop
 
   *num_devices_ret = 0;
   return CL_INVALID_DEVICE_PARTITION_COUNT;
+}
+
+static cl_ulong host_time(void) {
+  struct timespec now;
+  clock_gettime(CLOCK_MONOTONIC, &now);
+  return now.tv_sec * 1000000000ull + now.tv_nsec;
+}
+
+cl_int clGetHostTimer(cl_device_id device, cl_ulong *host_timestamp) {
+  if (!CL_OBJECT_IS_DEVICE(device)) return CL_INVALID_DEVICE;
+  if (host_timestamp == NULL) return CL_INVALID_VALUE;
+  *host_timestamp = host_time();
+  return CL_SUCCESS;
+}
+
+cl_int clGetDeviceAndHostTimer(cl_device_id device, cl_ulong *device_timestamp, cl_ulong *host_timestamp) {
+  if (!CL_OBJECT_IS_DEVICE(device)) return CL_INVALID_DEVICE;
+  if (device_timestamp == NULL || host_timestamp == NULL) return CL_INVALID_VALUE;
+  if (cl_device_get_timestamp() == 0) return CL_OUT_OF_RESOURCES; /* the first call opens the GPU, that is slow */
+
+  /* Reading takes some microseconds: take the middle */
+  const cl_ulong before = host_time();
+  *device_timestamp = cl_device_get_timestamp();
+  *host_timestamp = before + (host_time() - before) / 2;
+  return CL_SUCCESS;
 }

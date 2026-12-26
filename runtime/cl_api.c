@@ -61,6 +61,40 @@ error:
   return mem;
 }
 
+/* There are no properties yet: extensions define them */
+static cl_mem with_properties(cl_mem mem, const cl_mem_properties *properties, cl_int *err) {
+  if (mem && (*err = cl_copy_properties(&mem->properties, properties)) != CL_SUCCESS) {
+    cl_mem_delete(mem);
+    mem = NULL;
+  }
+  return mem;
+}
+
+cl_mem clCreateBufferWithProperties(cl_context context, const cl_mem_properties *properties, cl_mem_flags flags,
+                                    size_t size, void *host_ptr, cl_int *errcode_ret) {
+  cl_int err = CL_INVALID_CONTEXT;
+  cl_mem mem = NULL;
+  if (CL_OBJECT_IS_CONTEXT(context) && properties && properties[0])
+    err = CL_INVALID_PROPERTY;
+  else
+    mem = with_properties(clCreateBuffer(context, flags, size, host_ptr, &err), properties, &err);
+  if (errcode_ret) *errcode_ret = err;
+  return mem;
+}
+
+cl_mem clCreateImageWithProperties(cl_context context, const cl_mem_properties *properties, cl_mem_flags flags,
+                                   const cl_image_format *format, const cl_image_desc *desc, void *host_ptr,
+                                   cl_int *errcode_ret) {
+  cl_int err = CL_INVALID_CONTEXT;
+  cl_mem mem = NULL;
+  if (CL_OBJECT_IS_CONTEXT(context) && properties && properties[0])
+    err = CL_INVALID_PROPERTY;
+  else
+    mem = with_properties(clCreateImage(context, flags, format, desc, host_ptr, &err), properties, &err);
+  if (errcode_ret) *errcode_ret = err;
+  return mem;
+}
+
 cl_mem clCreateSubBuffer(cl_mem buffer, cl_mem_flags flags, cl_buffer_create_type buffer_create_type,
                          const void *buffer_create_info, cl_int *errcode_ret) {
   cl_mem mem = NULL;
@@ -79,6 +113,8 @@ cl_mem clCreateImage(cl_context context, cl_mem_flags flags, const cl_image_form
   cl_mem mem = NULL;
   cl_int err = CL_SUCCESS;
   CHECK_CONTEXT(context);
+  /* A kernel cannot both read and write an image */
+  INVALID_VALUE_IF(flags & CL_MEM_KERNEL_READ_AND_WRITE);
   if (image_format == NULL) {
     err = CL_INVALID_IMAGE_FORMAT_DESCRIPTOR;
     goto error;
@@ -217,6 +253,10 @@ cl_sampler clCreateSamplerWithProperties(cl_context context, const cl_sampler_pr
   if (addressing == 0xFFFFFFFF) addressing = CL_ADDRESS_CLAMP;
   if (filter == 0xFFFFFFFF) filter = CL_FILTER_NEAREST;
   sampler = cl_create_sampler(context, normalized, addressing, filter, &err);
+  if (sampler && (err = cl_copy_properties(&sampler->properties, sampler_properties)) != CL_SUCCESS) {
+    cl_sampler_delete(sampler);
+    sampler = NULL;
+  }
 error:
   if (errcode_ret) *errcode_ret = err;
   return sampler;
@@ -261,6 +301,35 @@ cl_program clCreateProgramWithBinary(cl_context context, cl_uint num_devices, co
 error:
   if (errcode_ret) *errcode_ret = err;
   return program;
+}
+
+cl_program clCreateProgramWithIL(cl_context context, const void *il, size_t length, cl_int *errcode_ret) {
+  cl_program program = NULL;
+  cl_int err = CL_SUCCESS;
+
+  CHECK_CONTEXT(context);
+  INVALID_VALUE_IF(il == NULL || length == 0);
+  program = cl_program_create_from_il(context, il, length, &err);
+error:
+  if (errcode_ret) *errcode_ret = err;
+  return program;
+}
+
+cl_int clSetProgramSpecializationConstant(cl_program program, cl_uint id, size_t size, const void *value) {
+  if (!CL_OBJECT_IS_PROGRAM(program) || program->il == NULL) return CL_INVALID_PROGRAM;
+  if (value == NULL) return CL_INVALID_VALUE;
+  /* Several constants may have the same id */
+  cl_int err = CL_INVALID_SPEC_ID;
+  for (uint32_t i = 0; i < program->spec_constant_n; ++i) {
+    gbe_spec_constant *constant = &program->spec_constants[i];
+    if (constant->id != id) continue;
+    if (constant->size != size) return CL_INVALID_VALUE;
+    constant->value = 0;
+    memcpy(&constant->value, value, size);
+    constant->is_set = true;
+    err = CL_SUCCESS;
+  }
+  return err;
 }
 
 cl_program clCreateProgramWithBuiltInKernels(cl_context context, cl_uint num_devices, const cl_device_id *device_list,
@@ -429,6 +498,16 @@ error:
   return err;
 }
 
+cl_kernel clCloneKernel(cl_kernel source_kernel, cl_int *errcode_ret) {
+  cl_kernel kernel = NULL;
+  cl_int err = CL_SUCCESS;
+  CHECK_KERNEL(source_kernel);
+  TRY_ALLOC(kernel, cl_kernel_clone(source_kernel));
+error:
+  if (errcode_ret) *errcode_ret = err;
+  return kernel;
+}
+
 cl_int clSetKernelArg(cl_kernel kernel, cl_uint arg_index, size_t arg_size, const void *arg_value) {
   cl_int err = CL_SUCCESS;
   CHECK_KERNEL(kernel);
@@ -470,9 +549,16 @@ cl_int clGetKernelWorkGroupInfo(cl_kernel kernel, cl_device_id device, cl_kernel
   return cl_get_kernel_workgroup_info(kernel, device, param_name, param_value_size, param_value, param_value_size_ret);
 }
 
-cl_int clGetKernelSubGroupInfoKHR(cl_kernel kernel, cl_device_id device, cl_kernel_work_group_info param_name,
+cl_int clGetKernelSubGroupInfoKHR(cl_kernel kernel, cl_device_id device, cl_kernel_sub_group_info param_name,
                                   size_t input_value_size, const void *input_value, size_t param_value_size,
                                   void *param_value, size_t *param_value_size_ret) {
+  return clGetKernelSubGroupInfo(kernel, device, param_name, input_value_size, input_value, param_value_size,
+                                 param_value, param_value_size_ret);
+}
+
+cl_int clGetKernelSubGroupInfo(cl_kernel kernel, cl_device_id device, cl_kernel_sub_group_info param_name,
+                               size_t input_value_size, const void *input_value, size_t param_value_size,
+                               void *param_value, size_t *param_value_size_ret) {
   return cl_get_kernel_subgroup_info(kernel, device, param_name, input_value_size, input_value, param_value_size,
                                      param_value, param_value_size_ret);
 }

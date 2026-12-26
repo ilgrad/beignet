@@ -31,9 +31,14 @@ struct _cl_program {
   _cl_base_object base;
   cl_context ctx;
   char *source;                       /* NULL for programs from a binary */
+  char *il;                           /* SPIR-V of clCreateProgramWithIL, otherwise NULL */
+  size_t il_sz;
+  gbe_spec_constant *spec_constants; /* of il */
+  uint32_t spec_constant_n;
   gbe_program opaque;                 /* the compiler has the LLVM IR and the machine code */
   cl_program_binary_type binary_type; /* what opaque is */
   bool has_arg_info;                  /* clGetKernelArgInfo() works: it was built with -cl-kernel-arg-info */
+  bool uniform_groups;                /* all work groups must have the same size */
   bool has_ir;                        /* opaque can be built again */
   cl_kernel *ker;                     /* the kernels are copied for the user */
   cl_uint ker_n;
@@ -55,6 +60,8 @@ extern cl_program cl_program_create_from_source(cl_context, cl_uint count, const
                                                 cl_int *err);
 /* From the result of cl_program_get_binary() or SPIR 1.2 */
 extern cl_program cl_program_create_from_binary(cl_context, const unsigned char *data, size_t size, cl_int *err);
+/* From SPIR-V */
+extern cl_program cl_program_create_from_il(cl_context, const void *il, size_t size, cl_int *err);
 /* From a file with LLVM IR */
 extern cl_program cl_program_create_from_llvm(cl_context, const char *file_name, cl_int *err);
 /* From runtime/kernels, ready to use */

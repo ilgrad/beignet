@@ -50,6 +50,7 @@ add_library(beignet SHARED
   cl_api_platform_id.c
   cl_api_program.c
   cl_api_sampler.c
+  cl_api_unsupported.c
   cl_base_object.c
   cl_command_queue.c
   cl_command_queue_enqueue.c
@@ -57,6 +58,7 @@ add_library(beignet SHARED
   cl_device_id.c
   cl_enqueue.c
   cl_event.c
+  cl_features.c
   cl_image.c
   cl_kernel.c
   cl_khr_icd.c
@@ -70,8 +72,11 @@ add_library(beignet SHARED
   intel/intel_gpgpu.c
   "${CMAKE_CURRENT_BINARY_DIR}/internal_kernels.c")
 target_include_directories(beignet PRIVATE . "${CMAKE_CURRENT_BINARY_DIR}")
-target_compile_definitions(beignet PRIVATE CL_TARGET_OPENCL_VERSION=200 CL_USE_DEPRECATED_OPENCL_1_0_APIS
-  CL_USE_DEPRECATED_OPENCL_1_1_APIS CL_USE_DEPRECATED_OPENCL_1_2_APIS BEIGNET_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(beignet PRIVATE CL_TARGET_OPENCL_VERSION=310 CL_USE_DEPRECATED_OPENCL_1_0_APIS
+  CL_USE_DEPRECATED_OPENCL_1_1_APIS CL_USE_DEPRECATED_OPENCL_1_2_APIS CL_USE_DEPRECATED_OPENCL_2_0_APIS
+  CL_USE_DEPRECATED_OPENCL_2_2_APIS
+  CL_USE_DEPRECATED_OPENCL_3_0_APIS BEIGNET_VERSION="${PROJECT_VERSION}" BEIGNET_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
+  BEIGNET_VERSION_MINOR=${PROJECT_VERSION_MINOR} BEIGNET_VERSION_PATCH=${PROJECT_VERSION_PATCH})
 target_link_libraries(beignet PRIVATE beignet_flags beignet_compiler PkgConfig::DRM Threads::Threads ${CMAKE_DL_LIBS})
 if(GL_FOUND)
   target_sources(beignet PRIVATE cl_gl_api.c cl_mem_gl.c)

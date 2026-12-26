@@ -26,66 +26,9 @@ cl_int clIcdGetPlatformIDsKHR(cl_uint num_entries, cl_platform_id *platforms, cl
   return clGetPlatformIDs(num_entries, platforms, num_platforms);
 }
 
-/* The loader calls through this table without looking at the version of the
- * device, so the functions of OpenCL 2.0 that we do not have must report an
- * error instead of being NULL. */
-static cl_mem CL_API_CALL no_pipe(cl_context context, cl_mem_flags flags, cl_uint packet_size, cl_uint max_packets,
-                                  const cl_pipe_properties *properties, cl_int *errcode_ret) {
-  if (errcode_ret) *errcode_ret = CL_INVALID_OPERATION;
-  return NULL;
-}
-
-static cl_int CL_API_CALL no_pipe_info(cl_mem pipe, cl_pipe_info param_name, size_t size, void *value,
-                                       size_t *size_ret) {
-  return CL_INVALID_MEM_OBJECT;
-}
-
-static void *CL_API_CALL no_svm_alloc(cl_context context, cl_svm_mem_flags flags, size_t size, cl_uint alignment) {
-  return NULL;
-}
-
-static void CL_API_CALL no_svm_free(cl_context context, void *svm_pointer) {}
-
-static cl_int CL_API_CALL no_enqueue_svm_free(cl_command_queue queue, cl_uint num, void *pointers[],
-                                              void(CL_CALLBACK *free_func)(cl_command_queue, cl_uint, void *[], void *),
-                                              void *user_data, cl_uint num_events, const cl_event *wait_list,
-                                              cl_event *event) {
-  return CL_INVALID_OPERATION;
-}
-
-static cl_int CL_API_CALL no_enqueue_svm_memcpy(cl_command_queue queue, cl_bool blocking, void *dst, const void *src,
-                                                size_t size, cl_uint num_events, const cl_event *wait_list,
-                                                cl_event *event) {
-  return CL_INVALID_OPERATION;
-}
-
-static cl_int CL_API_CALL no_enqueue_svm_fill(cl_command_queue queue, void *dst, const void *pattern,
-                                              size_t pattern_size, size_t size, cl_uint num_events,
-                                              const cl_event *wait_list, cl_event *event) {
-  return CL_INVALID_OPERATION;
-}
-
-static cl_int CL_API_CALL no_enqueue_svm_map(cl_command_queue queue, cl_bool blocking, cl_map_flags flags, void *ptr,
-                                             size_t size, cl_uint num_events, const cl_event *wait_list,
-                                             cl_event *event) {
-  return CL_INVALID_OPERATION;
-}
-
-static cl_int CL_API_CALL no_enqueue_svm_unmap(cl_command_queue queue, void *ptr, cl_uint num_events,
-                                               const cl_event *wait_list, cl_event *event) {
-  return CL_INVALID_OPERATION;
-}
-
-static cl_int CL_API_CALL no_kernel_arg_svm(cl_kernel kernel, cl_uint index, const void *value) {
-  return CL_INVALID_OPERATION;
-}
-
-static cl_int CL_API_CALL no_kernel_exec_info(cl_kernel kernel, cl_kernel_exec_info param_name, size_t size,
-                                              const void *value) {
-  return CL_INVALID_OPERATION;
-}
-
 #define ENTRY(function) .function = function
+/* The loader calls through this table without looking at the version of the
+ * device, so no function of OpenCL may be missing. */
 struct _cl_icd_dispatch const cl_khr_icd_dispatch = {
     ENTRY(clGetPlatformIDs),
     ENTRY(clGetPlatformInfo),
@@ -185,15 +128,29 @@ struct _cl_icd_dispatch const cl_khr_icd_dispatch = {
     ENTRY(clEnqueueReleaseGLObjects),
     ENTRY(clCreateFromGLTexture),
 #endif
-    .clCreatePipe = no_pipe,
-    .clGetPipeInfo = no_pipe_info,
-    .clSVMAlloc = no_svm_alloc,
-    .clSVMFree = no_svm_free,
-    .clEnqueueSVMFree = no_enqueue_svm_free,
-    .clEnqueueSVMMemcpy = no_enqueue_svm_memcpy,
-    .clEnqueueSVMMemFill = no_enqueue_svm_fill,
-    .clEnqueueSVMMap = no_enqueue_svm_map,
-    .clEnqueueSVMUnmap = no_enqueue_svm_unmap,
-    .clSetKernelArgSVMPointer = no_kernel_arg_svm,
-    .clSetKernelExecInfo = no_kernel_exec_info,
+    ENTRY(clCreatePipe),
+    ENTRY(clGetPipeInfo),
+    ENTRY(clSVMAlloc),
+    ENTRY(clSVMFree),
+    ENTRY(clEnqueueSVMFree),
+    ENTRY(clEnqueueSVMMemcpy),
+    ENTRY(clEnqueueSVMMemFill),
+    ENTRY(clEnqueueSVMMap),
+    ENTRY(clEnqueueSVMUnmap),
+    ENTRY(clSetKernelArgSVMPointer),
+    ENTRY(clSetKernelExecInfo),
+    /* OpenCL 2.1 to 3.1 */
+    ENTRY(clCloneKernel),
+    ENTRY(clCreateProgramWithIL),
+    ENTRY(clEnqueueSVMMigrateMem),
+    ENTRY(clGetDeviceAndHostTimer),
+    ENTRY(clGetHostTimer),
+    ENTRY(clGetKernelSubGroupInfo),
+    ENTRY(clSetDefaultDeviceCommandQueue),
+    ENTRY(clSetProgramReleaseCallback),
+    ENTRY(clSetProgramSpecializationConstant),
+    ENTRY(clCreateBufferWithProperties),
+    ENTRY(clCreateImageWithProperties),
+    ENTRY(clSetContextDestructorCallback),
+    ENTRY(clGetKernelSuggestedLocalWorkSize),
 };

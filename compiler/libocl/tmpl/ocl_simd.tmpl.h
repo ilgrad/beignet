@@ -23,126 +23,67 @@
 /////////////////////////////////////////////////////////////////////////////
 // SIMD level function
 /////////////////////////////////////////////////////////////////////////////
-int sub_group_any(int);
-int sub_group_all(int);
+uint get_simd_size(void); // of the compiled kernel
 
-uint get_simd_size(void);
+OVERLOADABLE uint get_sub_group_size(void);
+OVERLOADABLE uint get_max_sub_group_size(void);
+OVERLOADABLE uint get_num_sub_groups(void);
+OVERLOADABLE uint get_enqueued_num_sub_groups(void);
+OVERLOADABLE uint get_sub_group_id(void);
+OVERLOADABLE uint get_sub_group_local_id(void);
 
-uint get_sub_group_size(void);
-uint get_max_sub_group_size(void);
-uint get_num_sub_groups(void);
-uint get_sub_group_id(void);
-uint get_sub_group_local_id(void);
+OVERLOADABLE int sub_group_any(int predicate);
+OVERLOADABLE int sub_group_all(int predicate);
+OVERLOADABLE void sub_group_barrier(cl_mem_fence_flags flags);
 
-/* broadcast */
-OVERLOADABLE int sub_group_broadcast(int a,uint local_id);
-OVERLOADABLE uint sub_group_broadcast(uint a, uint local_id);
-OVERLOADABLE long sub_group_broadcast(long a, uint local_id);
-OVERLOADABLE ulong sub_group_broadcast(ulong a, uint local_id);
-OVERLOADABLE float sub_group_broadcast(float a, uint local_id);
-OVERLOADABLE short sub_group_broadcast(short a,uint local_id);
-OVERLOADABLE ushort sub_group_broadcast(ushort a, uint local_id);
+#define DEC_OP(TYPE, NAME) \
+  OVERLOADABLE TYPE sub_group_reduce_##NAME(TYPE x); \
+  OVERLOADABLE TYPE sub_group_scan_inclusive_##NAME(TYPE x); \
+  OVERLOADABLE TYPE sub_group_scan_exclusive_##NAME(TYPE x);
+#define DEC_VECTOR(TYPE, N) OVERLOADABLE TYPE##N sub_group_broadcast(TYPE##N x, uint local_id);
+#define DEC(TYPE) \
+  DEC_OP(TYPE, add) \
+  DEC_OP(TYPE, min) \
+  DEC_OP(TYPE, max) \
+  OVERLOADABLE TYPE sub_group_broadcast(TYPE x, uint local_id); \
+  DEC_VECTOR(TYPE, 2) \
+  DEC_VECTOR(TYPE, 3) \
+  DEC_VECTOR(TYPE, 4) \
+  DEC_VECTOR(TYPE, 8) \
+  DEC_VECTOR(TYPE, 16) \
+  OVERLOADABLE TYPE sub_group_shuffle(TYPE x, uint index); \
+  OVERLOADABLE TYPE sub_group_shuffle_xor(TYPE x, uint mask); \
+  OVERLOADABLE TYPE sub_group_shuffle_up(TYPE x, uint delta); \
+  OVERLOADABLE TYPE sub_group_shuffle_down(TYPE x, uint delta); \
+  OVERLOADABLE TYPE sub_group_rotate(TYPE x, int delta); \
+  OVERLOADABLE TYPE sub_group_clustered_rotate(TYPE x, int delta, uint clustersize);
+DEC(char)
+DEC(uchar)
+DEC(short)
+DEC(ushort)
+DEC(int)
+DEC(uint)
+DEC(long)
+DEC(ulong)
+DEC(float)
+DEC(double)
+#undef DEC
+#undef DEC_VECTOR
+#undef DEC_OP
 
-OVERLOADABLE short intel_sub_group_broadcast(short a, uint local_id);
-OVERLOADABLE ushort intel_sub_group_broadcast(ushort a, uint local_id);
-/* reduce add */
-OVERLOADABLE int sub_group_reduce_add(int x);
-OVERLOADABLE uint sub_group_reduce_add(uint x);
-OVERLOADABLE long sub_group_reduce_add(long x);
-OVERLOADABLE ulong sub_group_reduce_add(ulong x);
-OVERLOADABLE float sub_group_reduce_add(float x);
-OVERLOADABLE short sub_group_reduce_add(short x);
-OVERLOADABLE ushort sub_group_reduce_add(ushort x);
-OVERLOADABLE short intel_sub_group_reduce_add(short x);
-OVERLOADABLE ushort intel_sub_group_reduce_add(ushort x);
-
-/* reduce min */
-OVERLOADABLE int sub_group_reduce_min(int x);
-OVERLOADABLE uint sub_group_reduce_min(uint x);
-OVERLOADABLE long sub_group_reduce_min(long x);
-OVERLOADABLE ulong sub_group_reduce_min(ulong x);
-OVERLOADABLE float sub_group_reduce_min(float x);
-OVERLOADABLE short sub_group_reduce_min(short x);
-OVERLOADABLE ushort sub_group_reduce_min(ushort x);
-OVERLOADABLE short intel_sub_group_reduce_min(short x);
-OVERLOADABLE ushort intel_sub_group_reduce_min(ushort x);
-
-/* reduce max */
-OVERLOADABLE int sub_group_reduce_max(int x);
-OVERLOADABLE uint sub_group_reduce_max(uint x);
-OVERLOADABLE long sub_group_reduce_max(long x);
-OVERLOADABLE ulong sub_group_reduce_max(ulong x);
-OVERLOADABLE float sub_group_reduce_max(float x);
-OVERLOADABLE short sub_group_reduce_max(short x);
-OVERLOADABLE ushort sub_group_reduce_max(ushort x);
-OVERLOADABLE short intel_sub_group_reduce_max(short x);
-OVERLOADABLE ushort intel_sub_group_reduce_max(ushort x);
-
-/* scan_inclusive add */
-OVERLOADABLE int sub_group_scan_inclusive_add(int x);
-OVERLOADABLE uint sub_group_scan_inclusive_add(uint x);
-OVERLOADABLE long sub_group_scan_inclusive_add(long x);
-OVERLOADABLE ulong sub_group_scan_inclusive_add(ulong x);
-OVERLOADABLE float sub_group_scan_inclusive_add(float x);
-OVERLOADABLE short sub_group_scan_inclusive_add(short x);
-OVERLOADABLE ushort sub_group_scan_inclusive_add(ushort x);
-OVERLOADABLE short intel_sub_group_scan_inclusive_add(short x);
-OVERLOADABLE ushort intel_sub_group_scan_inclusive_add(ushort x);
-
-/* scan_inclusive min */
-OVERLOADABLE int sub_group_scan_inclusive_min(int x);
-OVERLOADABLE uint sub_group_scan_inclusive_min(uint x);
-OVERLOADABLE long sub_group_scan_inclusive_min(long x);
-OVERLOADABLE ulong sub_group_scan_inclusive_min(ulong x);
-OVERLOADABLE float sub_group_scan_inclusive_min(float x);
-OVERLOADABLE short sub_group_scan_inclusive_min(short x);
-OVERLOADABLE ushort sub_group_scan_inclusive_min(ushort x);
-OVERLOADABLE short intel_sub_group_scan_inclusive_min(short x);
-OVERLOADABLE ushort intel_sub_group_scan_inclusive_min(ushort x);
-
-/* scan_inclusive max */
-OVERLOADABLE int sub_group_scan_inclusive_max(int x);
-OVERLOADABLE uint sub_group_scan_inclusive_max(uint x);
-OVERLOADABLE long sub_group_scan_inclusive_max(long x);
-OVERLOADABLE ulong sub_group_scan_inclusive_max(ulong x);
-OVERLOADABLE float sub_group_scan_inclusive_max(float x);
-OVERLOADABLE short sub_group_scan_inclusive_max(short x);
-OVERLOADABLE ushort sub_group_scan_inclusive_max(ushort x);
-OVERLOADABLE short intel_sub_group_scan_inclusive_max(short x);
-OVERLOADABLE ushort intel_sub_group_scan_inclusive_max(ushort x);
-
-/* scan_exclusive add */
-OVERLOADABLE int sub_group_scan_exclusive_add(int x);
-OVERLOADABLE uint sub_group_scan_exclusive_add(uint x);
-OVERLOADABLE long sub_group_scan_exclusive_add(long x);
-OVERLOADABLE ulong sub_group_scan_exclusive_add(ulong x);
-OVERLOADABLE float sub_group_scan_exclusive_add(float x);
-OVERLOADABLE short sub_group_scan_exclusive_add(short x);
-OVERLOADABLE ushort sub_group_scan_exclusive_add(ushort x);
-OVERLOADABLE short intel_sub_group_scan_exclusive_add(short x);
-OVERLOADABLE ushort intel_sub_group_scan_exclusive_add(ushort x);
-
-/* scan_exclusive min */
-OVERLOADABLE int sub_group_scan_exclusive_min(int x);
-OVERLOADABLE uint sub_group_scan_exclusive_min(uint x);
-OVERLOADABLE long sub_group_scan_exclusive_min(long x);
-OVERLOADABLE ulong sub_group_scan_exclusive_min(ulong x);
-OVERLOADABLE float sub_group_scan_exclusive_min(float x);
-OVERLOADABLE short sub_group_scan_exclusive_min(short x);
-OVERLOADABLE ushort sub_group_scan_exclusive_min(ushort x);
-OVERLOADABLE short intel_sub_group_scan_exclusive_min(short x);
-OVERLOADABLE ushort intel_sub_group_scan_exclusive_min(ushort x);
-
-/* scan_exclusive max */
-OVERLOADABLE int sub_group_scan_exclusive_max(int x);
-OVERLOADABLE uint sub_group_scan_exclusive_max(uint x);
-OVERLOADABLE long sub_group_scan_exclusive_max(long x);
-OVERLOADABLE ulong sub_group_scan_exclusive_max(ulong x);
-OVERLOADABLE float sub_group_scan_exclusive_max(float x);
-OVERLOADABLE short sub_group_scan_exclusive_max(short x);
-OVERLOADABLE ushort sub_group_scan_exclusive_max(ushort x);
-OVERLOADABLE short intel_sub_group_scan_exclusive_max(short x);
-OVERLOADABLE ushort intel_sub_group_scan_exclusive_max(ushort x);
+#define DEC_OP(TYPE, NAME) \
+  OVERLOADABLE TYPE intel_sub_group_reduce_##NAME(TYPE x); \
+  OVERLOADABLE TYPE intel_sub_group_scan_inclusive_##NAME(TYPE x); \
+  OVERLOADABLE TYPE intel_sub_group_scan_exclusive_##NAME(TYPE x);
+#define DEC(TYPE) \
+  OVERLOADABLE TYPE intel_sub_group_broadcast(TYPE x, uint local_id); \
+  DEC_OP(TYPE, add) \
+  DEC_OP(TYPE, min) \
+  DEC_OP(TYPE, max)
+DEC(short)
+DEC(ushort)
+#undef DEC
+#undef DEC_OP
 
 OVERLOADABLE float intel_sub_group_shuffle(float x, uint c);
 OVERLOADABLE int intel_sub_group_shuffle(int x, uint c);

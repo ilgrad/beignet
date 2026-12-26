@@ -39,7 +39,9 @@
 #include <stdalign.h>
 #include <stddef.h>
 #include <stdio.h>
+#include <pthread.h>
 #include <string.h>
+#include <time.h>
 
 /* Large enough for the commands of one kernel */
 #define BATCH_SIZE 4096
@@ -545,13 +547,37 @@ int cl_gpgpu_flush(cl_gpgpu gpgpu) {
 
 void cl_gpgpu_finish(cl_gpgpu gpgpu) { drm_intel_bo_wait_rendering(gpgpu->batch); }
 
+/* The GPU counts with 32 bits, that is less than 6 minutes. The clock of the
+ * processor tells the rest: which of the possible times is the nearest one. */
+static uint64_t whole_time(uint32_t ticks) {
+  static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+  static uint64_t last_ticks, last_host; /* a pair from the same moment, always a recent one */
+  struct timespec now;
+
+  clock_gettime(CLOCK_MONOTONIC, &now);
+  const uint64_t host = now.tv_sec * 1000000000ull + now.tv_nsec;
+  pthread_mutex_lock(&lock);
+  if (last_host == 0) {
+    last_ticks = (1ull << 32) + ticks; /* the first time is not 0 and there is a time before */
+    last_host = host;
+  }
+  const uint64_t expected = last_ticks + (host - last_host) / TIMESTAMP_NS;
+  const uint64_t whole = expected + (int32_t)(ticks - (uint32_t)expected);
+  if (host - last_host > 60000000000ull && whole + 1000000000 / TIMESTAMP_NS > expected) {
+    last_ticks = whole;
+    last_host = host;
+  }
+  pthread_mutex_unlock(&lock);
+  return whole * TIMESTAMP_NS;
+}
+
 /**************************************************************************
  * Time. Only 32 bits of the counter are the same everywhere
  **************************************************************************/
 uint64_t cl_driver_get_timestamp(cl_driver drv) {
   uint64_t ticks = 0;
   drm_intel_reg_read(drv->bufmgr, TIMESTAMP_ADDR | I915_REG_READ_8B_WA, &ticks);
-  return (ticks & 0xffffffff) * TIMESTAMP_NS;
+  return whole_time(ticks);
 }
 
 uint64_t cl_gpgpu_get_timestamp(cl_gpgpu gpgpu, int index) {
@@ -559,5 +585,5 @@ uint64_t cl_gpgpu_get_timestamp(cl_gpgpu gpgpu, int index) {
   if (gpgpu->timestamps == NULL || drm_intel_gem_bo_map_gtt(gpgpu->timestamps) != 0) return 0;
   ticks = ((const uint64_t *)gpgpu->timestamps->virtual)[index];
   drm_intel_gem_bo_unmap_gtt(gpgpu->timestamps);
-  return (ticks & 0xffffffff) * TIMESTAMP_NS;
+  return whole_time(ticks);
 }

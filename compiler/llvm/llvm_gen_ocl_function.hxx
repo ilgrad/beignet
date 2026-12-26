@@ -29,6 +29,7 @@ DECL_LLVM_GEN_FUNCTION(FMIN, __gen_ocl_fmin)
 
 // Barrier function
 DECL_LLVM_GEN_FUNCTION(BARRIER, __gen_ocl_barrier)
+DECL_LLVM_GEN_FUNCTION(FENCE, __gen_ocl_fence)
 
 // To force SIMD8/16 compilation
 DECL_LLVM_GEN_FUNCTION(FORCE_SIMD8,  __gen_ocl_force_simd8)
@@ -107,6 +108,7 @@ DECL_LLVM_GEN_FUNCTION(MUL_HI_UINT, _Z16__gen_ocl_mul_hijj)
 DECL_LLVM_GEN_FUNCTION(MUL_HI_I64, _Z16__gen_ocl_mul_hill)
 DECL_LLVM_GEN_FUNCTION(MUL_HI_UI64, _Z16__gen_ocl_mul_himm)
 DECL_LLVM_GEN_FUNCTION(FBH, __gen_ocl_fbh)
+DECL_LLVM_GEN_FUNCTION(BFREV, __gen_ocl_bfrev)
 DECL_LLVM_GEN_FUNCTION(FBL, __gen_ocl_fbl)
 DECL_LLVM_GEN_FUNCTION(ABS, __gen_ocl_abs)
 DECL_LLVM_GEN_FUNCTION(HADD, _Z14__gen_ocl_haddjj)
@@ -160,12 +162,12 @@ DECL_LLVM_GEN_FUNCTION(SAT_CONV_F16_TO_I32, _Z15convert_int_satDh)
 DECL_LLVM_GEN_FUNCTION(SAT_CONV_F16_TO_U32, _Z16convert_uint_satDh)
 
 // SIMD level function for internal usage
-DECL_LLVM_GEN_FUNCTION(SIMD_ANY, sub_group_any)
-DECL_LLVM_GEN_FUNCTION(SIMD_ALL, sub_group_all)
+DECL_LLVM_GEN_FUNCTION(SIMD_ANY, __gen_ocl_simd_any)
+DECL_LLVM_GEN_FUNCTION(SIMD_ALL, __gen_ocl_simd_all)
 DECL_LLVM_GEN_FUNCTION(SIMD_SIZE, get_simd_size)
-DECL_LLVM_GEN_FUNCTION(SIMD_ID, get_sub_group_local_id)
-DECL_LLVM_GEN_FUNCTION(GET_THREAD_NUM, get_num_sub_groups)
-DECL_LLVM_GEN_FUNCTION(GET_THREAD_ID, get_sub_group_id)
+DECL_LLVM_GEN_FUNCTION(SIMD_ID, __gen_ocl_get_sub_group_local_id)
+DECL_LLVM_GEN_FUNCTION(GET_THREAD_NUM, __gen_ocl_get_num_sub_groups)
+DECL_LLVM_GEN_FUNCTION(GET_THREAD_ID, __gen_ocl_get_sub_group_id)
 DECL_LLVM_GEN_FUNCTION(SIMD_SHUFFLE, intel_sub_group_shuffle)
 
 DECL_LLVM_GEN_FUNCTION(READ_TM, __gen_ocl_read_tm)

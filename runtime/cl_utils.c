@@ -72,3 +72,14 @@ cl_int cl_get_info_helper(const void *src, size_t src_size, void *dst, size_t ds
   if (ret_size) *ret_size = src_size;
   return CL_SUCCESS;
 }
+
+cl_int cl_copy_properties(cl_property_list *to, const cl_ulong *from) {
+  size_t n = 0;
+  if (from == NULL) return CL_SUCCESS;
+  while (from[n]) n += 2;
+  cl_ulong *list = CALLOC_ARRAY(cl_ulong, n + 1);
+  if (list == NULL) return CL_OUT_OF_HOST_MEMORY;
+  memcpy(list, from, n * sizeof(*from));
+  *to = (cl_property_list){list, (n + 1) * sizeof(*from)};
+  return CL_SUCCESS;
+}

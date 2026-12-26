@@ -143,6 +143,12 @@ void cl_context_delete(cl_context ctx) {
   }
   CL_OBJECT_DEC_REF(ctx);
 
+  while (ctx->callbacks) {
+    struct cl_context_callback *callback = ctx->callbacks;
+    ctx->callbacks = callback->next;
+    callback->notify(ctx, callback->user_data);
+    free(callback);
+  }
   free(ctx->properties);
   cl_driver_delete(ctx->drv);
   CL_OBJECT_DESTROY_BASE(ctx);

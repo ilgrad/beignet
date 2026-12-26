@@ -53,6 +53,8 @@ void cl_program_delete(cl_program p) {
   if (p == NULL || CL_OBJECT_DEC_REF(p) > 1) return;
   release_build(p, false);
   free(p->source);
+  free(p->il);
+  free(p->spec_constants);
   free(p->build_opts);
   cl_context_delete(p->ctx);
   CL_OBJECT_DESTROY_BASE(p);
@@ -129,6 +131,31 @@ cl_program cl_program_create_from_binary(cl_context ctx, const unsigned char *da
   return p;
 }
 
+cl_program cl_program_create_from_il(cl_context ctx, const void *il, size_t size, cl_int *err) {
+  cl_program p = cl_program_new(ctx);
+
+  *err = CL_OUT_OF_HOST_MEMORY;
+  if (p == NULL || (p->il = malloc(size)) == NULL) goto error;
+  memcpy(p->il, il, size);
+  p->il_sz = size;
+  *err = CL_INVALID_VALUE;
+  if (!gbe_check_spirv(p->il, size, &p->spec_constants, &p->spec_constant_n)) goto error;
+  *err = CL_SUCCESS;
+  return p;
+error:
+  cl_program_delete(p);
+  return NULL;
+}
+
+/* The IL becomes LLVM IR at the start of each build, with the constants of that time */
+static bool read_il(cl_program p) {
+  free(p->build_log);
+  p->opaque = gbe_program_new_from_spirv(p->ctx->device->device_id, p->il, p->il_sz, p->spec_constants,
+                                         p->spec_constant_n, &p->build_log);
+  p->has_ir = p->opaque != NULL;
+  return p->has_ir;
+}
+
 cl_program cl_program_create_internal(cl_context ctx, enum cl_internal_kernel index, cl_int *err) {
   cl_int result;
   cl_program p =
@@ -180,16 +207,24 @@ cl_program cl_program_create_from_source(cl_context ctx, cl_uint count, const ch
   return p;
 }
 
+/* Work groups of different sizes came with OpenCL C 2.0 */
+static bool wants_uniform_groups(cl_program p, const char *options) {
+  if (options && strstr(options, "-cl-uniform-work-group-size")) return true;
+  const char *standard = options ? strstr(options, "-cl-std=CL") : NULL;
+  return p->source && (standard == NULL || standard[10] < '2');
+}
+
 /* The beginning of a build: the program must not be in use, the options must be valid */
 static cl_int start_build(cl_program p, const char *options, cl_int option_error) {
   char *copy = NULL;
 
   if (CL_OBJECT_GET_REF(p) > 1) return CL_INVALID_OPERATION;
-  release_build(p, p->source == NULL);
+  release_build(p, p->source == NULL && p->il == NULL);
   if (options && (copy = strdup(options)) == NULL) return CL_OUT_OF_HOST_MEMORY;
   free(p->build_opts);
   p->build_opts = copy;
   p->has_arg_info = copy && strstr(copy, "-cl-kernel-arg-info");
+  p->uniform_groups = wants_uniform_groups(p, options);
   p->build_status = CL_BUILD_ERROR;
   return gbe_check_options(options, &p->build_log) ? CL_SUCCESS : option_error;
 }
@@ -205,7 +240,7 @@ cl_int cl_program_build(cl_program p, const char *options) {
   cl_int err;
 
   /* Nothing to do for machine code */
-  if (p->source == NULL && !p->has_ir) {
+  if (p->source == NULL && p->il == NULL && !p->has_ir) {
     p->build_status = CL_BUILD_SUCCESS;
     return CL_SUCCESS;
   }
@@ -215,7 +250,9 @@ cl_int cl_program_build(cl_program p, const char *options) {
     free(p->build_log);
     p->opaque = gbe_program_new_from_source(p->ctx->device->device_id, p->source, options, &p->build_log);
     err = p->opaque ? load_kernels(p) : CL_BUILD_PROGRAM_FAILURE;
-  } else
+  } else if (p->il && !read_il(p))
+    err = CL_BUILD_PROGRAM_FAILURE;
+  else
     err = build_ir(p, options, CL_BUILD_PROGRAM_FAILURE);
   if (err == CL_SUCCESS) p->build_status = CL_BUILD_SUCCESS;
   return err;
@@ -225,7 +262,7 @@ cl_program cl_program_link(cl_context ctx, cl_uint num_programs, const cl_progra
                            cl_int *err) {
   cl_program p = NULL;
   cl_uint with_ir = 0;
-  bool has_arg_info = true;
+  bool has_arg_info = true, uniform = false;
 
   if (!gbe_check_options(options, NULL)) {
     *err = CL_INVALID_LINKER_OPTIONS;
@@ -234,6 +271,7 @@ cl_program cl_program_link(cl_context ctx, cl_uint num_programs, const cl_progra
   for (cl_uint i = 0; i < num_programs; i++) {
     with_ir += programs[i]->has_ir && programs[i]->binary_type != CL_PROGRAM_BINARY_TYPE_EXECUTABLE;
     has_arg_info = has_arg_info && programs[i]->has_arg_info;
+    uniform = uniform || programs[i]->uniform_groups;
   }
   /* All of them must be compiled, or none: then there is nothing to link */
   if (with_ir < num_programs) {
@@ -245,6 +283,7 @@ cl_program cl_program_link(cl_context ctx, cl_uint num_programs, const cl_progra
   p = cl_program_new(ctx);
   if (p == NULL) return NULL;
   p->has_arg_info = has_arg_info;
+  p->uniform_groups = uniform;
   if (options && (p->build_opts = strdup(options)) == NULL) goto error;
   p->opaque = gbe_program_new_empty(ctx->device->device_id);
   p->has_ir = true;
@@ -293,6 +332,14 @@ cl_int cl_program_compile(cl_program p, cl_uint num_headers, const cl_program *h
   char dir[] = "/tmp/beignet.XXXXXX";
   cl_int err;
 
+  if (p->il) {
+    err = start_build(p, options, CL_INVALID_COMPILER_OPTIONS);
+    if (err != CL_SUCCESS) return err;
+    if (!read_il(p)) return CL_COMPILE_PROGRAM_FAILURE;
+    p->binary_type = CL_PROGRAM_BINARY_TYPE_COMPILED_OBJECT;
+    p->build_status = CL_BUILD_SUCCESS;
+    return CL_SUCCESS;
+  }
   if (p->source == NULL) {
     /* SPIR is compiled already */
     if (!p->has_ir) return CL_INVALID_OPERATION;

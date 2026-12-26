@@ -77,6 +77,7 @@ void cl_sampler_delete(cl_sampler sampler) {
   if (CL_OBJECT_DEC_REF(sampler) > 1) return;
 
   cl_context_delete(sampler->ctx);
+  free(sampler->properties.list);
   CL_OBJECT_DESTROY_BASE(sampler);
   free(sampler);
 }

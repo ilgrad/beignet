@@ -38,16 +38,11 @@ static void record_timestamp(cl_event event, cl_int status) {
   event->timestamp[2] = valid_timestamp(cl_gpgpu_get_timestamp(gpgpu, 0));
   event->timestamp[3] = valid_timestamp(cl_gpgpu_get_timestamp(gpgpu, 1));
   /* The kernel may start before the time of its submission is taken */
-  if (event->timestamp[1] > event->timestamp[2] ||
-      event->timestamp[2] - event->timestamp[1] > 0x0FFFFFFFFFF /* overflow */)
-    event->timestamp[1] = event->timestamp[2];
+  if (event->timestamp[1] > event->timestamp[2]) event->timestamp[1] = event->timestamp[2];
+  if (event->timestamp[0] > event->timestamp[1]) event->timestamp[0] = event->timestamp[1];
 }
 
 void cl_event_update_timestamp(cl_event event, cl_int state) {
-  int i;
-  cl_bool re_cal = CL_FALSE;
-  cl_ulong ts[4];
-
   assert(state >= CL_COMPLETE || state <= CL_QUEUED);
 
   if (event->event_type == CL_COMMAND_USER) return;
@@ -63,29 +58,6 @@ void cl_event_update_timestamp(cl_event event, cl_int state) {
     // TODO: Need to set the CL_PROFILING_COMMAND_COMPLETE when enable child enqueue.
     // Just a duplicate of event complete time now.
     event->timestamp[4] = event->timestamp[3];
-
-    /* If timestamp overflow, set queued time to 0 and re-calculate. */
-    for (i = 0; i < 4; i++) {
-      if (event->timestamp[i + 1] < event->timestamp[i]) {
-        re_cal = CL_TRUE;
-        break;
-      }
-    }
-
-    if (re_cal) {
-      for (i = 3; i >= 0; i--) {
-        if (event->timestamp[i + 1] < event->timestamp[i]) { //overflow
-          ts[i] = event->timestamp[i + 1] + (CL_EVENT_INVALID_TIMESTAMP - event->timestamp[i]);
-        } else {
-          ts[i] = event->timestamp[i + 1] - event->timestamp[i];
-        }
-      }
-
-      event->timestamp[0] = 0;
-      for (i = 1; i < 5; i++) {
-        event->timestamp[i] = event->timestamp[i - 1] + ts[i - 1];
-      }
-    }
   }
 }
 

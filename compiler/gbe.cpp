@@ -25,6 +25,7 @@
 #include "gbe.h"
 #include "backend/program.hpp"
 #include "llvm/clang_frontend.hpp"
+#include "llvm/spirv_reader.hpp"
 #include "sys/cvar.hpp"
 
 #include <cstring>
@@ -141,6 +142,26 @@ gbe_program gbe_program_new_from_bitcode(uint32_t device_id, const char *data, s
   if (size < 2) return nullptr;
   std::string log;
   return wrap(readLLVM(device_id, llvm::MemoryBuffer::getMemBufferCopy({data + 1, size - 1}), log));
+}
+
+bool gbe_check_spirv(const char *data, size_t size, gbe_spec_constant **constants, uint32_t *constant_num) {
+  std::vector<gbe_spec_constant> found;
+  if (!findSpecConstants({data, size}, found)) return false;
+  *constants = static_cast<gbe_spec_constant *>(calloc(found.size() + 1, sizeof(gbe_spec_constant)));
+  if (*constants) std::copy(found.begin(), found.end(), *constants);
+  *constant_num = found.size();
+  return *constants != nullptr;
+}
+
+gbe_program gbe_program_new_from_spirv(uint32_t device_id, const char *data, size_t size,
+                                       const gbe_spec_constant *constants, uint32_t constant_num, char **out) {
+  Log log(out);
+  auto context = std::make_unique<llvm::LLVMContext>();
+  std::unique_ptr<llvm::Module> module = readSpirv(*context, {data, size}, {constants, constant_num}, log.text);
+  if (!module) return nullptr;
+  auto program = std::make_unique<Program>(device_id);
+  program->setModule(std::move(context), std::move(module));
+  return wrap(std::move(program));
 }
 
 gbe_program gbe_program_new_empty(uint32_t device_id) { return wrap(std::make_unique<Program>(device_id)); }

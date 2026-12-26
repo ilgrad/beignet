@@ -70,7 +70,10 @@ typedef struct _cl_mem {
   int map_ref;               /* The mapped count. */
   uint8_t mapped_gtt;        /* This object has mapped gtt, for unmap. */
   list_head dstr_cb_head;    /* All destroy callbacks. */
+  bool dstr_cb_done;
+  cl_int kernel_refs; /* References from the arguments of kernels, clGetMemObjectInfo() does not show them */
   uint8_t is_userptr;        /* CL_MEM_USE_HOST_PTR is enabled */
+  cl_property_list properties; /* of clCreateBufferWithProperties() */
   size_t offset;             /* offset of host_ptr to the page beginning, only for CL_MEM_USE_HOST_PTR*/
 } _cl_mem;
 
@@ -250,6 +253,9 @@ extern cl_int cl_mem_record_map_mem_for_kernel(cl_mem mem, void *ptr, void **mem
                                                const size_t *origin, const size_t *region, cl_mem tmp_ker_buf,
                                                uint8_t write_map);
 
+/* For the arguments of kernels */
+extern void cl_mem_add_kernel_ref(cl_mem);
+extern void cl_mem_delete_kernel_ref(cl_mem);
 extern cl_int cl_mem_set_destructor_callback(cl_mem memobj, void(CL_CALLBACK *pfn_notify)(cl_mem, void *),
                                              void *user_data);
 #endif /* __CL_MEM_H__ */

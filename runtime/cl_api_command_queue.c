@@ -19,16 +19,18 @@
 #include "cl_command_queue.h"
 #include "cl_device_id.h"
 #include "CL/cl.h"
-#include <stdio.h>
+#include <stdlib.h>
 
 /* Depreciated in 2.0 later */
 cl_command_queue clCreateCommandQueue(cl_context context, cl_device_id device, cl_command_queue_properties properties,
                                       cl_int *errcode_ret) {
-  cl_queue_properties props[3];
-  props[0] = CL_QUEUE_PROPERTIES;
-  props[1] = properties;
-  props[2] = 0;
-  return clCreateCommandQueueWithProperties(context, device, props, errcode_ret);
+  const cl_queue_properties props[] = {CL_QUEUE_PROPERTIES, properties, 0};
+  cl_command_queue queue = clCreateCommandQueueWithProperties(context, device, props, errcode_ret);
+  if (queue) {
+    free(queue->properties.list);
+    queue->properties = (cl_property_list){NULL, 0};
+  }
+  return queue;
 }
 
 /* 2.0 new API for create command queue. */
@@ -56,6 +58,10 @@ cl_command_queue clCreateCommandQueueWithProperties(cl_context context, cl_devic
     }
   }
   if (err == CL_SUCCESS) queue = cl_create_command_queue(context, value, &err);
+  if (queue && (err = cl_copy_properties(&queue->properties, properties)) != CL_SUCCESS) {
+    cl_command_queue_delete(queue);
+    queue = NULL;
+  }
 
   if (errcode_ret) *errcode_ret = err;
   return queue;
@@ -63,6 +69,7 @@ cl_command_queue clCreateCommandQueueWithProperties(cl_context context, cl_devic
 
 cl_int clGetCommandQueueInfo(cl_command_queue command_queue, cl_command_queue_info param_name, size_t param_value_size,
                              void *param_value, size_t *param_value_size_ret) {
+  const cl_command_queue no_queue = NULL;
   const void *src_ptr = NULL;
   size_t src_size = 0;
   cl_int ref;
@@ -84,6 +91,14 @@ cl_int clGetCommandQueueInfo(cl_command_queue command_queue, cl_command_queue_in
   } else if (param_name == CL_QUEUE_PROPERTIES) {
     src_ptr = &command_queue->props;
     src_size = sizeof(cl_command_queue_properties);
+  } else if (param_name == CL_QUEUE_PROPERTIES_ARRAY) {
+    src_ptr = command_queue->properties.list;
+    src_size = command_queue->properties.size;
+  } else if (param_name == CL_QUEUE_DEVICE_DEFAULT) {
+    src_ptr = &no_queue;
+    src_size = sizeof(no_queue);
+  } else if (param_name == CL_QUEUE_SIZE) {
+    return CL_INVALID_COMMAND_QUEUE; /* only for queues on the device */
   } else {
     return CL_INVALID_VALUE;
   }

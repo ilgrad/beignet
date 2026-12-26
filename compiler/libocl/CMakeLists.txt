@@ -22,7 +22,7 @@ foreach(name IN ITEMS ocl ocl_types ocl_as ocl_float ocl_printf ocl_math_double)
          DEPENDS include/${name}.h)
 endforeach()
 foreach(name IN ITEMS ocl_workitem ocl_async ocl_sync ocl_memcpy ocl_memset ocl_misc ocl_geometric ocl_image
-                      ocl_work_group ocl_vload ocl_atom)
+                      ocl_work_group ocl_vload ocl_atom ocl_atomic ocl_bits)
   list(APPEND headers ${name})
   list(APPEND sources "${CMAKE_CURRENT_SOURCE_DIR}/src/${name}.cl")
   output("${include}/${name}.h" COMMAND cat "${CMAKE_CURRENT_SOURCE_DIR}/include/${name}.h"
@@ -68,8 +68,7 @@ list(TRANSFORM headers APPEND ".h")
 
 set(cc1 "${clang}" -cc1 -triple spir -fno-builtin -ffp-contract=off -cl-kernel-arg-info
         -fdenormal-fp-math-f32=preserve-sign,preserve-sign
-        -cl-std=CL1.2 -D__OPENCL_C_VERSION__=120 -DGEN7_SAMPLER_CLAMP_BORDER_WORKAROUND
-        -cl-ext=-cl_khr_fp16,-cl_intel_device_side_avc_motion_estimation "-I${include}")
+        -DGEN7_SAMPLER_CLAMP_BORDER_WORKAROUND -cl-ext=${BEIGNET_CL_EXTENSIONS} "-I${include}")
 
 foreach(source IN LISTS sources)
   cmake_path(GET source STEM name)
@@ -79,7 +78,12 @@ foreach(source IN LISTS sources)
   else()
     set(constants -cl-single-precision-constant)
   endif()
-  add_custom_command(OUTPUT "${work}/${name}.bc" COMMAND ${cc1} ${constants} -emit-llvm-bc -x cl "${source}" -o "${work}/${name}.bc"
+  if(name STREQUAL "ocl_atomic")
+    set(standard CL3.1)
+  else()
+    set(standard CL1.2)
+  endif()
+  add_custom_command(OUTPUT "${work}/${name}.bc" COMMAND ${cc1} -cl-std=${standard} ${constants} -emit-llvm-bc -x cl "${source}" -o "${work}/${name}.bc"
                      DEPENDS "${source}" ${headers} src/ocl_double.h COMMENT "Compiling ${name}.cl" VERBATIM)
 endforeach()
 list(APPEND bitcode "${CMAKE_CURRENT_SOURCE_DIR}/src/ocl_sampler.ll") # not possible in OpenCL C
@@ -87,7 +91,7 @@ list(APPEND bitcode "${CMAKE_CURRENT_SOURCE_DIR}/src/ocl_sampler.ll") # not poss
 add_custom_command(OUTPUT "${BEIGNET_OUT}/beignet.bc" COMMAND "${llvm_link}" ${bitcode} -o "${BEIGNET_OUT}/beignet.bc"
                    DEPENDS ${bitcode} COMMENT "Linking beignet.bc" VERBATIM)
 add_custom_command(OUTPUT "${BEIGNET_OUT}/beignet.pch"
-                   COMMAND ${cc1} -emit-pch --relocatable-pch -isysroot "${BEIGNET_OUT}" -fno-pch-timestamp
+                   COMMAND ${cc1} -cl-std=CL1.2 -emit-pch --relocatable-pch -isysroot "${BEIGNET_OUT}" -fno-pch-timestamp
                            -x cl "${include}/ocl.h" -o "${BEIGNET_OUT}/beignet.pch"
                    DEPENDS ${headers} COMMENT "Compiling beignet.pch" VERBATIM)
 add_custom_target(beignet_library ALL DEPENDS "${BEIGNET_OUT}/beignet.bc" "${BEIGNET_OUT}/beignet.pch")

@@ -32,7 +32,7 @@
 void cl_kernel_delete(cl_kernel k) {
   if (k == NULL || CL_OBJECT_DEC_REF(k) > 1) return;
   drm_intel_bo_unreference(k->bo);
-  for (cl_uint i = 0; k->args && i < k->arg_n; ++i) cl_mem_delete(k->args[i].mem);
+  for (cl_uint i = 0; k->args && i < k->arg_n; ++i) cl_mem_delete_kernel_ref(k->args[i].mem);
   free(k->args);
   free(k->curbe);
   free(k->images);
@@ -92,6 +92,19 @@ cl_kernel cl_kernel_dup(cl_kernel from) {
   return k;
 }
 
+cl_kernel cl_kernel_clone(cl_kernel from) {
+  cl_kernel k = cl_kernel_dup(from);
+
+  if (k == NULL) return NULL;
+  memcpy(k->args, from->args, k->arg_n * sizeof(k->args[0]));
+  for (cl_uint i = 0; i < k->arg_n; ++i)
+    if (k->args[i].mem) cl_mem_add_kernel_ref(k->args[i].mem);
+  memcpy(k->curbe, from->curbe, k->curbe_sz);
+  memcpy(k->samplers, from->samplers, sizeof(k->samplers));
+  k->accel = from->accel;
+  return k;
+}
+
 void cl_kernel_add_ref(cl_kernel k) { CL_OBJECT_INC_REF(k); }
 
 const char *cl_kernel_get_name(cl_kernel k) { return gbe_kernel_get_name(k->opaque); }
@@ -132,14 +145,13 @@ cl_int cl_kernel_set_arg(cl_kernel k, cl_uint index, size_t size, const void *va
     break;
 
   case GBE_ARG_LOCAL_PTR:
-    if (size == 0) return CL_INVALID_ARG_SIZE;
     if (value != NULL) return CL_INVALID_ARG_VALUE;
     arg->local_sz = size;
     break;
 
   case GBE_ARG_SAMPLER: {
     if (size != sizeof(cl_sampler)) return CL_INVALID_ARG_SIZE;
-    if (value == NULL) return CL_INVALID_ARG_VALUE;
+    if (value == NULL) return CL_INVALID_SAMPLER;
     const cl_sampler sampler = *(const cl_sampler *)value;
     if (!CL_OBJECT_IS_SAMPLER(sampler)) return CL_INVALID_SAMPLER;
     cl_set_sampler_arg_slot(k, index, sampler);
@@ -152,14 +164,14 @@ cl_int cl_kernel_set_arg(cl_kernel k, cl_uint index, size_t size, const void *va
     if (size != sizeof(cl_mem)) return CL_INVALID_ARG_SIZE;
     const cl_mem mem = value ? *(const cl_mem *)value : NULL;
     if (mem == NULL) {
-      if (type == GBE_ARG_IMAGE) return CL_INVALID_ARG_VALUE;
+      if (type == GBE_ARG_IMAGE) return CL_INVALID_MEM_OBJECT;
       set_value(k, index, &null, sizeof(null));
     } else {
       if (cl_mem_is_valid(mem, k->program->ctx) != CL_SUCCESS) return CL_INVALID_MEM_OBJECT;
-      if ((type == GBE_ARG_IMAGE) != IS_IMAGE(mem)) return CL_INVALID_ARG_VALUE;
-      cl_mem_add_ref(mem);
+      if ((type == GBE_ARG_IMAGE) != IS_IMAGE(mem)) return CL_INVALID_MEM_OBJECT;
+      cl_mem_add_kernel_ref(mem);
     }
-    cl_mem_delete(arg->mem);
+    cl_mem_delete_kernel_ref(arg->mem);
     arg->mem = mem;
   }
   }
@@ -211,4 +223,14 @@ size_t cl_kernel_get_local_arg_size(cl_kernel k) {
   size_t size = 0;
   for (cl_uint i = 0; i < k->arg_n; ++i) size += k->args[i].local_sz;
   return size;
+}
+
+bool cl_kernel_allows_rest(cl_kernel k) {
+  static const enum gbe_curbe_type sizes[] = {GBE_CURBE_LOCAL_SIZE_X, GBE_CURBE_LOCAL_SIZE_Y, GBE_CURBE_LOCAL_SIZE_Z,
+                                              GBE_CURBE_GROUP_NUM_X,  GBE_CURBE_GROUP_NUM_Y,  GBE_CURBE_GROUP_NUM_Z};
+  if (!k->program->uniform_groups) return true;
+  /* The language promises groups of the same size, allow it for kernels that cannot see the difference */
+  for (size_t i = 0; i < ELEMENTS(sizes); i++)
+    if (gbe_kernel_get_curbe_offset(k->opaque, sizes[i], 0) >= 0) return false;
+  return !gbe_kernel_use_slm(k->opaque);
 }

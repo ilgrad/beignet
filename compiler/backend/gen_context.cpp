@@ -1877,6 +1877,7 @@ void GenContext::emitBarrierInstruction(const SelectionInstruction &insn) {
     p->FENCE(fenceDst);
     p->MOV(fenceDst, fenceDst);
   }
+  if (!(barrierType & ir::SYNC_WORKGROUP_EXEC)) return;
   p->push();
   // As only the payload.2 is used and all the other regions are ignored
   // SIMD8 mode here is safe.

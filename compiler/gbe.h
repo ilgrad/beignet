@@ -135,6 +135,17 @@ gbe_program gbe_program_new_from_llvm_file(uint32_t device_id, const char *path,
 gbe_program gbe_program_new_from_binary(uint32_t device_id, const char *data, size_t size);
 /*! Load LLVM bitcode; the first byte is the gbe_binary_type */
 gbe_program gbe_program_new_from_bitcode(uint32_t device_id, const char *data, size_t size);
+/*! A constant of a SPIR-V module that the user can change before a build */
+typedef struct gbe_spec_constant {
+  uint32_t id, size; // size in bytes
+  uint64_t value;
+  bool is_set;
+} gbe_spec_constant;
+/*! Is it SPIR-V? The caller frees the constants */
+bool gbe_check_spirv(const char *data, size_t size, gbe_spec_constant **constants, uint32_t *constant_num);
+/*! Translate SPIR-V into LLVM IR */
+gbe_program gbe_program_new_from_spirv(uint32_t device_id, const char *data, size_t size,
+                                       const gbe_spec_constant *constants, uint32_t constant_num, char **log);
 /*! A program to link others into */
 gbe_program gbe_program_new_empty(uint32_t device_id);
 /*! Add the LLVM IR of src to dst */

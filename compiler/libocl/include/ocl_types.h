@@ -71,6 +71,9 @@ DEF(double);
 /////////////////////////////////////////////////////////////////////////////
 #define CLK_LOCAL_MEM_FENCE  (1 << 0)
 #define CLK_GLOBAL_MEM_FENCE (1 << 1)
+#if __OPENCL_C_VERSION__ >= 200
+#define CLK_IMAGE_MEM_FENCE (1 << 2)
+#endif
 
 typedef uint cl_mem_fence_flags;
 

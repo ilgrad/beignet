@@ -34,33 +34,11 @@ struct _cl_platform_id {
 /* The only platform */
 cl_platform_id cl_get_platform_default(void);
 
-#define LIBCL_VERSION_STRING "OpenCL 1.2 beignet " BEIGNET_VERSION
-#define LIBCL_C_VERSION_STRING "OpenCL C 1.2 "
+/* The highest version. There are no official patches of a version, 0 is right */
+#define LIBCL_NUMERIC_VERSION CL_MAKE_VERSION(3, 1, 0)
+#define LIBCL_VERSION_STRING "OpenCL 3.1 beignet " BEIGNET_VERSION
 
-#ifdef HAS_GL_EGL
-#define GL_SHARING_EXTENSION " cl_khr_gl_sharing"
-#else
-#define GL_SHARING_EXTENSION ""
-#endif
-
-/* Extensions of all devices */
-#define CL_EXTENSIONS                     \
-  "cl_khr_global_int32_base_atomics "     \
-  "cl_khr_global_int32_extended_atomics " \
-  "cl_khr_local_int32_base_atomics "      \
-  "cl_khr_local_int32_extended_atomics "  \
-  "cl_khr_byte_addressable_store "        \
-  "cl_khr_3d_image_writes "               \
-  "cl_khr_image2d_from_buffer "           \
-  "cl_khr_depth_images "                  \
-  "cl_khr_fp64 "                          \
-  "cl_khr_spir "                          \
-  "cl_khr_icd "                           \
-  "cl_intel_accelerator "                 \
-  "cl_intel_subgroups "                   \
-  "cl_intel_subgroups_short "             \
-  "cl_intel_required_subgroup_size "      \
-  "cl_intel_media_block_io "              \
-  "cl_intel_planar_yuv" GL_SHARING_EXTENSION
+/* Nanoseconds of CLOCK_MONOTONIC */
+#define HOST_TIMER_RESOLUTION 1
 
 #endif /* __CL_PLATFORM_ID_H__ */

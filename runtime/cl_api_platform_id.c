@@ -16,6 +16,7 @@
  *
  */
 
+#include "cl_features.h"
 #include "cl_platform_id.h"
 #include "cl_utils.h"
 #include "CL/cl_ext.h"
@@ -23,6 +24,8 @@
 
 cl_int clGetPlatformInfo(cl_platform_id platform, cl_platform_info param_name, size_t param_value_size,
                          void *param_value, size_t *param_value_size_ret) {
+  const cl_version version = LIBCL_NUMERIC_VERSION;
+  const cl_ulong timer_resolution = HOST_TIMER_RESOLUTION;
   const char *text;
 
   if (!CL_OBJECT_IS_PLATFORM(platform)) {
@@ -35,7 +38,16 @@ cl_int clGetPlatformInfo(cl_platform_id platform, cl_platform_info param_name, s
   case CL_PLATFORM_NAME: text = "Intel Gen OCL Driver"; break;
   case CL_PLATFORM_VENDOR:
   case CL_PLATFORM_ICD_SUFFIX_KHR: text = "Intel"; break;
-  case CL_PLATFORM_EXTENSIONS: text = CL_EXTENSIONS; break;
+  case CL_PLATFORM_EXTENSIONS: text = cl_get_extensions(NULL); break;
+  case CL_PLATFORM_EXTENSIONS_WITH_VERSION: {
+    const struct cl_name_versions extensions = cl_get_extensions_with_version(NULL);
+    return cl_get_info_helper(extensions.list, extensions.size, param_value, param_value_size, param_value_size_ret);
+  }
+  case CL_PLATFORM_NUMERIC_VERSION:
+    return cl_get_info_helper(&version, sizeof(version), param_value, param_value_size, param_value_size_ret);
+  case CL_PLATFORM_HOST_TIMER_RESOLUTION:
+    return cl_get_info_helper(&timer_resolution, sizeof(timer_resolution), param_value, param_value_size,
+                              param_value_size_ret);
   default: return CL_INVALID_VALUE;
   }
 

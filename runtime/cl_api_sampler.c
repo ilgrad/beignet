@@ -73,6 +73,9 @@ cl_int clGetSamplerInfo(cl_sampler sampler, cl_sampler_info param_name, size_t p
   } else if (param_name == CL_SAMPLER_FILTER_MODE) {
     src_ptr = &sampler->filter;
     src_size = sizeof(cl_filter_mode);
+  } else if (param_name == CL_SAMPLER_PROPERTIES) {
+    src_ptr = sampler->properties.list;
+    src_size = sampler->properties.size;
   } else {
     return CL_INVALID_VALUE;
   }

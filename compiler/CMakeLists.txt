@@ -1,4 +1,44 @@
+# What the device has, for clang. runtime/cl_features.c tells it to the programs
+set(extensions
+  cl_khr_fp64 cl_khr_3d_image_writes cl_khr_byte_addressable_store
+  cl_khr_global_int32_base_atomics cl_khr_global_int32_extended_atomics cl_khr_local_int32_base_atomics
+  cl_khr_local_int32_extended_atomics cl_khr_extended_bit_ops cl_khr_integer_dot_product cl_khr_subgroup_extended_types
+  cl_khr_subgroup_rotate cl_khr_subgroup_shuffle cl_khr_subgroup_shuffle_relative
+  cl_intel_required_subgroup_size cl_intel_subgroups cl_intel_subgroups_short
+  __opencl_c_3d_image_writes __opencl_c_atomic_order_acq_rel __opencl_c_atomic_order_seq_cst
+  __opencl_c_atomic_scope_device __opencl_c_fp64 __opencl_c_images __opencl_c_int64
+  __opencl_c_integer_dot_product_input_4x8bit __opencl_c_integer_dot_product_input_4x8bit_packed __opencl_c_subgroups)
+list(TRANSFORM extensions PREPEND "+")
+list(JOIN extensions "," extensions)
+set(BEIGNET_CL_EXTENSIONS "-all,${extensions}")
 add_subdirectory(libocl)
+
+set_source_files_properties(llvm/clang_frontend.cpp PROPERTIES COMPILE_DEFINITIONS
+  BEIGNET_CL_EXTENSIONS="${BEIGNET_CL_EXTENSIONS}")
+
+# Reads SPIR-V. Each version of LLVM has its own one
+include(FetchContent)
+if(LLVM_VERSION_MAJOR EQUAL 23)
+  set(translator_tag v23.1.4)
+else()
+  set(translator_tag main)
+endif()
+FetchContent_Declare(spirv_translator GIT_REPOSITORY https://github.com/KhronosGroup/SPIRV-LLVM-Translator.git
+                     GIT_TAG ${translator_tag} GIT_SHALLOW ON SOURCE_SUBDIR none)
+FetchContent_MakeAvailable(spirv_translator)
+file(STRINGS "${spirv_translator_SOURCE_DIR}/spirv-headers-tag.conf" headers_tag LIMIT_COUNT 1)
+FetchContent_Declare(spirv_headers GIT_REPOSITORY https://github.com/KhronosGroup/SPIRV-Headers.git
+                     GIT_TAG ${headers_tag} SOURCE_SUBDIR none)
+FetchContent_MakeAvailable(spirv_headers)
+set(translator "${spirv_translator_SOURCE_DIR}")
+file(GLOB translator_sources "${translator}/lib/SPIRV/*.cpp" "${translator}/lib/SPIRV/Mangler/*.cpp"
+     "${translator}/lib/SPIRV/libSPIRV/*.cpp")
+list(FILTER translator_sources EXCLUDE REGEX "PassPlugin.cpp$")
+add_library(spirv_translator STATIC EXCLUDE_FROM_ALL ${translator_sources})
+target_include_directories(spirv_translator SYSTEM PUBLIC "${translator}/include" PRIVATE ${LLVM_INCLUDE_DIRS}
+  "${spirv_headers_SOURCE_DIR}/include" "${translator}/lib/SPIRV" "${translator}/lib/SPIRV/libSPIRV"
+  "${translator}/lib/SPIRV/Mangler")
+target_compile_options(spirv_translator PRIVATE -fno-rtti -w -ffunction-sections -fdata-sections)
 
 add_library(beignet_llvm OBJECT
   llvm/ExpandConstantExpr.cpp
@@ -21,6 +61,7 @@ add_library(beignet_llvm OBJECT
 add_library(beignet_compiler STATIC
   $<TARGET_OBJECTS:beignet_llvm>
   llvm/clang_frontend.cpp
+  llvm/spirv_reader.cpp
   gbe.cpp
   backend/context.cpp
   backend/gen/gen_mesa_disasm.c
@@ -81,12 +122,14 @@ if(BEIGNET_STATIC_LLVM)
       set_target_properties(${library} PROPERTIES INTERFACE_LINK_LIBRARIES "${needs}")
     endif()
   endforeach()
+  target_link_libraries(spirv_translator PRIVATE ${llvm})
   target_link_libraries(beignet_compiler PRIVATE clangCodeGen clangFrontend ${llvm})
   target_link_options(beignet_compiler INTERFACE LINKER:--as-needed LINKER:--gc-sections)
 else()
+  target_link_libraries(spirv_translator PRIVATE LLVM)
   target_link_libraries(beignet_compiler PRIVATE clang-cpp LLVM)
 endif()
-target_link_libraries(beignet_compiler PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+target_link_libraries(beignet_compiler PRIVATE spirv_translator Threads::Threads ${CMAKE_DL_LIBS})
 
 add_executable(beignet-cc beignet-cc.cpp)
 target_link_libraries(beignet-cc PRIVATE beignet_compiler)

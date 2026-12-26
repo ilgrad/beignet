@@ -60,6 +60,8 @@ struct _cl_kernel {
 extern cl_kernel cl_kernel_new(cl_program, gbe_kernel);
 /* A copy for the user, it has its own arguments */
 extern cl_kernel cl_kernel_dup(cl_kernel);
+/* The same with a copy of the arguments */
+extern cl_kernel cl_kernel_clone(cl_kernel);
 extern void cl_kernel_delete(cl_kernel);
 extern void cl_kernel_add_ref(cl_kernel);
 
@@ -68,6 +70,8 @@ extern const char *cl_kernel_get_name(cl_kernel);
 extern cl_int cl_kernel_set_arg(cl_kernel, cl_uint index, size_t size, const void *value);
 extern cl_int cl_get_kernel_arg_info(cl_kernel, cl_uint index, cl_kernel_arg_info param_name, size_t param_value_size,
                                      void *param_value, size_t *param_value_size_ret);
+/* May the last work group be smaller than the others? */
+extern bool cl_kernel_allows_rest(cl_kernel);
 /* Memory for the __local buffers among the arguments */
 extern size_t cl_kernel_get_local_arg_size(cl_kernel);
 

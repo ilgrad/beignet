@@ -75,6 +75,22 @@ cl_int clReleaseContext(cl_context context) {
   return CL_SUCCESS;
 }
 
+cl_int clSetContextDestructorCallback(cl_context context, void(CL_CALLBACK *pfn_notify)(cl_context, void *),
+                                      void *user_data) {
+  if (!CL_OBJECT_IS_CONTEXT(context)) return CL_INVALID_CONTEXT;
+  if (pfn_notify == NULL) return CL_INVALID_VALUE;
+
+  struct cl_context_callback *callback = CALLOC(struct cl_context_callback);
+  if (callback == NULL) return CL_OUT_OF_HOST_MEMORY;
+  callback->notify = pfn_notify;
+  callback->user_data = user_data;
+  CL_OBJECT_LOCK(context);
+  callback->next = context->callbacks;
+  context->callbacks = callback;
+  CL_OBJECT_UNLOCK(context);
+  return CL_SUCCESS;
+}
+
 cl_int clGetContextInfo(cl_context context, cl_context_info param_name, size_t param_value_size, void *param_value,
                         size_t *param_value_size_ret) {
   const void *src_ptr = NULL;

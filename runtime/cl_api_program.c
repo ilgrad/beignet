@@ -59,6 +59,14 @@ cl_int clGetProgramInfo(cl_program program, cl_program_info param_name, size_t p
       src_ptr = program->source;
       src_size = strlen(program->source) + 1;
     }
+  } else if (param_name == CL_PROGRAM_IL) {
+    src_ptr = program->il;
+    src_size = program->il_sz;
+  } else if (param_name == CL_PROGRAM_SCOPE_GLOBAL_CTORS_PRESENT ||
+             param_name == CL_PROGRAM_SCOPE_GLOBAL_DTORS_PRESENT) {
+    static const cl_bool no = CL_FALSE;
+    src_ptr = &no;
+    src_size = sizeof(no);
   } else if (param_name == CL_PROGRAM_KERNEL_NAMES) {
     char *names = cl_program_get_kernel_names(program);
     if (names == NULL) return CL_OUT_OF_HOST_MEMORY;
@@ -112,6 +120,10 @@ cl_int clGetProgramBuildInfo(cl_program program, cl_device_id device, cl_program
     if (program->build_log) ret_str = program->build_log;
     src_ptr = ret_str;
     src_size = strlen(ret_str) + 1;
+  } else if (param_name == CL_PROGRAM_BUILD_GLOBAL_VARIABLE_TOTAL_SIZE) {
+    static const size_t none = 0;
+    src_ptr = &none;
+    src_size = sizeof(none);
   } else if (param_name == CL_PROGRAM_BINARY_TYPE) {
     src_ptr = &program->binary_type;
     src_size = sizeof(cl_uint);

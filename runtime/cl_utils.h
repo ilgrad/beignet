@@ -116,5 +116,12 @@ void list_merge(struct list_head *head, struct list_head *to_merge);
 #define list_for_each_safe(pos, ne, head) \
   for (pos = (head)->head_node.n, ne = pos->n; pos != &((head)->head_node); pos = ne, ne = pos->n)
 
+/* The properties of an object as the user gave them, a list that ends with 0 */
+typedef struct cl_property_list {
+  cl_ulong *list; /* NULL: created without */
+  size_t size;    /* bytes, with the 0 */
+} cl_property_list;
+cl_int cl_copy_properties(cl_property_list *to, const cl_ulong *from);
+
 cl_int cl_get_info_helper(const void *src, size_t src_size, void *dst, size_t dst_size, size_t *ret_size);
 #endif /* __CL_UTILS_H__ */

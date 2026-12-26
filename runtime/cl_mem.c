@@ -879,25 +879,46 @@ cl_mem cl_mem_new_image(cl_context context, cl_mem_flags flags, const cl_image_f
   return NULL;
 }
 
+/* Tell the user that the object is gone. Only once, whoever comes first */
+static void run_destructor_callbacks(cl_mem mem) {
+  if (__atomic_exchange_n(&mem->dstr_cb_done, true, __ATOMIC_SEQ_CST)) return;
+  while (!list_empty(&mem->dstr_cb_head)) {
+    cl_mem_dstr_cb cb = list_entry(mem->dstr_cb_head.head_node.n, _cl_mem_dstr_cb, node);
+    list_node_del(&cb->node);
+    cb->pfn_notify(mem, cb->user_data);
+    free(cb);
+  }
+}
+
+void cl_mem_add_kernel_ref(cl_mem mem) {
+  cl_mem_add_ref(mem);
+  __atomic_fetch_add(&mem->kernel_refs, 1, __ATOMIC_SEQ_CST);
+}
+
+void cl_mem_delete_kernel_ref(cl_mem mem) {
+  if (mem) __atomic_fetch_sub(&mem->kernel_refs, 1, __ATOMIC_SEQ_CST);
+  cl_mem_delete(mem);
+}
+
 void cl_mem_delete(cl_mem mem) {
   cl_int i;
-  cl_mem_dstr_cb cb = NULL;
 
   if (UNLIKELY(mem == NULL)) return;
-  if (CL_OBJECT_DEC_REF(mem) > 1) return;
+  const cl_int kernel_refs = __atomic_load_n(&mem->kernel_refs, __ATOMIC_SEQ_CST);
+  const cl_int left = CL_OBJECT_DEC_REF(mem) - 1;
+  if (left > 0) {
+    /* The arguments of kernels do not count for the user, they only keep the memory. The kernel that has the last
+     * reference cannot go away before this thread is done, so mem is still valid */
+    if (left == kernel_refs) run_destructor_callbacks(mem);
+    return;
+  }
 #ifdef HAS_GL_EGL
   if (UNLIKELY(IS_GL_IMAGE(mem))) {
     cl_mem_gl_delete(cl_mem_gl_image(mem));
   }
 #endif
 
-  /* First, call all the callbacks registered by user. */
-  while (!list_empty(&mem->dstr_cb_head)) {
-    cb = list_entry(mem->dstr_cb_head.head_node.n, _cl_mem_dstr_cb, node);
-    list_node_del(&cb->node);
-    cb->pfn_notify(mem, cb->user_data);
-    free(cb);
-  }
+  run_destructor_callbacks(mem);
 
   if (IS_IMAGE(mem)) {
     cl_mem_delete(cl_mem_image(mem)->buffer_1d);
@@ -918,6 +939,7 @@ void cl_mem_delete(cl_mem mem) {
   }
 
   free(mem->mapped_ptr);
+  free(mem->properties.list);
 
   /* Iff we are sub, do nothing for bo release. */
   if (mem->type == CL_MEM_SUBBUFFER_TYPE) {

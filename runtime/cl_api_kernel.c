@@ -23,6 +23,8 @@
 #include "cl_kernel.h"
 #include "cl_ndrange.h"
 #include "cl_context.h"
+#include "cl_device_id.h"
+#include "cl_utils.h"
 #include "cl_program.h"
 #include "CL/cl.h"
 #include <stdlib.h>
@@ -80,13 +82,14 @@ static size_t cl_group_size_score(size_t group_size, size_t simd) {
 
 /* Small groups are slow, in the worst case (a prime global size) they have one
    item. Look for a better divisor of the largest dimension. If there is none,
-   use groups of 64 and one smaller group at the end, clEnqueueNDRangeKernel can
-   already split the range like that. The second batch costs about 40 us. */
-static size_t cl_improve_local_size(cl_uint work_dim, const size_t *global, size_t *local, size_t group_size,
-                                    size_t simd) {
+   use groups of 64 and one smaller group at the end if the kernel allows that.
+   The second batch costs about 40 us. */
+static void cl_improve_local_size(cl_uint work_dim, const size_t *global, size_t *local, size_t group_size, size_t simd,
+                                  size_t max_size, bool allows_rest) {
   size_t j, rest, best, best_score, items = 1;
   cl_uint i, d = 0;
 
+  max_size = MIN(max_size, 256);
   for (i = 0; i < work_dim; i++) {
     items *= global[i];
     if (global[i] > global[d]) d = i;
@@ -94,20 +97,101 @@ static size_t cl_improve_local_size(cl_uint work_dim, const size_t *global, size
   rest = group_size / local[d];
   best = local[d];
   best_score = cl_group_size_score(group_size, simd);
-  if (best_score >= 90) return group_size;
+  if (best_score >= 90) return;
 
   for (j = 64; j > 0; j--) {
-    if (global[d] % j == 0 && j * rest <= 256 && cl_group_size_score(j * rest, simd) > best_score) {
+    if (global[d] % j == 0 && j * rest <= max_size && cl_group_size_score(j * rest, simd) > best_score) {
       best = j;
       best_score = cl_group_size_score(j * rest, simd);
     }
   }
-  if ((best_score < 90 && items >= 16384) || (best_score < 45 && items >= 256)) {
+  if (allows_rest && ((best_score < 90 && items >= 16384) || (best_score < 45 && items >= 256))) {
     best = 64;
-    while (best > 1 && (best > global[d] || best * rest > 256)) best /= 2;
+    while (best > 1 && (best > global[d] || best * rest > max_size)) best /= 2;
   }
   local[d] = best;
-  return best * rest;
+}
+
+/* The work group for a user who does not want to choose */
+static void choose_local_size(cl_kernel kernel, cl_uint work_dim, const size_t *global_sz, size_t *local_sz) {
+  size_t max_dim = 64, max_group = 256, group = 1;
+
+  if (kernel->compile_wg_sz[0]) {
+    memcpy(local_sz, kernel->compile_wg_sz, sizeof(kernel->compile_wg_sz));
+    return;
+  }
+  local_sz[0] = local_sz[1] = local_sz[2] = 1;
+  if (kernel->vme) {
+    local_sz[0] = 16;
+    return;
+  }
+  max_group = MIN(max_group, cl_get_kernel_max_wg_sz(kernel));
+  max_dim = MIN(max_dim, max_group);
+  for (cl_uint i = 0; i < work_dim; i++) {
+    for (size_t j = max_dim; j > 1; j--) {
+      if (global_sz[i] % j == 0) {
+        local_sz[i] = j;
+        max_group /= j;
+        max_dim = MIN(max_dim, max_group);
+        break;
+      }
+    }
+    group *= local_sz[i];
+  }
+  cl_improve_local_size(work_dim, global_sz, local_sz, group, gbe_kernel_get_simd_width(kernel->opaque),
+                        cl_get_kernel_max_wg_sz(kernel), cl_kernel_allows_rest(kernel));
+}
+
+/* The checks of clEnqueueNDRangeKernel() and clGetKernelSuggestedLocalWorkSize() */
+static cl_int check_range(cl_command_queue queue, cl_kernel kernel, cl_uint work_dim, const size_t *offset,
+                          const size_t *global_sz) {
+  const size_t device_max = UINT32_MAX;
+
+  if (!CL_OBJECT_IS_COMMAND_QUEUE(queue)) return CL_INVALID_COMMAND_QUEUE;
+  if (!CL_OBJECT_IS_KERNEL(kernel)) return CL_INVALID_KERNEL;
+  if (queue->ctx != kernel->program->ctx) return CL_INVALID_CONTEXT;
+  if (work_dim == 0 || work_dim > 3) return CL_INVALID_WORK_DIMENSION;
+  if (kernel->vme && work_dim != 2) return CL_INVALID_WORK_DIMENSION;
+  for (cl_uint i = 0; global_sz && i < work_dim; ++i) {
+    if (global_sz[i] > device_max) return CL_INVALID_GLOBAL_WORK_SIZE;
+    if (offset && offset[i] > device_max - global_sz[i]) return CL_INVALID_GLOBAL_OFFSET;
+  }
+  for (cl_uint i = 0; i < kernel->arg_n; ++i)
+    if (!kernel->args[i].is_set) return CL_INVALID_KERNEL_ARGS;
+  return CL_SUCCESS;
+}
+
+static bool is_empty_range(cl_uint work_dim, const size_t *global_sz) {
+  for (cl_uint i = 0; global_sz && i < work_dim; ++i)
+    if (global_sz[i] == 0) return true;
+  return global_sz == NULL;
+}
+
+cl_int clGetKernelSuggestedLocalWorkSize(cl_command_queue command_queue, cl_kernel kernel, cl_uint work_dim,
+                                         const size_t *global_work_offset, const size_t *global_work_size,
+                                         size_t *suggested_local_work_size) {
+  size_t local_sz[3];
+  const cl_int err = check_range(command_queue, kernel, work_dim, global_work_offset, global_work_size);
+
+  if (err != CL_SUCCESS) return err;
+  if (is_empty_range(work_dim, global_work_size)) return CL_INVALID_GLOBAL_WORK_SIZE;
+  if (suggested_local_work_size == NULL) return CL_INVALID_VALUE;
+  choose_local_size(kernel, work_dim, global_work_size, local_sz);
+  memcpy(suggested_local_work_size, local_sz, work_dim * sizeof(size_t));
+  return CL_SUCCESS;
+}
+
+/* A command without work items */
+static cl_int enqueue_nothing(cl_command_queue queue, cl_uint num_events, const cl_event *wait_list, cl_event *event) {
+  cl_event marker = NULL;
+  const cl_int err = clEnqueueMarkerWithWaitList(queue, num_events, wait_list, &marker);
+  if (err != CL_SUCCESS) return err;
+  marker->event_type = CL_COMMAND_NDRANGE_KERNEL;
+  if (event)
+    *event = marker;
+  else
+    cl_event_delete(marker);
+  return CL_SUCCESS;
 }
 
 cl_int clEnqueueNDRangeKernel(cl_command_queue command_queue, cl_kernel kernel, cl_uint work_dim,
@@ -124,124 +208,45 @@ cl_int clEnqueueNDRangeKernel(cl_command_queue command_queue, cl_kernel kernel, 
   cl_int event_status;
 
   do {
-    if (!CL_OBJECT_IS_COMMAND_QUEUE(command_queue)) {
-      err = CL_INVALID_COMMAND_QUEUE;
-      break;
-    }
-
-    if (!CL_OBJECT_IS_KERNEL(kernel)) {
-      err = CL_INVALID_KERNEL;
-      break;
-    }
-
-    /* Check number of dimensions we have */
-    if (UNLIKELY(work_dim == 0 || work_dim > 3)) {
-      err = CL_INVALID_WORK_DIMENSION;
-      break;
-    }
-
-    /* We need a work size per dimension */
-    if (UNLIKELY(global_work_size == NULL)) {
-      err = CL_INVALID_GLOBAL_WORK_SIZE;
-      break;
-    }
-
-    for (i = 0; i < work_dim; ++i) {
-      if (global_work_size[i] == 0) {
-        err = CL_INVALID_GLOBAL_WORK_SIZE;
-        break;
-      }
-      if (local_work_size != NULL && local_work_size[i] == 0) {
-        err = CL_INVALID_WORK_GROUP_SIZE;
-        break;
-      }
-    }
+    err = check_range(command_queue, kernel, work_dim, global_work_offset, global_work_size);
     if (err != CL_SUCCESS) break;
+    if (is_empty_range(work_dim, global_work_size))
+      return enqueue_nothing(command_queue, num_events_in_wait_list, event_wait_list, event);
 
     if (kernel->vme) {
-      if (work_dim != 2) {
-        err = CL_INVALID_WORK_DIMENSION;
-        break;
-      }
       if (local_work_size != NULL) {
         err = CL_INVALID_WORK_GROUP_SIZE;
         break;
       }
-    }
-
-    if (global_work_offset != NULL) {
-      for (i = 0; i < work_dim; ++i) {
-        if (UNLIKELY(global_work_offset[i] > (size_t)-1 - global_work_size[i])) {
-          err = CL_INVALID_GLOBAL_OFFSET;
-          break;
-        }
-      }
-      if (err != CL_SUCCESS) break;
-    }
-
-    /* Queue and kernel must share the same context */
-    assert(kernel->program);
-    if (command_queue->ctx != kernel->program->ctx) {
-      err = CL_INVALID_CONTEXT;
-      break;
-    }
-
-    if (local_work_size != NULL) {
-      for (i = 0; i < work_dim; ++i) fixed_local_sz[i] = local_work_size[i];
-    } else {
-      if (kernel->vme) {
-        fixed_local_sz[0] = 16;
-        fixed_local_sz[1] = 1;
-      } else {
-        uint j, maxDimSize = 64 /* from 64? */, maxGroupSize = 256; //MAX_WORK_GROUP_SIZE may too large
-        size_t realGroupSize = 1;
-        for (i = 0; i < work_dim; i++) {
-          for (j = maxDimSize; j > 1; j--) {
-            if (global_work_size[i] % j == 0 && j <= maxGroupSize) {
-              fixed_local_sz[i] = j;
-              maxGroupSize = maxGroupSize / j;
-              maxDimSize = maxGroupSize > maxDimSize ? maxDimSize : maxGroupSize;
-              break; //choose next work_dim
-            }
-          }
-          realGroupSize *= fixed_local_sz[i];
-        }
-
-        if (!kernel->compile_wg_sz[0])
-          realGroupSize = cl_improve_local_size(work_dim, global_work_size, fixed_local_sz, realGroupSize,
-                                                gbe_kernel_get_simd_width(kernel->opaque));
-
-        //in a loop of conformance test (such as test_api repeated_setup_cleanup), in each loop:
-        //create a new context, a new command queue, and uses 'globalsize[0]=1000, localsize=NULL' to enqueu kernel
-        //it triggers the following message for many times.
-        //to avoid too many messages, only print it for the first time of the process.
-        //just use static variable since it doesn't matter to print a few times at multi-thread case.
-        static int warn_no_good_localsize = 1;
-        if (realGroupSize % 8 != 0 && warn_no_good_localsize) {
-          warn_no_good_localsize = 0;
-          DEBUGP("unable to find good values for local_work_size[i], please provide\n"
-                 " local_work_size[] explicitly, you can find good values with\n"
-                 " trial-and-error method.");
-        }
-      }
-    }
-
-    if (kernel->vme) {
       fixed_global_sz[0] = (global_work_size[0] + 15) / 16 * 16;
       fixed_global_sz[1] = (global_work_size[1] + 15) / 16;
     } else {
       for (i = 0; i < work_dim; ++i) fixed_global_sz[i] = global_work_size[i];
     }
+    for (i = 0; global_work_offset != NULL && i < work_dim; ++i) fixed_global_off[i] = global_work_offset[i];
 
-    if (global_work_offset != NULL)
-      for (i = 0; i < work_dim; ++i) fixed_global_off[i] = global_work_offset[i];
-
-    if (kernel->compile_wg_sz[0] || kernel->compile_wg_sz[1] || kernel->compile_wg_sz[2]) {
-      if (fixed_local_sz[0] != kernel->compile_wg_sz[0] || fixed_local_sz[1] != kernel->compile_wg_sz[1] ||
-          fixed_local_sz[2] != kernel->compile_wg_sz[2]) {
+    if (local_work_size != NULL) {
+      for (i = 0; i < work_dim; ++i) {
+        fixed_local_sz[i] = local_work_size[i];
+        if (local_work_size[i] == 0)
+          err = CL_INVALID_WORK_GROUP_SIZE;
+        else if (local_work_size[i] > command_queue->ctx->device->max_work_group_size)
+          err = CL_INVALID_WORK_ITEM_SIZE;
+        else if (kernel->program->uniform_groups && fixed_global_sz[i] % local_work_size[i])
+          err = CL_INVALID_WORK_GROUP_SIZE;
+        if (err != CL_SUCCESS) break;
+      }
+      if (err != CL_SUCCESS) break;
+      if (kernel->compile_wg_sz[0] && memcmp(fixed_local_sz, kernel->compile_wg_sz, sizeof(fixed_local_sz)) != 0) {
         err = CL_INVALID_WORK_GROUP_SIZE;
         break;
       }
+    } else {
+      choose_local_size(kernel, work_dim, global_work_size, fixed_local_sz);
+      for (i = 0; i < 3; ++i)
+        if (kernel->program->uniform_groups && kernel->compile_wg_sz[0] && fixed_global_sz[i] % fixed_local_sz[i])
+          err = CL_INVALID_WORK_GROUP_SIZE;
+      if (err != CL_SUCCESS) break;
     }
 
     err = cl_event_check_waitlist(num_events_in_wait_list, event_wait_list, event, command_queue->ctx);

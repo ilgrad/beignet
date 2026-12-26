@@ -49,6 +49,7 @@ typedef struct _cl_command_queue {
   cl_int barrier_events_num;         /* Number of Non-complete user events */
   cl_int barrier_events_size;        /* The size of array that wait_events point to */
   cl_command_queue_properties props; /* Queue properties */
+  cl_property_list properties;       /* of clCreateCommandQueueWithProperties() */
 } _cl_command_queue;
 
 #define CL_OBJECT_COMMAND_QUEUE_MAGIC 0x83650a12b79ce4efLL

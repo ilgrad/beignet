@@ -62,6 +62,8 @@ extern cl_int cl_get_kernel_workgroup_info(cl_kernel kernel, cl_device_id device
 extern cl_int cl_get_kernel_subgroup_info(cl_kernel kernel, cl_device_id device, cl_kernel_sub_group_info param_name,
                                           size_t input_value_size, const void *input_value, size_t param_value_size,
                                           void *param_value, size_t *param_value_size_ret);
+/* Nanoseconds in the time of the events, 0 is an error */
+extern cl_ulong cl_device_get_timestamp(void);
 extern size_t cl_get_kernel_max_wg_sz(cl_kernel);
 
 /* CL_SUCCESS or CL_INVALID_DEVICE */

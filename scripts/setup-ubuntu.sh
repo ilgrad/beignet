@@ -20,7 +20,7 @@ packages=("clang-$llvm" "clang-format-$llvm" "libclang-$llvm-dev" "llvm-$llvm-de
 apt-get update -q
 apt-get install -qy --no-install-recommends "${packages[@]}" \
   cmake file git g++-14 ninja-build pkg-config python3 xz-utils \
-  opencl-c-headers libdrm-dev libedit-dev libegl-dev libgl-dev libzstd-dev zlib1g-dev
+  libdrm-dev libedit-dev libegl-dev libgl-dev libzstd-dev zlib1g-dev
 
 # The packages of LLVM 24 forget this program (December 2026), and CMake insists on it
 lsp=/usr/lib/llvm-$llvm/bin/cir-lsp-server

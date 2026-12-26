@@ -33,7 +33,7 @@ static void runtime_uneven_groups_out_of_order(void) {
   cl_int err;
   cl_event filled, done;
   std::vector<cl_uint> r(n);
-  OCL_CREATE_KERNEL("runtime_api_edges");
+  OCL_CALL(cl_kernel_init, "runtime_api_edges.cl", "runtime_api_edges", "-cl-std=CL3.0");
   OCL_CREATE_BUFFER(buf[0], 0, n * 4, NULL);
   OCL_SET_ARG(0, sizeof(cl_mem), &buf[0]);
   cl_command_queue q = clCreateCommandQueue(ctx, device, CL_QUEUE_OUT_OF_ORDER_EXEC_MODE_ENABLE, &err);
@@ -63,8 +63,8 @@ static void runtime_error_codes(void) {
   OCL_ASSERT(clGetKernelWorkGroupInfo(kernel, device, CL_KERNEL_WORK_GROUP_SIZE, sizeof(big), &big, NULL) ==
              CL_SUCCESS);
   big *= 2;
-  OCL_ASSERT(clEnqueueNDRangeKernel(queue, kernel, 1, NULL, &big, &big, 0, NULL, NULL) == CL_INVALID_WORK_GROUP_SIZE);
-  OCL_ASSERT(clEnqueueNDRangeKernel(queue, kernel, 1, NULL, &zero, NULL, 0, NULL, NULL) == CL_INVALID_GLOBAL_WORK_SIZE);
+  OCL_ASSERT(clEnqueueNDRangeKernel(queue, kernel, 1, NULL, &big, &big, 0, NULL, NULL) == CL_INVALID_WORK_ITEM_SIZE);
+  OCL_ASSERT(clEnqueueNDRangeKernel(queue, kernel, 1, NULL, &zero, NULL, 0, NULL, NULL) == CL_SUCCESS);
   OCL_ASSERT(clEnqueueNDRangeKernel(queue, kernel, 1, NULL, &one, &zero, 0, NULL, NULL) == CL_INVALID_WORK_GROUP_SIZE);
 
   /* overlapping copies, also through parts of the buffer */

@@ -70,6 +70,7 @@ void cl_command_queue_delete(cl_command_queue queue) {
   cl_command_queue_destroy_enqueue(queue);
 
   free(queue->barrier_events);
+  free(queue->properties.list);
   CL_OBJECT_DESTROY_BASE(queue);
   free(queue);
 }

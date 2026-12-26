@@ -21,7 +21,7 @@ instruction selection → registers → machine code → `clEnqueueNDRangeKernel
 
 C++23, CMake 3.28, Ninja and LLVM 23 or newer. On Ubuntu `sudo scripts/setup-ubuntu.sh` installs everything, on Fedora:
 
-    sudo dnf install clang-devel llvm-devel cmake ninja-build libdrm-devel mesa-libGL-devel mesa-libEGL-devel zlib-devel libzstd-devel libedit-devel opencl-headers
+    sudo dnf install clang-devel llvm-devel cmake ninja-build libdrm-devel mesa-libGL-devel mesa-libEGL-devel zlib-devel libzstd-devel libedit-devel
 
 Then choose a preset:
 

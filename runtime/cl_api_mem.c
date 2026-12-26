@@ -34,6 +34,7 @@ cl_int clSetMemObjectDestructorCallback(cl_mem memobj, void(CL_CALLBACK *pfn_not
 
 cl_int clGetMemObjectInfo(cl_mem memobj, cl_mem_info param_name, size_t param_value_size, void *param_value,
                           size_t *param_value_size_ret) {
+  const cl_bool no_svm = CL_FALSE;
   const void *src_ptr = NULL;
   size_t src_size = 0;
   cl_mem_object_type type;
@@ -77,7 +78,7 @@ cl_int clGetMemObjectInfo(cl_mem memobj, cl_mem_info param_name, size_t param_va
     src_size = sizeof(cl_uint);
     break;
   case CL_MEM_REFERENCE_COUNT: {
-    ref = CL_OBJECT_GET_REF(memobj);
+    ref = CL_OBJECT_GET_REF(memobj) - __atomic_load_n(&memobj->kernel_refs, __ATOMIC_SEQ_CST);
     src_ptr = &ref;
     src_size = sizeof(cl_int);
     break;
@@ -112,6 +113,14 @@ cl_int clGetMemObjectInfo(cl_mem memobj, cl_mem_info param_name, size_t param_va
     src_size = sizeof(size_t);
     break;
   }
+  case CL_MEM_USES_SVM_POINTER:
+    src_ptr = &no_svm;
+    src_size = sizeof(no_svm);
+    break;
+  case CL_MEM_PROPERTIES:
+    src_ptr = memobj->properties.list;
+    src_size = memobj->properties.size;
+    break;
   default: return CL_INVALID_VALUE;
   }
 

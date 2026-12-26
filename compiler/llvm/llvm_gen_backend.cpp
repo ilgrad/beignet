@@ -2723,6 +2723,7 @@ void GenWriter::regAllocateCallInst(CallInst &I) {
   case GEN_OCL_GET_WORK_DIM: regTranslator.newScalarProxy(ir::ocl::workdim, dst); break;
   case GEN_OCL_FBH:
   case GEN_OCL_FBL:
+  case GEN_OCL_BFREV:
   case GEN_OCL_CBIT:
   case GEN_OCL_RSQ:
   case GEN_OCL_RCP:
@@ -2764,6 +2765,7 @@ void GenWriter::regAllocateCallInst(CallInst &I) {
   case GEN_OCL_FORCE_SIMD8:
   case GEN_OCL_FORCE_SIMD16:
   case GEN_OCL_BARRIER: ctx.getFunction().setUseSLM(true); break;
+  case GEN_OCL_FENCE: break;
   case GEN_OCL_WRITE_IMAGE_I:
   case GEN_OCL_WRITE_IMAGE_UI:
   case GEN_OCL_WRITE_IMAGE_F: break;
@@ -3537,6 +3539,7 @@ void GenWriter::emitCallInst(CallInst &I) {
 
       switch (genIntrinsicID) {
       case GEN_OCL_FBH: this->emitUnaryCallInst(I, ir::OP_FBH, ir::TYPE_U32); break;
+      case GEN_OCL_BFREV: this->emitUnaryCallInst(I, ir::OP_BFREV, ir::TYPE_U32); break;
       case GEN_OCL_FBL: this->emitUnaryCallInst(I, ir::OP_FBL, ir::TYPE_U32); break;
       case GEN_OCL_CBIT: this->emitUnaryCallInst(I, ir::OP_CBIT, getUnsignedType(ctx, (*AI)->getType())); break;
       case GEN_OCL_ABS: {
@@ -3641,6 +3644,7 @@ void GenWriter::emitCallInst(CallInst &I) {
         ctx.SYNC(syncFlag);
         break;
       }
+      case GEN_OCL_FENCE: ctx.SYNC(ir::SYNC_GLOBAL_READ_FENCE | ir::SYNC_GLOBAL_WRITE_FENCE); break;
       case GEN_OCL_ATOMIC_ADD0:
       case GEN_OCL_ATOMIC_ADD1: this->emitAtomicInst(I, ir::ATOMIC_OP_ADD); break;
       case GEN_OCL_ATOMIC_SUB0:

@@ -17,7 +17,7 @@ static void check(uint32_t n, uint32_t group) {
 
 static void compiler_uneven_group(void) {
   const uint32_t n = 1009;
-  OCL_CREATE_KERNEL("compiler_uneven_group");
+  OCL_CALL(cl_kernel_init, "compiler_uneven_group.cl", "compiler_uneven_group", "-cl-std=CL3.0");
   OCL_CREATE_BUFFER(buf[0], 0, n * sizeof(cl_uint4), NULL);
   OCL_SET_ARG(0, sizeof(cl_mem), &buf[0]);
 

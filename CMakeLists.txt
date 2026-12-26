@@ -35,7 +35,6 @@ find_package(Clang REQUIRED CONFIG HINTS "${LLVM_DIR}/../clang")
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 find_package(Threads REQUIRED)
 find_package(PkgConfig REQUIRED)
-find_path(OPENCL_HEADERS CL/cl_icd.h REQUIRED)
 pkg_check_modules(DRM REQUIRED IMPORTED_TARGET libdrm libdrm_intel)
 pkg_check_modules(GL IMPORTED_TARGET gl egl) # for cl_khr_gl_sharing
 message(STATUS "LLVM ${LLVM_PACKAGE_VERSION} in ${LLVM_DIR}")
@@ -46,7 +45,7 @@ target_compile_options(beignet_flags INTERFACE -Wall $<$<BOOL:${BEIGNET_WERROR}>
 target_compile_definitions(beignet_flags INTERFACE
   _GNU_SOURCE GEN7_SAMPLER_CLAMP_BORDER_WORKAROUND
   GBE_DEBUG=$<IF:$<CONFIG:Debug,RelWithDebInfo>,1,0>)
-target_include_directories(beignet_flags INTERFACE include "${OPENCL_HEADERS}")
+target_include_directories(beignet_flags INTERFACE include)
 if(BEIGNET_SANITIZE)
   target_compile_options(beignet_flags INTERFACE -fsanitize=address,undefined -fno-omit-frame-pointer)
   target_link_options(beignet_flags INTERFACE -fsanitize=address,undefined)
