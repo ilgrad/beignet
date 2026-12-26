@@ -419,11 +419,11 @@ class GenWriter : public FunctionPass, public InstVisitor<GenWriter> {
   // map printf pointer source to bti
   int printfBti;
   uint32_t printfNum;
+  uint32_t globalMemoryBti = 0; //!< surface with all of the memory, 0 if not needed
   // map ptr to its bti register
   map<Value *, Value *> BtiValueMap;
   // map ptr to it's base
   map<Value *, Value *> pointerBaseMap;
-  SetVector<Value *> addrStoreInst;
   typedef map<Value *, Value *>::iterator PtrBaseMapIter;
   /*! We visit each function twice. Once to allocate the registers and once to
      *  emit the Gen IR instructions
@@ -483,15 +483,15 @@ public:
     BtiMap.clear();
     BtiValueMap.clear();
     pointerBaseMap.clear();
-    addrStoreInst.clear();
     // Reset for next function
     btiBase = BTI_RESERVED_NUM;
     printfBti = -1;
+    globalMemoryBti = 0;
     return false;
   }
   /*! Given a possible pointer value, find out the interested escape like
         load/store or atomic instruction */
-  void findPointerEscape(Value *ptr, SetVector<Value *> &mixedPtr, bool recordMixed, std::vector<Value *> &revisit);
+  void findPointerEscape(Value *ptr, SetVector<Value *> &mixedPtr, bool recordMixed);
   /*! For all possible pointers, GlobalVariable, function pointer argument,
         alloca instruction, find their pointer escape points */
   void analyzePointerOrigin(Function &F);
@@ -506,8 +506,6 @@ public:
   /*! offset of an address from its surface base, false if unknown */
   bool getOffsetFromBase(Value *ptr, Value *base, ir::Register &offset);
   Value *getPointerBase(Value *ptr);
-  void processPointerArray(Value *ptr, Value *bti, Value *base);
-  void handleStoreLoadAddress(Function &F);
   virtual bool doFinalization(Module &M) { return false; }
   /*! handle global variable register allocation (local, constant space) */
   void allocateGlobalVariableRegister(Function &F);
@@ -671,14 +669,9 @@ bool isMixedPoint(Value *val, SmallVector<Value *, 4> &pointers) {
   return false;
 }
 
-void GenWriter::findPointerEscape(Value *ptr, SetVector<Value *> &mixedPtr, bool bFirstPass,
-                                  std::vector<Value *> &revisit) {
+void GenWriter::findPointerEscape(Value *ptr, SetVector<Value *> &mixedPtr, bool bFirstPass) {
   std::vector<Value *> workList;
   std::set<Value *> visited;
-  // loadInst result maybe used as pointer
-  std::set<LoadInst *> ptrCandidate;
-
-  bool isPointerArray = false;
   if (ptr->use_empty()) return;
 
   workList.push_back(ptr);
@@ -752,37 +745,6 @@ void GenWriter::findPointerEscape(Value *ptr, SetVector<Value *> &mixedPtr, bool
         }
       }
 
-      // pointer address is used as the ValueOperand in store instruction, should be skipped
-      if (StoreInst *store = dyn_cast<StoreInst>(theUser)) {
-        if (store->getValueOperand() == work) {
-          addrStoreInst.insert(store);
-          Value *pointerOperand = store->getPointerOperand();
-          // check whether the pointerOperand already visited or not,
-          // if not visited, then we need to record all the loadInst
-          // on the origin of pointerOperand
-          // if visited, that is the origin of the pointerOperand already
-          // traversed, we need to the traverse again to record all the LoadInst
-          PtrOrigMapIter pointerOpIter = pointerOrigMap.find(pointerOperand);
-          bool pointerVisited = pointerOpIter != pointerOrigMap.end();
-          if (pointerVisited) {
-            revisit.push_back((*pointerOpIter).second[0]);
-          }
-
-          PtrOrigMapIter ptrIter = pointerOrigMap.find(work);
-          if (ptrIter == pointerOrigMap.end()) {
-            // create new one
-            SmallVector<Value *, 4> pointers;
-            pointers.push_back(ptr);
-            pointerOrigMap.insert(std::make_pair(work, pointers));
-          } else {
-            // update the pointer source here,
-            if ((!isa<SelectInst>(work) && !isa<PHINode>(work))) (*ptrIter).second[0] = ptr;
-          }
-
-          continue;
-        }
-      }
-
       visited.insert(theUser);
 
       if (isa<LoadInst>(theUser) || isa<StoreInst>(theUser) || isa<CallInst>(theUser)) {
@@ -792,15 +754,9 @@ void GenWriter::findPointerEscape(Value *ptr, SetVector<Value *> &mixedPtr, bool
         }
         Value *pointer = NULL;
         if (isa<LoadInst>(theUser)) {
-          ptrCandidate.insert(cast<LoadInst>(theUser));
           pointer = dyn_cast<LoadInst>(theUser)->getPointerOperand();
         } else if (isa<StoreInst>(theUser)) {
           pointer = dyn_cast<StoreInst>(theUser)->getPointerOperand();
-          // Check whether we have stored a address to this pointer
-          // if yes, we need to traverse the ptrCandidate, as they are loaded pointers
-          if (addrStoreInst.count(theUser)) {
-            isPointerArray = true;
-          }
         } else if (isa<CallInst>(theUser)) {
           // atomic/read(write)image
           CallInst *ci = dyn_cast<CallInst>(theUser);
@@ -830,13 +786,6 @@ void GenWriter::findPointerEscape(Value *ptr, SetVector<Value *> &mixedPtr, bool
     }
   }
 
-  if (isPointerArray) {
-    GBE_ASSERT((isa<AllocaInst>(ptr) || ptrCandidate.empty()) && "storing/loading pointers only support private array");
-    for (auto x : ptrCandidate) {
-      revisit.push_back(x);
-    }
-  }
-  ptrCandidate.clear();
 }
 
 bool GenWriter::isSingleBti(Value *Val) {
@@ -1070,6 +1019,12 @@ unsigned GenWriter::getNewBti(Value *origin, bool force) {
   return new_bti;
 }
 
+/*! The result of __gen_ocl_global_pointer() */
+static bool isGlobalPointer(const Value *value) {
+  const auto *call = dyn_cast<CallInst>(value);
+  return call && call->getCalledFunction() && call->getCalledFunction()->getName() == "__gen_ocl_global_pointer";
+}
+
 void GenWriter::assignBti(Function &F) {
   for (GlobalVariable &v : const_cast<Module *>(TheModule)->globals()) {
     if (!v.isConstantUsed()) continue;
@@ -1108,88 +1063,18 @@ void GenWriter::assignBti(Function &F) {
       BtiMap.insert(std::make_pair(ai, BTI_PRIVATE));
     }
   }
-}
 
-void GenWriter::processPointerArray(Value *ptr, Value *bti, Value *base) {
-  std::vector<Value *> workList;
-  std::set<Value *> visited;
-
-  if (ptr->use_empty()) return;
-
-  workList.push_back(ptr);
-
-  for (unsigned i = 0; i < workList.size(); i++) {
-    Value *work = workList[i];
-    if (work->use_empty()) continue;
-
-    for (Value::use_iterator iter = work->use_begin(); iter != work->use_end(); ++iter) {
-      // After LLVM 3.5, use_iterator points to 'Use' instead of 'User',
-      // which is more straightforward.
-      User *theUser = iter->getUser();
-      if (visited.find(theUser) != visited.end()) continue;
-
-      visited.insert(theUser);
-
-      if (isa<LoadInst>(theUser) || isa<StoreInst>(theUser) || isa<CallInst>(theUser)) {
-        if (isa<CallInst>(theUser)) {
-          Function *F = dyn_cast<CallInst>(theUser)->getCalledFunction();
-          if (!F || F->getIntrinsicID() != 0) continue;
-        }
-        bool isLoad;
-        Value *pointerOp;
-
-        IRBuilder<> Builder(cast<Instruction>(theUser)->getParent());
-        if (isa<LoadInst>(theUser)) {
-          pointerOp = dyn_cast<LoadInst>(theUser)->getPointerOperand();
-          isLoad = true;
-        } else {
-          pointerOp = dyn_cast<StoreInst>(theUser)->getPointerOperand();
-          isLoad = false;
-        }
-        Builder.SetInsertPoint(cast<Instruction>(theUser));
-
-        Type *ptyTy = Type::getInt32Ty(ptr->getContext());
-        Value *v1 = Builder.CreatePtrToInt(pointerOp, ptyTy);
-
-        Value *v2 = Builder.CreatePtrToInt(getSinglePointerOrigin(pointerOp), ptyTy);
-        Value *v3 = Builder.CreatePtrToInt(base, ptyTy);
-        Value *v4 = Builder.CreatePtrToInt(bti, ptyTy);
-        // newLocBase = (pointer - origin) + base_start
-        Value *diff = Builder.CreateSub(v1, v2);
-        Value *newLocBase = Builder.CreateAdd(v3, diff);
-        newLocBase = Builder.CreateIntToPtr(newLocBase, PointerType::get(ptr->getContext(), 0));
-        // newLocBti = (pointer - origin) + bti_start
-        Value *newLocBti = Builder.CreateAdd(v4, diff);
-        newLocBti = Builder.CreateIntToPtr(newLocBti, PointerType::get(ptr->getContext(), 0));
-
-        // later GenWriter instruction translation needs this map info
-        BtiValueMap.insert(
-            std::make_pair(newLocBti, ConstantInt::get(Type::getInt32Ty(ptr->getContext()), BTI_PRIVATE)));
-        pointerBaseMap.insert(
-            std::make_pair(newLocBti, ConstantPointerNull::get(cast<PointerType>(pointerOp->getType()))));
-
-        BtiValueMap.insert(
-            std::make_pair(newLocBase, ConstantInt::get(Type::getInt32Ty(ptr->getContext()), BTI_PRIVATE)));
-        pointerBaseMap.insert(
-            std::make_pair(newLocBase, ConstantPointerNull::get(cast<PointerType>(pointerOp->getType()))));
-
-        if (isLoad) {
-          Value *loadedBase = Builder.CreateLoad(Builder.getInt32Ty(), newLocBase);
-          Value *loadedBti = Builder.CreateLoad(Builder.getInt32Ty(), newLocBti);
-
-          BtiValueMap.insert(std::make_pair(theUser, loadedBti));
-          pointerBaseMap.insert(std::make_pair(theUser, loadedBase));
-        } else {
-          Value *valueOp = cast<StoreInst>(theUser)->getValueOperand();
-          Value *tmp = Builder.CreatePtrToInt(getPointerBase(valueOp), Type::getInt32Ty(ptr->getContext()));
-          Builder.CreateStore(tmp, newLocBase);
-          Builder.CreateStore(getBtiRegister(valueOp), newLocBti);
-        }
-      } else {
-        workList.push_back(theUser);
+  // Pointers without a known buffer share a surface with all of the memory
+  unsigned everything = 0;
+  for (Instruction &insn : instructions(F))
+    if (isGlobalPointer(&insn)) {
+      if (everything == 0) {
+        everything = getNewBti(&insn, true);
+        globalMemoryBti = everything;
       }
+      BtiMap.insert(std::make_pair(&insn, everything));
+      pointerBaseMap.insert(std::make_pair(&insn, ConstantPointerNull::get(PointerType::get(insn.getContext(), 1))));
     }
-  }
 }
 
 void GenWriter::analyzePointerOrigin(Function &F) {
@@ -1201,33 +1086,30 @@ void GenWriter::analyzePointerOrigin(Function &F) {
   // and update the sources correctly. For pointers reachable from mixed-pointer, we will set
   // its direct mixed-pointer parent as it's pointer origin.
 
-  std::vector<Value *> revisit;
   // GlobalVariable
   for (GlobalVariable &v : const_cast<Module *>(TheModule)->globals()) {
     if (!v.isConstantUsed()) continue;
-    findPointerEscape(&v, mixedPtr, true, revisit);
+    findPointerEscape(&v, mixedPtr, true);
   }
   // function argument
   for (Function::arg_iterator I = F.arg_begin(), E = F.arg_end(); I != E; ++I) {
     if (I->getType()->isPointerTy()) {
-      findPointerEscape(&*I, mixedPtr, true, revisit);
+      findPointerEscape(&*I, mixedPtr, true);
     }
   }
   // alloca
   BasicBlock &bb = F.getEntryBlock();
   for (BasicBlock::iterator iter = bb.begin(), iterE = bb.end(); iter != iterE; ++iter) {
     if (AllocaInst *ai = dyn_cast<AllocaInst>(iter)) {
-      findPointerEscape(ai, mixedPtr, true, revisit);
+      findPointerEscape(ai, mixedPtr, true);
     }
   }
-  // storing/loading pointer would introduce revisit
-  for (size_t i = 0; i < revisit.size(); ++i) {
-    findPointerEscape(revisit[i], mixedPtr, true, revisit);
-  }
+  for (Instruction &insn : instructions(F))
+    if (isGlobalPointer(&insn)) findPointerEscape(&insn, mixedPtr, true);
 
   // the second pass starts from mixed pointer
   for (Value *value : mixedPtr) {
-    findPointerEscape(value, mixedPtr, false, revisit);
+    findPointerEscape(value, mixedPtr, false);
   }
 
   for (Value *value : mixedPtr) {
@@ -1236,36 +1118,6 @@ void GenWriter::analyzePointerOrigin(Function &F) {
 
   for (Value *value : mixedPtr) {
     getPointerBase(value);
-  }
-  handleStoreLoadAddress(F);
-}
-void GenWriter::handleStoreLoadAddress(Function &F) {
-  std::set<Value *> processed;
-  for (Value *value : addrStoreInst) {
-    StoreInst *store = cast<StoreInst>(value);
-    Value *pointerOp = store->getPointerOperand();
-    Value *base = getSinglePointerOrigin(pointerOp);
-    if (processed.find(base) != processed.end()) {
-      continue;
-    }
-    processed.insert(base);
-
-    if (!isa<AllocaInst>(base)) continue;
-
-    Value *ArraySize = cast<AllocaInst>(base)->getArraySize();
-
-    BasicBlock &entry = F.getEntryBlock();
-    BasicBlock::iterator bbIter = entry.begin();
-    while (isa<AllocaInst>(bbIter)) ++bbIter;
-
-    IRBuilder<> Builder(&entry);
-    Builder.SetInsertPoint(&*bbIter);
-
-    Type *AITy = cast<AllocaInst>(base)->getAllocatedType();
-    Value *btiArray = Builder.CreateAlloca(AITy, ArraySize, base->getName() + ".bti");
-    Value *pointerBaseArray = Builder.CreateAlloca(AITy, ArraySize, base->getName() + ".pointer-base");
-
-    processPointerArray(base, btiArray, pointerBaseArray);
   }
 }
 
@@ -2118,6 +1970,7 @@ void GenWriter::emitFunction(Function &F) {
   }
 
   ctx.startFunction(F.getName().str());
+  ctx.getFunction().setGlobalMemoryBti(globalMemoryBti);
 
   ir::Function &fn = ctx.getFunction();
   this->regTranslator.clear();
@@ -2844,6 +2697,8 @@ void GenWriter::regAllocateCallInst(CallInst &I) {
   case GEN_OCL_CONV_F32_TO_F16:
   case GEN_OCL_SIMD_ANY:
   case GEN_OCL_SIMD_ALL:
+  case GEN_OCL_POINTER_BITS:
+  case GEN_OCL_GLOBAL_POINTER:
   case GEN_OCL_SIMD_SIZE:
   case GEN_OCL_READ_TM:
   case GEN_OCL_REGION:
@@ -4036,6 +3891,8 @@ void GenWriter::emitCallInst(CallInst &I) {
         printfNum++;
         break;
       }
+      case GEN_OCL_POINTER_BITS:
+      case GEN_OCL_GLOBAL_POINTER: ctx.MOV(ir::TYPE_U32, getRegister(&I), getRegister(*AI)); break;
       case GEN_OCL_SIMD_SIZE: {
         const ir::Register dst = this->getRegister(&I);
         ctx.ALU0(ir::OP_SIMD_SIZE, getType(ctx, I.getType()), dst);
@@ -4171,10 +4028,10 @@ void GenWriter::emitAllocaInst(AllocaInst &I) {
   // below code assume align is power of 2
   GBE_ASSERT(align && (align & (align - 1)) == 0);
 
-  // align the stack pointer according to data alignment
-  if (align > 1) {
-    uint32_t prevStackPtr = ctx.getFunction().getStackSize();
-    uint32_t step = ((prevStackPtr + (align - 1)) & ~(align - 1)) - prevStackPtr;
+  // align the stack pointer according to data alignment. Nothing is at address 0, that is NULL
+  {
+    const uint32_t prevStackPtr = ctx.getFunction().getStackSize();
+    const uint32_t step = prevStackPtr == 0 ? std::max(align, 4u) : alignUp(prevStackPtr, align) - prevStackPtr;
     if (step != 0) {
       const ir::Type pointerTy = getType(pointerFamily);
       const ir::ImmediateIndex stepImm = ctx.newImmediate(ir::Immediate(uint32_t(step)));

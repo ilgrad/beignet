@@ -766,7 +766,7 @@ void GenEncoder::FENCE(GenRegister dst) {
   GenNativeInstruction *insn = this->next(GEN_OPCODE_SEND);
   this->setHeader(insn);
   this->setDst(insn, dst);
-  this->setSrc0(insn, dst);
+  this->setSrc0(insn, GenRegister::ud8grf(0, 0)); // the header of the thread
   this->setSrc1(insn, GenRegister::immud(0));
   setMessageDescriptor(insn, GEN_SFID_DATAPORT_DATA, 1, 1, 1);
   insn->bits3.gen7_memory_fence.msg_type = GEN_MEM_FENCE;

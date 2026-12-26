@@ -1874,8 +1874,14 @@ void GenContext::emitBarrierInstruction(const SelectionInstruction &insn) {
   const GenRegister barrierId = ra->genReg(GenRegister::ud1grf(ir::ocl::barrierid));
 
   if (barrierType & ir::SYNC_GLOBAL_READ_FENCE) {
-    p->FENCE(fenceDst);
-    p->MOV(fenceDst, fenceDst);
+    p->push();
+    p->curr.execWidth = 8;
+    p->curr.physicalFlag = 0;
+    p->curr.predicate = GEN_PREDICATE_NONE;
+    p->curr.noMask = 1;
+    p->FENCE(GenRegister::retype(fenceDst, GEN_TYPE_UD));
+    p->MOV(GenRegister::retype(fenceDst, GEN_TYPE_UD), GenRegister::retype(fenceDst, GEN_TYPE_UD)); // wait for it
+    p->pop();
   }
   if (!(barrierType & ir::SYNC_WORKGROUP_EXEC)) return;
   p->push();

@@ -32,6 +32,7 @@
 #include "llvm/IR/IRPrintingPasses.h"
 #include "llvm/Analysis/InlineCost.h"
 #include "llvm/Transforms/IPO/Inliner.h"
+#include "llvm/Transforms/Scalar/InferAddressSpaces.h"
 #include "llvm/Transforms/Scalar/LoopUnrollPass.h"
 #include "llvm/Transforms/Utils/LCSSA.h"
 #include "llvm/Transforms/Utils/LoopSimplify.h"
@@ -89,6 +90,12 @@ public:
   static void parse(PassBuilder &PB, ModulePassManager &MPM, const std::string &pipeline) {
     if (Error err = PB.parsePassPipeline(MPM, pipeline)) report_fatal_error(std::move(err));
   }
+  /*! Most generic pointers come from one kind of memory */
+  void inferAddressSpaces() {
+    run([](PassBuilder &, ModulePassManager &MPM) {
+      MPM.addPass(createModuleToFunctionPassAdaptor(InferAddressSpacesPass(4)));
+    });
+  }
   void inlineAll(void) {
     run([&](PassBuilder &, ModulePassManager &MPM) {
       MPM.addPass(ModuleInlinerWrapperPass(getInlineParams(mod.getContext(), 20000)));
@@ -110,11 +117,16 @@ private:
 
 static const char *instcombine = "instcombine<no-verify-fixpoint>";
 
-static void runModulePass(PassRunner &passes, bool optimize, bool strictMath) {
+static void runModulePass(PassRunner &passes, Module &mod, bool optimize, bool strictMath) {
   const std::string IC = instcombine;
   passes.opt("function(verify,simplifycfg,sroa<modify-cfg>,early-cse,lower-expect)");
 
-  passes.legacy({createIntrinsicLoweringPass()});
+  if (usesGenericPointers(mod)) {
+    passes.inlineAll();
+    passes.opt("function(sroa<modify-cfg>,early-cse," + IC + ")");
+    passes.inferAddressSpaces();
+  }
+  passes.legacy({createPreparePass(), createIntrinsicLoweringPass()});
   passes.inlineAll();
   passes.legacy({createStripAttributesPass(false), // Strip unsupported attributes and calling conventions.
                  createSamplerFixPass()});
@@ -191,12 +203,14 @@ bool llvmToGen(ir::Unit &unit, Module &module, bool optimize, bool strictMath, s
   mod.getContext().setDiagnosticHandler(std::make_unique<MessageCollector>(log, failed));
 
   PassRunner passes(mod);
-  runModulePass(passes, optimize, strictMath);
+  runModulePass(passes, mod, optimize, strictMath);
 
   passes.legacy({createIntrinsicLoweringPass(),
                  createStripAttributesPass(true)}); // Strip unsupported attributes and calling conventions.
   passes.inlineAll();
   passes.opt("function(sroa<modify-cfg>)");
+  if (usesGenericPointers(mod)) passes.inferAddressSpaces();
+  passes.legacy({createExpandConstantExprPass(), createLowerPointersPass()});
   passes.legacy({createLoadStoreOptimizationPass()});
   passes.opt(std::string("function(instsimplify,mem2reg") + (optimize ? ",gvn)" : ")"));
   passes.legacy({createPrintfParserPass(unit),

@@ -85,6 +85,9 @@ std::unique_ptr<llvm::Module> readSpirv(llvm::LLVMContext &context, std::string_
     return nullptr;
   }
   result->setTargetTriple(llvm::Triple("spir"));
+  if (llvm::Function *printf = result->getFunction("printf")) printf->setName("__gen_ocl_printf_stub");
+  for (llvm::Function &function : *result) // names are optional in SPIR-V, the library linker needs them
+    if (!function.hasName()) function.setName("unnamed_function");
   return result;
 }
 } /* namespace gbe */

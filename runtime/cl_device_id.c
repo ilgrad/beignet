@@ -257,6 +257,18 @@ cl_int cl_get_device_info(cl_device_id device, cl_device_info param_name, size_t
     VALUE(CL_DEVICE_NODE_MASK, cl_uint, 1)
     case CL_DEVICE_PCI_BUS_INFO_KHR: RETURN(&pci, sizeof(pci));
 
+    /* SPIR-V, compiler/llvm/spirv_reader.cpp reads it */
+    LIST(CL_DEVICE_SPIRV_EXTENDED_INSTRUCTION_SETS, char *, "OpenCL.std")
+    LIST(CL_DEVICE_SPIRV_EXTENSIONS, char *, "SPV_KHR_bit_instructions", "SPV_KHR_expect_assume",
+         "SPV_KHR_integer_dot_product", "SPV_KHR_linkonce_odr", "SPV_KHR_no_integer_wrap_decoration",
+         "SPV_KHR_subgroup_rotate")
+    LIST(CL_DEVICE_SPIRV_CAPABILITIES, cl_uint, 4 /* Addresses */, 5 /* Linkage */, 6 /* Kernel */, 7 /* Vector16 */,
+         8 /* Float16Buffer */, 10 /* Float64 */, 11 /* Int64 */, 13 /* ImageBasic */, 18 /* Groups */, 20 /* LiteralSampler */,
+         22 /* Int16 */, 38 /* GenericPointer */, 39 /* Int8 */, 43 /* Sampled1D */, 44 /* Image1D */, 46 /* SampledBuffer */,
+         58 /* SubgroupDispatch */, 65 /* GroupNonUniformShuffle */, 66 /* GroupNonUniformShuffleRelative */,
+         5629 /* ExpectAssumeKHR */, 6017 /* DotProductInput4x8Bit */, 6018 /* DotProductInput4x8BitPacked */,
+         6019 /* DotProduct */, 6025 /* BitInstructions */, 6026 /* GroupNonUniformRotateKHR */)
+
     /* Execution */
     VALUE(CL_DEVICE_MAX_COMPUTE_UNITS, cl_uint, gpu.max_compute_unit)
     VALUE(CL_DEVICE_MAX_CLOCK_FREQUENCY, cl_uint, 1000)
@@ -307,7 +319,7 @@ cl_int cl_get_device_info(cl_device_id device, cl_device_info param_name, size_t
 
     /* Pointers have 32 bits: no memory with the addresses of the processor */
     VALUE(CL_DEVICE_SVM_CAPABILITIES, cl_device_svm_capabilities, 0)
-    VALUE(CL_DEVICE_GENERIC_ADDRESS_SPACE_SUPPORT, cl_bool, CL_FALSE)
+    VALUE(CL_DEVICE_GENERIC_ADDRESS_SPACE_SUPPORT, cl_bool, CL_TRUE)
     VALUE(CL_DEVICE_MAX_GLOBAL_VARIABLE_SIZE, size_t, 0)
     VALUE(CL_DEVICE_GLOBAL_VARIABLE_PREFERRED_TOTAL_SIZE, size_t, 0)
     VALUE(CL_DEVICE_PIPE_SUPPORT, cl_bool, CL_FALSE)

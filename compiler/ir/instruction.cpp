@@ -2167,6 +2167,9 @@ DECL_EMIT_FUNCTION(STORE, StoreInstruction)
 
 // FENCE
 Instruction SYNC(uint32_t parameters) { return internal::SyncInstruction(parameters).convert(); }
+bool isBarrier(const Instruction &insn) {
+  return insn.getOpcode() == OP_SYNC && (cast<SyncInstruction>(insn).getParameters() & SYNC_WORKGROUP_EXEC);
+}
 
 Instruction READ_ARF(Type type, Register dst, ARFRegister arf) {
   return internal::ReadARFInstruction(type, dst, arf).convert();

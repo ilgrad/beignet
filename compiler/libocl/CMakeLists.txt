@@ -22,7 +22,7 @@ foreach(name IN ITEMS ocl ocl_types ocl_as ocl_float ocl_printf ocl_math_double)
          DEPENDS include/${name}.h)
 endforeach()
 foreach(name IN ITEMS ocl_workitem ocl_async ocl_sync ocl_memcpy ocl_memset ocl_misc ocl_geometric ocl_image
-                      ocl_work_group ocl_vload ocl_atom ocl_atomic ocl_bits)
+                      ocl_work_group ocl_vload ocl_atom ocl_atomic ocl_generic ocl_bits)
   list(APPEND headers ${name})
   list(APPEND sources "${CMAKE_CURRENT_SOURCE_DIR}/src/${name}.cl")
   output("${include}/${name}.h" COMMAND cat "${CMAKE_CURRENT_SOURCE_DIR}/include/${name}.h"
@@ -78,13 +78,13 @@ foreach(source IN LISTS sources)
   else()
     set(constants -cl-single-precision-constant)
   endif()
-  if(name STREQUAL "ocl_atomic")
+  if(name MATCHES "^ocl_(atomic|generic)$")
     set(standard CL3.1)
   else()
     set(standard CL1.2)
   endif()
   add_custom_command(OUTPUT "${work}/${name}.bc" COMMAND ${cc1} -cl-std=${standard} ${constants} -emit-llvm-bc -x cl "${source}" -o "${work}/${name}.bc"
-                     DEPENDS "${source}" ${headers} src/ocl_double.h COMMENT "Compiling ${name}.cl" VERBATIM)
+                     DEPENDS "${source}" ${headers} src/ocl_double.h src/ocl_generic_space.h COMMENT "Compiling ${name}.cl" VERBATIM)
 endforeach()
 list(APPEND bitcode "${CMAKE_CURRENT_SOURCE_DIR}/src/ocl_sampler.ll") # not possible in OpenCL C
 

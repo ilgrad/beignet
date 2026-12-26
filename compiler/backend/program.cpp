@@ -286,6 +286,7 @@ void Kernel::write(BinaryWriter &out) const {
   out.write(stackSize);
   out.write(scratchSize);
   out.write(useSLM);
+  out.write(globalMemoryBti);
   out.write(slmSize);
   out.write(compileWgSize);
   out.write(functionAttributes);
@@ -323,6 +324,7 @@ void Kernel::read(BinaryReader &in) {
   in.read(stackSize);
   in.read(scratchSize);
   in.read(useSLM);
+  in.read(globalMemoryBti);
   in.read(slmSize);
   in.read(compileWgSize);
   in.read(functionAttributes);

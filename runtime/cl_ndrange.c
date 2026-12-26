@@ -43,6 +43,8 @@ static void bind_buffers(cl_kernel k, cl_gpgpu gpgpu) {
     cl_gpgpu_bind_buf(gpgpu, mem->bo, gbe_kernel_get_curbe_offset(k->opaque, GBE_CURBE_KERNEL_ARGUMENT, i),
                       buffer_offset(mem), mem->size, gbe_kernel_get_arg_bti(k->opaque, i));
   }
+  const uint32_t everything = gbe_kernel_get_global_memory_bti(k->opaque);
+  if (everything) cl_gpgpu_bind_all_memory(gpgpu, everything);
 }
 
 static cl_int bind_images(cl_kernel k, cl_gpgpu gpgpu) {
@@ -156,6 +158,8 @@ static size_t set_local_offsets(cl_kernel k) {
     const int32_t curbe_offset = gbe_kernel_get_curbe_offset(k->opaque, GBE_CURBE_KERNEL_ARGUMENT, i);
     if (curbe_offset < 0) /* not used */
       continue;
+    /* Address 0 is NULL. Only an argument that wants all of the memory gets it */
+    if (size == 0 && k->args[i].local_sz < LOCAL_MEM_SIZE) size = 4;
     const uint32_t offset = ALIGN(size, gbe_kernel_get_arg_align(k->opaque, i));
     memcpy(k->curbe + curbe_offset, &offset, sizeof(offset));
     size = offset + k->args[i].local_sz;

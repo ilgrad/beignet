@@ -109,6 +109,12 @@ void callDoubleLibrary(llvm::Function &F);
 llvm::FunctionPass *createNarrowInt64MulPass();
 /*! Remove/add NoDuplicate function attribute for barrier functions. */
 
+/*! Splits structures into their elements, expands copies through generic pointers */
+llvm::Pass *createPreparePass();
+/*! Decides at run time what generic pointers mean. Finds pointers without a known buffer */
+llvm::FunctionPass *createLowerPointersPass();
+bool usesGenericPointers(const llvm::Module &module);
+
 /*! Convert the Intrinsic call to gen function */
 llvm::FunctionPass *createIntrinsicLoweringPass();
 

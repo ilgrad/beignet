@@ -592,6 +592,7 @@ void Context::buildJIPs(void) {
 void Context::handleSLM(void) {
   const bool useSLM = fn.getUseSLM();
   kernel->useSLM = useSLM;
+  kernel->globalMemoryBti = fn.getGlobalMemoryBti();
   kernel->slmSize = fn.getSLMSize();
 }
 

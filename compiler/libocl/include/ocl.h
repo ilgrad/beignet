@@ -39,6 +39,7 @@
 #include "ocl_atomic.h"
 #include "ocl_bits.h"
 #include "ocl_math.h"
+#include "ocl_generic.h"
 #include "ocl_workitem.h"
 #include "ocl_simd.h"
 #include "ocl_work_group.h"

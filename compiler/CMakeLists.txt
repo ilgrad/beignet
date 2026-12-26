@@ -6,7 +6,7 @@ set(extensions
   cl_khr_subgroup_rotate cl_khr_subgroup_shuffle cl_khr_subgroup_shuffle_relative
   cl_intel_required_subgroup_size cl_intel_subgroups cl_intel_subgroups_short
   __opencl_c_3d_image_writes __opencl_c_atomic_order_acq_rel __opencl_c_atomic_order_seq_cst
-  __opencl_c_atomic_scope_device __opencl_c_fp64 __opencl_c_images __opencl_c_int64
+  __opencl_c_atomic_scope_device __opencl_c_fp64 __opencl_c_generic_address_space __opencl_c_images __opencl_c_int64
   __opencl_c_integer_dot_product_input_4x8bit __opencl_c_integer_dot_product_input_4x8bit_packed __opencl_c_subgroups)
 list(TRANSFORM extensions PREPEND "+")
 list(JOIN extensions "," extensions)
@@ -48,6 +48,7 @@ add_library(beignet_llvm OBJECT
   llvm/StripAttributes.cpp
   llvm/llvm_bitcode_link.cpp
   llvm/llvm_gen_backend.cpp
+  llvm/llvm_generic.cpp
   llvm/llvm_double.cpp
   llvm/llvm_int64_div.cpp
   llvm/llvm_intrinsic_lowering.cpp

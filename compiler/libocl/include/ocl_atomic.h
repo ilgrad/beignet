@@ -60,13 +60,14 @@ OVERLOADABLE void sub_group_barrier(cl_mem_fence_flags flags, memory_scope scope
   OVERLOADABLE void atomic_store_explicit(volatile SPACE TYPE *object, VALUE desired, memory_order order); \
   OVERLOADABLE void atomic_store_explicit(volatile SPACE TYPE *object, VALUE desired, memory_order order, \
                                           memory_scope scope); \
-  DEC_UPDATE(exchange, SPACE, TYPE, VALUE) \
-  DEC_COMPARE(compare_exchange_strong, SPACE, TYPE, VALUE, __global) \
-  DEC_COMPARE(compare_exchange_strong, SPACE, TYPE, VALUE, __local) \
-  DEC_COMPARE(compare_exchange_strong, SPACE, TYPE, VALUE, __private) \
-  DEC_COMPARE(compare_exchange_weak, SPACE, TYPE, VALUE, __global) \
-  DEC_COMPARE(compare_exchange_weak, SPACE, TYPE, VALUE, __local) \
-  DEC_COMPARE(compare_exchange_weak, SPACE, TYPE, VALUE, __private)
+  DEC_UPDATE(exchange, SPACE, TYPE, VALUE)
+#define DEC_COMPARES(SPACE, EXPECTED) \
+  DEC_COMPARE(compare_exchange_strong, SPACE, atomic_int, int, EXPECTED) \
+  DEC_COMPARE(compare_exchange_strong, SPACE, atomic_uint, uint, EXPECTED) \
+  DEC_COMPARE(compare_exchange_strong, SPACE, atomic_float, float, EXPECTED) \
+  DEC_COMPARE(compare_exchange_weak, SPACE, atomic_int, int, EXPECTED) \
+  DEC_COMPARE(compare_exchange_weak, SPACE, atomic_uint, uint, EXPECTED) \
+  DEC_COMPARE(compare_exchange_weak, SPACE, atomic_float, float, EXPECTED)
 #define DEC_INTEGER(SPACE, TYPE, VALUE) \
   DEC_ALL(SPACE, TYPE, VALUE) \
   DEC_UPDATE(fetch_add, SPACE, TYPE, VALUE) \
@@ -89,10 +90,21 @@ OVERLOADABLE void sub_group_barrier(cl_mem_fence_flags flags, memory_scope scope
   OVERLOADABLE void atomic_flag_clear_explicit(volatile SPACE atomic_flag *object, memory_order order, \
                                                memory_scope scope);
 DEC(__global)
+DEC_COMPARES(__global, __global)
+DEC_COMPARES(__global, __local)
+DEC_COMPARES(__global, __private)
 DEC(__local)
+DEC_COMPARES(__local, __global)
+DEC_COMPARES(__local, __local)
+DEC_COMPARES(__local, __private)
+#ifdef __opencl_c_generic_address_space
+DEC(__generic)
+DEC_COMPARES(__generic, __generic)
+#endif
 #undef DEC
 #undef DEC_INTEGER
 #undef DEC_ALL
+#undef DEC_COMPARES
 #undef DEC_COMPARE
 #undef DEC_UPDATE
 

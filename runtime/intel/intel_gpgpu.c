@@ -156,6 +156,7 @@ static size_t bind(cl_gpgpu gpgpu, uint32_t bti) {
   return offset;
 }
 
+/* Without a bo the surface starts at address 0 */
 static void bind_buffer(cl_gpgpu gpgpu, drm_intel_bo *bo, uint32_t offset, size_t size, uint32_t bti, uint32_t format) {
   const size_t last = size - 1;
   assert(size != 0 && size <= 2ul << 30);
@@ -170,8 +171,13 @@ static void bind_buffer(cl_gpgpu gpgpu, drm_intel_bo *bo, uint32_t offset, size_
   ss->ss3.depth = last >> 21 & 0x3ff;
   ss->ss5.cache_control = cache_control(gpgpu);
   if (gpgpu->drv->gen75 && format != I965_SURFACEFORMAT_RAW) ss->ss7 = HSW_CHANNELS_RGBA;
-  state_reloc(gpgpu, place + offsetof(gen7_surface_state_t, ss1), bo, offset, I915_GEM_DOMAIN_RENDER,
-              I915_GEM_DOMAIN_RENDER);
+  if (bo)
+    state_reloc(gpgpu, place + offsetof(gen7_surface_state_t, ss1), bo, offset, I915_GEM_DOMAIN_RENDER,
+                I915_GEM_DOMAIN_RENDER);
+}
+
+void cl_gpgpu_bind_all_memory(cl_gpgpu gpgpu, uint8_t bti) {
+  bind_buffer(gpgpu, NULL, 0, 2ul << 30, bti, I965_SURFACEFORMAT_RAW);
 }
 
 void cl_gpgpu_bind_buf(cl_gpgpu gpgpu, cl_buffer bo, int32_t curbe_offset, uint32_t offset, size_t size, uint8_t bti) {

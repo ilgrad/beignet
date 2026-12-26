@@ -163,7 +163,8 @@ static char __parse_printf_state(char *begin, char *end, char **rend, PrintfStat
   } else if (*fmt == 'l') {
     state->length_modifier = PRINTF_LM_L;
     FMT_PLUS_PLUS;
-  }
+  } else if (*fmt == 'z' || *fmt == 't') // size_t and ptrdiff_t have the size of int
+    FMT_PLUS_PLUS;
 
 #define CONVERSION_SPEC_AND_RET(XXX, xxx)                  \
   case XXX:                                                \

@@ -188,6 +188,8 @@ int32_t gbe_kernel_get_curbe_offset(gbe_kernel kernel, enum gbe_curbe_type type,
 int32_t gbe_kernel_get_stack_size(gbe_kernel kernel);
 /*! Memory for spilled registers per thread, 0 if none */
 int32_t gbe_kernel_get_scratch_size(gbe_kernel kernel);
+/*! The surface for pointers without a known buffer, it covers all of the memory. 0 if not needed */
+uint32_t gbe_kernel_get_global_memory_bti(gbe_kernel kernel);
 /*! __local memory */
 bool gbe_kernel_use_slm(gbe_kernel kernel);
 int32_t gbe_kernel_get_slm_size(gbe_kernel kernel);

@@ -99,6 +99,7 @@ public:
   uint32_t stackSize = 0;      //!< Stack size (0 if unused)
   uint32_t scratchSize = 0;    //!< Scratch memory size (may be 0 if unused)
   bool useSLM = false;         //!< SLM requires a special HW config
+  uint32_t globalMemoryBti = 0; //!< surface with all of the memory, 0 if not needed
   uint32_t slmSize = 0;        //!< slm size for kernel variable
   ir::SamplerSet samplerSet;
   ir::ImageSet imageSet;

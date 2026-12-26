@@ -108,6 +108,7 @@ extern void cl_gpgpu_delete(cl_gpgpu);
 /* Bind the arguments to entries of the binding table (bti). A kernel that
  * needs the address of a buffer finds it at curbe_offset of its constants */
 extern void cl_gpgpu_bind_buf(cl_gpgpu, cl_buffer, int32_t curbe_offset, uint32_t offset, size_t size, uint8_t bti);
+extern void cl_gpgpu_bind_all_memory(cl_gpgpu, uint8_t bti);
 extern void cl_gpgpu_bind_image(cl_gpgpu, uint32_t bti, const struct _cl_mem_image *);
 /* The same for motion estimation. Only on Gen7, does nothing on Haswell */
 extern void cl_gpgpu_bind_media_image(cl_gpgpu, uint32_t bti, const struct _cl_mem_image *);

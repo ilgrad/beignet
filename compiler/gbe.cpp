@@ -254,6 +254,7 @@ int32_t gbe_kernel_get_curbe_offset(gbe_kernel kernel, enum gbe_curbe_type type,
 }
 int32_t gbe_kernel_get_stack_size(gbe_kernel kernel) { return unwrap(kernel)->stackSize; }
 int32_t gbe_kernel_get_scratch_size(gbe_kernel kernel) { return unwrap(kernel)->scratchSize; }
+uint32_t gbe_kernel_get_global_memory_bti(gbe_kernel kernel) { return unwrap(kernel)->globalMemoryBti; }
 bool gbe_kernel_use_slm(gbe_kernel kernel) { return unwrap(kernel)->useSLM; }
 int32_t gbe_kernel_get_slm_size(gbe_kernel kernel) { return unwrap(kernel)->slmSize; }
 void gbe_kernel_get_compile_wg_size(gbe_kernel kernel, size_t wg_size[3]) {

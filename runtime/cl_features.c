@@ -70,6 +70,7 @@ static const cl_name_version features[] = {
     {V(3, 0, 0), "__opencl_c_atomic_scope_all_devices"},
     {V(3, 0, 0), "__opencl_c_atomic_scope_device"},
     {V(3, 0, 0), "__opencl_c_fp64"},
+    {V(3, 0, 0), "__opencl_c_generic_address_space"},
     {V(3, 0, 0), "__opencl_c_images"},
     {V(3, 0, 0), "__opencl_c_int64"},
     {V(3, 0, 0), "__opencl_c_integer_dot_product_input_4x8bit"},

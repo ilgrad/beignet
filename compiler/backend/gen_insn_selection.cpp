@@ -1909,7 +1909,7 @@ uint32_t Selection::Opaque::buildBasicBlockDAG(const ir::BasicBlock &bb) {
   // Build the DAG on the fly
   uint32_t insnNum = 0;
   const_cast<BasicBlock &>(bb).foreach([&](const Instruction &insn) {
-    if (insn.getOpcode() == OP_SYNC) this->block->hasBarrier = true;
+    if (isBarrier(insn)) this->block->hasBarrier = true;
 
     // Build a selectionDAG node for instruction
     SelectionDAG *dag = this->dagPool.create(insn);

@@ -812,6 +812,8 @@ Instruction MBREAD(uint8_t imageIndex, Tuple dst, uint8_t vec_size, Tuple coord,
 /*! media block write */
 Instruction MBWRITE(uint8_t imageIndex, Tuple srcTuple, uint8_t srcNum, uint8_t vec_size, Type type, uint8_t width,
                     uint8_t height);
+/*! All work-items have to arrive here together. Not for a memory fence */
+bool isBarrier(const Instruction &insn);
 } /* namespace ir */
 } /* namespace gbe */
 

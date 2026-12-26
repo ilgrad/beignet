@@ -404,7 +404,7 @@ bool CFGStructurizer::checkForBarrier(const BasicBlock *bb) {
   BasicBlock::const_iterator iter = bb->begin();
   BasicBlock::const_iterator iter_end = bb->end();
   while (iter != iter_end) {
-    if ((*iter).getOpcode() == OP_SYNC) return true;
+    if (isBarrier(*iter)) return true;
     iter++;
   }
 

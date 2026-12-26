@@ -94,6 +94,7 @@ cl_int clEnqueueMarkerWithWaitList(cl_command_queue command_queue, cl_uint num_e
         break;
       }
     } else {
+      cl_event_exec(e, CL_QUEUED, CL_TRUE); /* the status and time of the queue */
       cl_command_queue_enqueue_event(command_queue, e);
     }
   } while (0);
@@ -146,6 +147,7 @@ cl_int clEnqueueBarrierWithWaitList(cl_command_queue command_queue, cl_uint num_
       /* Already a completed barrier, no need to insert to queue. */
     } else {
       cl_command_queue_insert_barrier_event(command_queue, e);
+      cl_event_exec(e, CL_QUEUED, CL_TRUE); /* the status and time of the queue */
       cl_command_queue_enqueue_event(command_queue, e);
     }
   } while (0);

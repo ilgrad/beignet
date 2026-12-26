@@ -416,6 +416,9 @@ public:
   int32_t gettidMapSLM(void) const { return tidMapSLM; }
   /*! Set tidMapSLM for this function */
   void settidMapSLM(int32_t v) { tidMapSLM = v; }
+  /*! The surface with all of the memory, 0 if not needed */
+  uint32_t getGlobalMemoryBti() const { return globalMemoryBti; }
+  void setGlobalMemoryBti(uint32_t bti) { globalMemoryBti = bti; }
   /*! Does it use SLM */
   INLINE bool getUseSLM(void) const { return this->useSLM; }
   /*! Change the SLM config for the function */
@@ -481,6 +484,7 @@ private:
   LocationMap locationMap;         //!< Pushed function arguments (loc->reg)
   uint32_t simdWidth;              //!< 8 or 16 if forced, 0 otherwise
   bool useSLM;                     //!< Is SLM required?
+  uint32_t globalMemoryBti = 0;    //!< Surface with all of the memory
   uint32_t slmSize;                //!< local variable size inside kernel function
   uint32_t stackSize;              //!< stack size for private memory.
   SamplerSet samplerSet;           //!< samplers used in this function.
