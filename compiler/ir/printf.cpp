@@ -145,14 +145,14 @@ static void printOutOneStatement(const PrintfSet::PrintfFmt &fmt, PrintfLog &log
 
       case PRINTF_CONVERSION_C: PRINT_SOMETHING(char, c); break;
 
-      case PRINTF_CONVERSION_F: PRINT_SOMETHING(float, F); break;
-      case PRINTF_CONVERSION_f: PRINT_SOMETHING(float, f); break;
-      case PRINTF_CONVERSION_E: PRINT_SOMETHING(float, E); break;
-      case PRINTF_CONVERSION_e: PRINT_SOMETHING(float, e); break;
-      case PRINTF_CONVERSION_G: PRINT_SOMETHING(float, G); break;
-      case PRINTF_CONVERSION_g: PRINT_SOMETHING(float, g); break;
-      case PRINTF_CONVERSION_A: PRINT_SOMETHING(float, A); break;
-      case PRINTF_CONVERSION_a: PRINT_SOMETHING(float, a); break;
+      case PRINTF_CONVERSION_F: PRINT_SOMETHING(double, F); break;
+      case PRINTF_CONVERSION_f: PRINT_SOMETHING(double, f); break;
+      case PRINTF_CONVERSION_E: PRINT_SOMETHING(double, E); break;
+      case PRINTF_CONVERSION_e: PRINT_SOMETHING(double, e); break;
+      case PRINTF_CONVERSION_G: PRINT_SOMETHING(double, G); break;
+      case PRINTF_CONVERSION_g: PRINT_SOMETHING(double, g); break;
+      case PRINTF_CONVERSION_A: PRINT_SOMETHING(double, A); break;
+      case PRINTF_CONVERSION_a: PRINT_SOMETHING(double, a); break;
       case PRINTF_CONVERSION_P: PRINT_SOMETHING(int, p); break;
 
       case PRINTF_CONVERSION_S:

@@ -6,11 +6,12 @@ import numpy as np, pyopencl as cl
 os.environ.setdefault("PYOPENCL_NO_CACHE", "1")
 N, IN, REG = 64, 64, 32                       # items, input words per item, elements of the global scratch per item and type
 INTS = {"char": 8, "uchar": 8, "short": 16, "ushort": 16, "int": 32, "uint": 32, "long": 64, "ulong": 64}
+FLOATS = {"float": 32, "double": 64}
 NOFLOAT = os.environ.get("FT_NOFLOAT") == "1"
 SKIP = set(os.environ.get("FT_SKIP", "").split(","))
 number = itertools.count()     # dlopen() never loads the same name twice
-bits = lambda t: 32 if t == "float" else INTS[t]
-signed = lambda t: t != "float" and t[0] != "u"
+bits = lambda t: FLOATS.get(t) or INTS[t]
+signed = lambda t: t not in FLOATS and t[0] != "u"
 uns = lambda t: t if t[0] == "u" else "u" + t
 sgn = lambda t: t[1:] if t[0] == "u" else t
 ty = lambda t, n: t if n == 1 else f"{t}{n}"
@@ -23,6 +24,8 @@ typedef __int128 sw; typedef unsigned __int128 uw;
 static float fsat(float x,float lo,float hi){return x!=x?0:x;}
 static float bitsf(uint x){float f;memcpy(&f,&x,4);return f;}
 static uint fbits(float x){uint f;memcpy(&f,&x,4);return f;}
+/* The GPU takes subnormal floats for 0, but not subnormal doubles. The compiler must not move calculations across. */
+#define KEEP(ON) do{asm volatile("":::"memory");_mm_setcsr((_mm_getcsr()&~0x8040)|(ON?0:0x8040));asm volatile("":::"memory");}while(0)
 """
 LIM = {t: ((-(1 << b - 1), (1 << b - 1) - 1) if t[0] != "u" else (0, (1 << b) - 1)) for t, b in INTS.items()}
 
@@ -45,7 +48,7 @@ class Gen:
 
     def __init__(self, seed):
         self.r = random.Random(seed); self.vars, self.cl, self.c, self.grp, self.g, self.hide, self.depth, self.n = [], [], [], [], 0, set(), 0, 0
-        self.kinds = [t for t in INTS] + ([] if NOFLOAT else ["float", "float"])
+        self.kinds = [t for t in INTS] + ([] if NOFLOAT else ["float", "float", "double", "double"])
         for _ in range(self.r.randrange(5, 10)): self.new()
         for v in self.vars: self.load(v)
         for _ in range(int(os.environ.get("FT_SIZE", 0)) or self.r.randrange(4, 30)): self.stmt()
@@ -56,15 +59,18 @@ class Gen:
     def emit(self, a, b):
         pad = "  " * (self.depth + 1); self.cl.append(pad + a); self.c.append(pad + b); self.g += not self.keep; self.grp.append(self.g)
 
-    def lanes(self, d, f):      # C: all lanes from the old values first, then write
+    def lanes(self, d, f, keep=False):      # C: all lanes from the old values first, then write
         n, t = d[2], d[1]
-        return "{" + f"{t} t_[{n}];" + "".join(f"t_[{l}]={f(l)};" for l in range(n)) + f"memcpy(S->{d[0]},t_,sizeof t_);" + "}"
+        text = "".join(f"t_[{l}]={f(l)};" for l in range(n))
+        if keep: return "{" + f"volatile {t} t_[{n}];KEEP(1);{text}KEEP(0);memcpy(S->{d[0]},(void*)t_,sizeof t_);" + "}"
+        return "{" + f"{t} t_[{n}];{text}memcpy(S->{d[0]},t_,sizeof t_);" + "}"
 
     def load(self, v):
         nm, t, n = v; off = self.r.randrange(0, IN * 4 * 8 // bits(t) // (n if n != 3 else 3))
-        if t == "float":
-            self.emit(f"{nm} = convert_{ty('float', n)}(vload{n}({off % (IN // n)}, x) >> 12) * 0.0009765625f;" if n > 1 else f"{nm} = convert_float(x[{off % IN}] >> 12) * 0.0009765625f;",
-                      self.lanes(v, lambda l: f"(float)(x[{off % (IN // n) * n + l}]>>12)*0.0009765625f")); return
+        if t in FLOATS:
+            s = 12 if t == "float" else 0; off %= IN // n
+            self.emit(f"{nm} = convert_{ty(t, n)}({f'vload{n}({off}, x)' if n > 1 else f'x[{off}]'} >> {s}) * 0.0009765625f;",
+                      self.lanes(v, lambda l: f"({t})(x[{off * n + l}]>>{s})*0.0009765625f")); return
         e = f"vload{n}({off}, (__global const {t}*)x)" if n > 1 else f"((__global const {t}*)x)[{off}]"
         self.emit(f"{nm} = {e};", self.lanes(v, lambda l: f"((const {t}*)x)[{off * n + l}]"))
 
@@ -81,7 +87,9 @@ class Gen:
             ix = [r.randrange(u[2]) for _ in range(n)]
             return f"{u[0]}.s{''.join('%x' % i for i in ix)}", lambda l, u=u, ix=ix: f"S->{u[0]}[{ix[l]}]"
         if u and u[2] == 1 and r.random() < .7: return f"({ty(t, n)})({u[0]})", lambda l, u=u: f"S->{u[0]}[0]"
-        if t == "float":
+        if t == "double" and r.random() < .5:
+            k = r.choice([1 / 3, 1e-9, -1e200, 5e-324, 2e-308, 4503599627370497.5, -2147483648.5]); return f"({ty(t, n)})({k!r})", lambda l: f"({k!r})"
+        if t in FLOATS:
             k = r.choice([0.5, 1.0, 2.0, -1.5, 3.25, 100.0, -0.125]); return f"({ty(t, n)})({k}f)", lambda l: f"({k}f)"
         lo, hi = LIM[t]; k = r.choice([0, 1, 2, 3, 7, hi, lo, hi // 2, r.randint(lo, hi), r.randint(0, 100)])
         s = f"{k}{'UL' if t[0] == 'u' else 'L'}" if k != LIM["long"][0] else "(-9223372036854775807L-1)"
@@ -89,7 +97,7 @@ class Gen:
 
     def scalar(self, mask):
         """a small index"""
-        v = self.r.choice([v for v in self.vars if v[1] != "float"] or [None])
+        v = self.r.choice([v for v in self.vars if v[1] not in FLOATS] or [None])
         if v is None: return (str(self.r.randrange(mask + 1)),) * 2
         l = self.r.randrange(v[2])
         return f"(int)({v[0]}{'.s%x' % l if v[2] > 1 else ''} & {mask})", f"(int)(S->{v[0]}[{l}]&{mask})"
@@ -98,7 +106,8 @@ class Gen:
         r = self.r; v = r.choice(self.vars); l = r.randrange(v[2]); u = self.pick(v[1]); m = r.randrange(u[2])
         e = lambda v, l: (f"{v[0]}{'.s%x' % l if v[2] > 1 else ''}", f"S->{v[0]}[{l}]")
         (a, ca), (b, cb) = e(v, l), e(u, m); o = r.choice(["<", ">", "<=", ">=", "==", "!="])
-        if v[1] != "float" and r.random() < .4: return f"({a} & 1)", f"({ca}&1)"
+        if v[1] not in FLOATS and r.random() < .4: return f"({a} & 1)", f"({ca}&1)"
+        if v[1] == "double": return f"({a} {o} {b})", f"(({{volatile int c_;KEEP(1);c_={ca}{o}{cb};KEEP(0);c_;}}))"
         return f"({a} {o} {b})", f"({ca}{o}{cb})"
 
     def stmt(self):
@@ -110,7 +119,7 @@ class Gen:
         if k < .42 and self.depth == 0: return self.local()
         if k < .435: return self.component()
         if k < .45: return self.atomic()
-        d = r.choice(self.vars); (self.fassign if d[1] == "float" else self.iassign)(d)
+        d = r.choice(self.vars); (self.fassign if d[1] in FLOATS else self.iassign)(d)
 
     def block(self, k):
         self.depth += 1
@@ -176,26 +185,29 @@ class Gen:
         self.emit(f"{nm} = atomic_{f}(&g_{t}[{a}]{arg});", f"{{int j_={b};{t} o_=g_{t}[j_],x_=S->{nm}[0];g_{t}[j_]={e};S->{nm}[0]=o_;}}")
 
     def fassign(self, d):
-        r = self.r; nm, t, n = d; (a, ca), (b, cb), (c, cc) = [self.operand(t, n) for _ in range(3)]; T = ty(t, n)
-        k = r.randrange(13)
+        r = self.r; nm, t, n = d; (a, ca), (b, cb), (c, cc) = [self.operand(t, n) for _ in range(3)]; T = ty(t, n); F = "f" if t == "float" else ""
+        double = t == "double"; k = r.randrange(16 if double else 13)
         if k < 4: o = "+-*+"[k]; e, f = f"{a} {o} {b}", lambda l: f"{ca(l)}{o}{cb(l)}"
-        elif k == 4: q, m = r.choice([("fabs", "fabsf"), ("floor", "floorf"), ("ceil", "ceilf"), ("trunc", "truncf"), ("rint", "rintf")]); e, f = f"{q}({a})", lambda l: f"{m}({ca(l)})"
-        elif k == 5: q = r.choice(["fmin", "fmax"]); e, f = f"{q}({a}, {b})", lambda l: f"{q}f({ca(l)},{cb(l)})+0.0f"; e += " + 0.0f"
-        elif k == 6: e, f = f"copysign({a}, {b})", lambda l: f"copysignf({ca(l)},{cb(l)})"
+        elif k == 4: q = r.choice(["fabs", "floor", "ceil", "trunc", "rint"]); e, f = f"{q}({a})", lambda l: f"{q}{F}({ca(l)})"
+        elif k == 5: q = r.choice(["fmin", "fmax"]); e, f = f"{q}({a}, {b}) + 0.0f", lambda l: f"{q}{F}({ca(l)},{cb(l)})+0.0f"
+        elif k == 6: e, f = f"copysign({a}, {b})", lambda l: f"copysign{F}({ca(l)},{cb(l)})"
         elif k in (7, 8):
             u = self.pick(n=n)
-            if not u or u[1] == "float": return
+            if not u or u[1] == t: return
             if u[1] in ("long", "ulong") and "l2f" in SKIP: return
-            e, f = f"convert_{T}({u[0]})", lambda l: f"(float)S->{u[0]}[{l}]"
+            e, f = f"convert_{T}({u[0]})", lambda l: f"({t})S->{u[0]}[{l}]"; double = double or u[1] == "double"
         elif k in (9, 10):
             o = r.choice(["<", ">", "<=", ">=", "==", "!="]); e = f"({a} {o} {b}) ? {c} : {a}"; f = lambda l: f"{ca(l)}{o}{cb(l)}?{cc(l)}:{ca(l)}"
         elif k == 11: e, f = f"-({a})", lambda l: f"-({ca(l)})"
-        else: e, f = f"{a} * {b} + {c}", lambda l: f"{ca(l)}*{cb(l)}+{cc(l)}"
-        self.emit(f"{nm} = {e};", self.lanes(d, f))
+        elif k == 12: e, f = f"{a} * {b} + {c}", lambda l: f"{ca(l)}*{cb(l)}+{cc(l)}"
+        elif k == 13: e, f = f"fma({a}, {b}, {c})", lambda l: f"fma({ca(l)},{cb(l)},{cc(l)})"
+        elif k == 14: e, f = f"{a} / {b}", lambda l: f"{ca(l)}/{cb(l)}"
+        else: e, f = f"sqrt(fabs({a}))", lambda l: f"sqrt(fabs({ca(l)}))"
+        self.emit(f"{nm} = {e};", self.lanes(d, f, double))
 
     def iassign(self, d):
         r = self.r; nm, t, n = d; T, B = ty(t, n), bits(t); (a, ca), (b, cb), (c, cc) = [self.operand(t, n) for _ in range(3)]
-        W = "uw" if t[0] == "u" else "sw"; lo, hi = (lit(x, t) for x in LIM[t]); k = r.choice("arith arith arith shift shift cmp tern conv conv conv sat as div mod min abs diff asat hadd mulhi mad clz pop rot up bsel neg fconv mix m24".split())
+        W = "uw" if t[0] == "u" else "sw"; lo, hi = (lit(x, t) for x in LIM[t]); keep = False; k = r.choice("arith arith arith shift shift cmp tern conv conv conv sat as div mod min abs diff asat hadd mulhi mad clz pop rot up bsel neg fconv mix m24".split())
         if k in SKIP: return
         w = lambda s: f"({W})({s})"
         if k == "arith": o = r.choice("+-*&|^"); e, f = wrap(a, o, b, t, n), lambda l: f"{ca(l)}{o}{cb(l)}"
@@ -206,24 +218,26 @@ class Gen:
             else: e, f = f"{a} {o} ({b} & ({T})({B - 1}))", lambda l: f"{ca(l)}{o}({cb(l)}&{B - 1})"
         elif k == "cmp":
             u = self.pick(n=n) or d; (p, cp), (q, cq) = self.operand(u[1], n), self.operand(u[1], n); o = r.choice(["<", ">", "<=", ">=", "==", "!="])
+            keep = u[1] == "double"
             if n == 1: e, f = f"{p} {o} {q}", lambda l: f"{cp(l)}{o}{cq(l)}"
             else: e, f = f"convert_{T}({p} {o} {q})", lambda l: f"-({cp(l)}{o}{cq(l)})"
         elif k == "tern": o = r.choice(["<", ">", "<=", ">=", "==", "!="]); e = f"({a} {o} {b}) ? {c} : {a}"; f = lambda l: f"{ca(l)}{o}{cb(l)}?{cc(l)}:{ca(l)}"
         elif k in ("conv", "sat"):
             u = self.pick(n=n)
-            if not u or u[1] == "float": return
+            if not u or u[1] in FLOATS: return
             if k == "conv": e, f = f"convert_{T}({u[0]})", lambda l: f"S->{u[0]}[{l}]"
             else:
                 L, H = LIM[t]; x = lambda l: f"S->{u[0]}[{l}]"
                 e, f = f"convert_{T}_sat({u[0]})", lambda l: f"({t})CLAMP((sw){x(l)},(sw){L if L != LIM['long'][0] else '(-9223372036854775807L-1)'},(sw){H}{'UL' if H > 2**63 - 1 else 'L'})"
         elif k == "fconv":
-            u = self.pick("float", n)
+            u = self.pick(r.choice(["float", "double"]), n)
             if not u: return
+            keep = u[1] == "double"
             L, H = LIM[t]; q = t if B < 64 else "int"; L, H = LIM[q]; x = lambda l: f"S->{u[0]}[{l}]"
             e = f"convert_{ty(q, n)}_sat({u[0]})"; e = e if q == t else f"convert_{T}({e})"
-            f = lambda l: f"({x(l)}!={x(l)}?0:{x(l)}<={L}.0f?({q})({L}):{x(l)}>={H}.0f?({q}){H}u:({q}){x(l)})"
+            f = lambda l: f"({x(l)}!={x(l)}?0:{x(l)}<={L}.0{'' if keep else 'f'}?({q})({L}):{x(l)}>={H}.0{'' if keep else 'f'}?({q}){H}u:({q}){x(l)})"
         elif k == "as":
-            u = [v for v in self.vars if v[1] != "float" and bits(v[1]) * v[2] == B * n and v[2] != 3 and n != 3]
+            u = [v for v in self.vars if v[1] not in FLOATS and bits(v[1]) * v[2] == B * n and v[2] != 3 and n != 3]
             if not u: return
             u = r.choice(u); e = f"as_{T}({u[0]})"; self.emit(f"{nm} = {e};", f"{{char t_[{B * n // 8}];memcpy(t_,S->{u[0]},sizeof t_);memcpy(S->{nm},t_,sizeof t_);}}"); return
         elif k in ("div", "mod"):
@@ -256,7 +270,7 @@ class Gen:
         elif k == "bsel": e, f = f"bitselect({a}, {b}, {c})", lambda l: f"({ca(l)}&~{cc(l)})|({cb(l)}&{cc(l)})"
         else: o = r.choice("-~"); e, f = f"~({a})" if o == "~" else wrap(f"({T})(0)", "-", a, t, n), lambda l: f"{o}({ca(l)})"
         if n == 1: e = f"({t})({e})"
-        self.emit(f"{nm} = {e};", self.lanes(d, lambda l: f"({t})({f(l)})"))
+        self.emit(f"{nm} = {e};", self.lanes(d, lambda l: f"({t})({f(l)})", keep))
 
     def source(self):
         T = list(dict.fromkeys(v[1] for v in self.vars)) + ["int", "uint"]; T = list(dict.fromkeys(T)); off, out, cout = 0, [], []
@@ -265,7 +279,7 @@ class Gen:
             if nm in self.hide: off += z * n; continue
             out.append(f"  vstore{n}({nm}, 0, (__global {t}*)(o + i * STRIDE + {off}));" if n > 1 else f"  *(__global {t}*)(o + i * STRIDE + {off}) = {nm};"); cout.append(f"memcpy(o+i*STRIDE+{off},S->{nm},{z * n});"); off += z * n
         self.stride = -(-off // 8) * 8; self.layout = off
-        k = f"#pragma OPENCL FP_CONTRACT OFF\n__kernel void f(__global uchar *o, __global const uint *x0" + "".join(f", __global {t} *g0_{t}, __local {t} *l_{t}" for t in T) + ") {\n  const int i = get_global_id(0), lid = get_local_id(0), ls = get_local_size(0);\n  __global const uint *x = x0 + i * " + f"{IN};\n"
+        k = f"#pragma OPENCL EXTENSION cl_khr_fp64 : enable\n#pragma OPENCL FP_CONTRACT OFF\n__kernel void f(__global uchar *o, __global const uint *x0" + "".join(f", __global {t} *g0_{t}, __local {t} *l_{t}" for t in T) + ") {\n  const int i = get_global_id(0), lid = get_local_id(0), ls = get_local_size(0);\n  __global const uint *x = x0 + i * " + f"{IN};\n"
         k += "".join(f"  __global {t} *g_{t} = g0_{t} + i * {REG}; {t} p_{t}[16]; for (int j = 0; j < 16; j++) p_{t}[j] = j;\n" for t in T) + "".join(f"  {ty(t, n)} {nm} = 0;\n" for nm, t, n in self.vars) + "\n".join(self.cl + out) + "\n}\n"
         c = HEAD + "typedef struct {" + "".join(f"{t} {nm}[{n}];" for nm, t, n in self.vars) + "".join(f"{t} p_{t}[16];" for t in T) + "} St; static St st[%d];\n" % N + f"#define STRIDE {self.stride}\n"
         ph, cur = [], []
@@ -281,7 +295,7 @@ class Gen:
         return k.replace("STRIDE", str(self.stride)), c
 
 
-NP = {"char": "i1", "uchar": "u1", "short": "i2", "ushort": "u2", "int": "i4", "uint": "u4", "long": "i8", "ulong": "u8", "float": "f4"}
+NP = {"char": "i1", "uchar": "u1", "short": "i2", "ushort": "u2", "int": "i4", "uint": "u4", "long": "i8", "ulong": "u8", "float": "f4", "double": "f8"}
 
 
 def check(seed, g=None):
@@ -382,4 +396,5 @@ if __name__ == "__main__":
                 if not l.endswith(" ok"): bad += 1; print(l, flush=True)
             if c.returncode: n += 1; bad += 1; print(s, "CRASH", c.returncode, " | ".join(c.stderr.strip().splitlines()[-3:])[:300], flush=True); s += 1
         print(n, "random kernels,", bad, "bad"); sys.exit()
-    os.remove(last); os.rmdir(tmp)
+    if os.path.exists(last): os.remove(last)
+    os.rmdir(tmp)

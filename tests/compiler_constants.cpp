@@ -32,14 +32,3 @@ static void compiler_constant_tables(void) {
   }
 }
 MAKE_UTEST_FROM_FUNCTION(compiler_constant_tables)
-
-/* Beignet does not support double: a clear error instead of wrong results */
-static void compiler_no_double(void) {
-  const char *source = "kernel void f(global float *o) { double x = o[0]; o[1] = x * 3; }";
-  std::vector<char> log(10000);
-  OCL_CALL2(clCreateProgramWithSource, program, ctx, 1, &source, NULL);
-  OCL_ASSERT(clBuildProgram(program, 1, &device, "", NULL, NULL) == CL_BUILD_PROGRAM_FAILURE);
-  OCL_CALL(clGetProgramBuildInfo, program, device, CL_PROGRAM_BUILD_LOG, log.size(), log.data(), NULL);
-  OCL_ASSERT(strstr(log.data(), "double"));
-}
-MAKE_UTEST_FROM_FUNCTION(compiler_no_double)

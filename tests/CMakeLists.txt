@@ -12,7 +12,7 @@ if(GL_FOUND)
 endif()
 
 # Needs no GPU
-foreach(device IN ITEMS 0x0166 0x0a16) # Ivy Bridge, Haswell
+foreach(device IN ITEMS 0x0166 0x0f31 0x0a16) # Ivy Bridge, Bay Trail, Haswell
   add_test(NAME kernels-${device}
            COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/compile_kernels.py" $<TARGET_FILE:beignet-cc> ${device})
   set_tests_properties(kernels-${device} PROPERTIES LABELS compiler)

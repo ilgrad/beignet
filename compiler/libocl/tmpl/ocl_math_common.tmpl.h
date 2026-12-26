@@ -19,6 +19,7 @@
 #define __OCL_MATH_COMMON_H__
 
 #include "ocl_types.h"
+#include "ocl_math_double.h"
 
 OVERLOADABLE float cospi(float x);
 OVERLOADABLE float cosh(float x);

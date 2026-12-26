@@ -53,6 +53,7 @@ cl_platform_id cl_get_platform_default(void);
   "cl_khr_3d_image_writes "               \
   "cl_khr_image2d_from_buffer "           \
   "cl_khr_depth_images "                  \
+  "cl_khr_fp64 "                          \
   "cl_khr_spir "                          \
   "cl_khr_icd "                           \
   "cl_intel_accelerator "                 \

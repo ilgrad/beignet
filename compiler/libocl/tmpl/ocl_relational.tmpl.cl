@@ -81,6 +81,23 @@ OVERLOADABLE int signbit(float x) {
   return u.u >> 31;
 }
 
+OVERLOADABLE int isequal(double x, double y) { return x == y; }
+OVERLOADABLE int isnotequal(double x, double y) { return x != y; }
+OVERLOADABLE int isgreater(double x, double y) { return x > y; }
+OVERLOADABLE int isgreaterequal(double x, double y) { return x >= y; }
+OVERLOADABLE int isless(double x, double y) { return x < y; }
+OVERLOADABLE int islessequal(double x, double y) { return x <= y; }
+OVERLOADABLE int islessgreater(double x, double y) { return x < y || x > y; }
+OVERLOADABLE int isordered(double x, double y) { return x == x && y == y; }
+OVERLOADABLE int isunordered(double x, double y) { return x != x || y != y; }
+OVERLOADABLE int isnan(double x) { return x != x; }
+OVERLOADABLE int signbit(double x) { return (uint)(as_ulong(x) >> 63); }
+#define EXPONENT(x) ((uint)(as_ulong(x) >> 52) & 0x7ff)
+OVERLOADABLE int isfinite(double x) { return EXPONENT(x) != 0x7ff; }
+OVERLOADABLE int isinf(double x) { return as_ulong(x) << 1 == 0xffe0000000000000UL; }
+OVERLOADABLE int isnormal(double x) { return EXPONENT(x) - 1 < 0x7fe; }
+#undef EXPONENT
+
 // any
 #define DEC1(type) OVERLOADABLE int any(type a) { return a<0; }
 #define DEC2(type) OVERLOADABLE int any(type a) { return a.s0<0 || a.s1<0; }
@@ -138,6 +155,9 @@ DEF(long); DEF(ulong)
 OVERLOADABLE float bitselect(float a, float b, float c) {
   return as_float(bitselect(as_int(a), as_int(b), as_int(c)));
 }
+OVERLOADABLE double bitselect(double a, double b, double c) {
+  return as_double(bitselect(as_long(a), as_long(b), as_long(c)));
+}
 
 // select
 #define DEF(TYPE1, TYPE2) \
@@ -162,4 +182,6 @@ DEF(ulong, long)
 DEF(ulong, ulong)
 DEF(float, int)
 DEF(float, uint)
+DEF(double, long)
+DEF(double, ulong)
 #undef DEF

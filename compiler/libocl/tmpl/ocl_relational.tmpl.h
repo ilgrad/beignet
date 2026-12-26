@@ -38,6 +38,14 @@ OVERLOADABLE int isordered(float x, float y);
 OVERLOADABLE int isunordered(float x, float y);
 OVERLOADABLE int signbit(float x);
 
+#define DEF1(NAME) OVERLOADABLE int NAME(double x);
+#define DEF2(NAME) OVERLOADABLE int NAME(double x, double y);
+DEF2(isequal) DEF2(isnotequal) DEF2(isgreater) DEF2(isgreaterequal) DEF2(isless) DEF2(islessequal)
+DEF2(islessgreater) DEF2(isordered) DEF2(isunordered)
+DEF1(isfinite) DEF1(isinf) DEF1(isnan) DEF1(isnormal) DEF1(signbit)
+#undef DEF1
+#undef DEF2
+
 // any
 #define DEC1(type) OVERLOADABLE int any(type a);
 #define DEC2(type) OVERLOADABLE int any(type a);
@@ -93,6 +101,7 @@ DEF(char) DEF(uchar) DEF(short) DEF(ushort) DEF(int) DEF(uint)
 DEF(long) DEF(ulong)
 #undef DEF
 OVERLOADABLE float bitselect(float a, float b, float c);
+OVERLOADABLE double bitselect(double a, double b, double c);
 
 #define DEF(TYPE1, TYPE2) \
 OVERLOADABLE TYPE1 select(TYPE1 src0, TYPE1 src1, TYPE2 cond);
@@ -114,4 +123,6 @@ DEF(ulong, long)
 DEF(ulong, ulong)
 DEF(float, int)
 DEF(float, uint)
+DEF(double, long)
+DEF(double, ulong)
 #undef DEF

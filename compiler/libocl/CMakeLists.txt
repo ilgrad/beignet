@@ -16,7 +16,7 @@ function(output file)
 endfunction()
 
 # Written by hand
-foreach(name IN ITEMS ocl ocl_types ocl_as ocl_float ocl_printf)
+foreach(name IN ITEMS ocl ocl_types ocl_as ocl_float ocl_printf ocl_math_double)
   list(APPEND headers ${name})
   output("${include}/${name}.h" COMMAND cat "${CMAKE_CURRENT_SOURCE_DIR}/include/${name}.h"
          DEPENDS include/${name}.h)
@@ -53,7 +53,7 @@ output("${work}/ocl_convert.cl" COMMAND Python3::Interpreter "${gen_convert}" cl
        DEPENDS "${gen_convert}" "${template}")
 
 # Double. The other files treat 1.0 as float.
-set(double_sources ocl_double)
+set(double_sources ocl_double ocl_math_double)
 foreach(name IN LISTS double_sources)
   list(APPEND sources "${CMAKE_CURRENT_SOURCE_DIR}/src/${name}.cl")
 endforeach()
@@ -67,6 +67,7 @@ list(TRANSFORM headers PREPEND "${include}/")
 list(TRANSFORM headers APPEND ".h")
 
 set(cc1 "${clang}" -cc1 -triple spir -fno-builtin -ffp-contract=off -cl-kernel-arg-info
+        -fdenormal-fp-math-f32=preserve-sign,preserve-sign
         -cl-std=CL1.2 -D__OPENCL_C_VERSION__=120 -DGEN7_SAMPLER_CLAMP_BORDER_WORKAROUND
         -cl-ext=-cl_khr_fp16,-cl_intel_device_side_avc_motion_estimation "-I${include}")
 
@@ -79,7 +80,7 @@ foreach(source IN LISTS sources)
     set(constants -cl-single-precision-constant)
   endif()
   add_custom_command(OUTPUT "${work}/${name}.bc" COMMAND ${cc1} ${constants} -emit-llvm-bc -x cl "${source}" -o "${work}/${name}.bc"
-                     DEPENDS "${source}" ${headers} COMMENT "Compiling ${name}.cl" VERBATIM)
+                     DEPENDS "${source}" ${headers} src/ocl_double.h COMMENT "Compiling ${name}.cl" VERBATIM)
 endforeach()
 list(APPEND bitcode "${CMAKE_CURRENT_SOURCE_DIR}/src/ocl_sampler.ll") # not possible in OpenCL C
 

@@ -100,9 +100,9 @@ bool parseBuildOptions(std::string_view text, BuildOptions &options, std::string
                readValue(word, "-dump-opt-asm=", options.asmFile) ||
                readValue(word, "-dump-spir-binary=", options.bitcodeFile))
       continue;
-    // Allowed, but nothing to do. -emit-llvm and -cl-single-precision-constant are always on
+    // Allowed, but nothing to do. -emit-llvm is always on
     else if (!contains({"-cl-denorms-are-zero", "-cl-strict-aliasing", "-cl-opt-disable", "-cl-no-signed-zeros",
-                        "-cl-fp32-correctly-rounded-divide-sqrt", "-cl-single-precision-constant", "-emit-llvm", "-g"},
+                        "-cl-fp32-correctly-rounded-divide-sqrt", "-emit-llvm", "-g"},
                        word))
       out.push_back(word);
     if (contains({"-cl-fast-relaxed-math", "-cl-finite-math-only", "-cl-unsafe-math-optimizations"}, word))
@@ -186,6 +186,8 @@ std::unique_ptr<llvm::Module> compileSource(llvm::LLVMContext &context, const ch
                               "-fno-builtin",
                               "-cl-kernel-arg-info",
                               "-ffp-contract=on",
+                              // The hardware takes subnormal floats for 0
+                              "-fdenormal-fp-math-f32=preserve-sign,preserve-sign",
                               "-DGEN7_SAMPLER_CLAMP_BORDER_WORKAROUND",
                               // SPIR stands for every device, but this one is not that new
                               "-cl-ext=-cl_khr_fp16,-cl_intel_device_side_avc_motion_estimation",

@@ -981,6 +981,10 @@ bool Selection::Opaque::spillRegs(const SpilledRegs &spilledRegs, uint32_t regis
           SpillRegs[selReg.value.reg] = tmp;
 
           if (insn.opcode == SEL_OP_SEL || insn.opcode == SEL_OP_SEL_INT64) spill->state.predicate = GEN_PREDICATE_NONE;
+          if (insn.writesPackedDouble()) { // its lanes are not where the mask expects them
+            spill->state.predicate = GEN_PREDICATE_NONE;
+            spill->state.noMask = 1;
+          }
           spill->src(0) = GenRegister(GEN_GENERAL_REGISTER_FILE, registerPool + regSlot.poolOffset, 0, selReg.type,
                                       selReg.vstride, selReg.width, selReg.hstride);
           spill->extra.scratchOffset = regSlot.addr + selReg.quarter * 4 * simdWidth;

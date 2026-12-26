@@ -66,27 +66,23 @@ OVERLOADABLE float normalize(float x) {
   m = m == 0.0f ? 1.0f : m;
   return x / m;
 }
-OVERLOADABLE float2 normalize(float2 x) {
-  float m = max(__gen_ocl_fabs(x.s0), __gen_ocl_fabs(x.s1));
-  m = m == 0.0f ? 1.0f : m;
-  m = isinf(m) ? 1.0f : m;
-  x = x/m;
-  return x*rsqrt(dot(x,x));
-}
-OVERLOADABLE float3 normalize(float3 x) {
- float m = max(__gen_ocl_fabs(x.s0), max(__gen_ocl_fabs(x.s1), __gen_ocl_fabs(x.s2)));
- m = m == 0.0f ? 1.0f : m;
- m = isinf(m) ? 1.0f : m;
- x = x/m;
- return x*rsqrt(dot(x,x));
-}
-OVERLOADABLE float4 normalize(float4 x) {
- float m = max(__gen_ocl_fabs(x.s0), max(__gen_ocl_fabs(x.s1), max(__gen_ocl_fabs(x.s2), __gen_ocl_fabs(x.s3))));
- m = m == 0.0f ? 1.0f : m;
- m = isinf(m) ? 1.0f : m;
- x = x/m;
- return x*rsqrt(dot(x,x));
-}
+
+INLINE_OVERLOADABLE float largest(float2 x) { return max(__gen_ocl_fabs(x.x), __gen_ocl_fabs(x.y)); }
+INLINE_OVERLOADABLE float largest(float3 x) { return max(largest(x.xy), __gen_ocl_fabs(x.z)); }
+INLINE_OVERLOADABLE float largest(float4 x) { return max(largest(x.xy), largest(x.zw)); }
+
+/* If a part is infinite, the others do not matter: it counts as 1 or -1. */
+#define DEF(TYPE) \
+  OVERLOADABLE TYPE normalize(TYPE x) { \
+    const float m = largest(x); \
+    if (m == 0) return x; \
+    x = isinf(m) ? select(0 * x, copysign((TYPE)1, x), isinf(x)) : x / m; \
+    return x * rsqrt(dot(x, x)); \
+  }
+DEF(float2)
+DEF(float3)
+DEF(float4)
+#undef DEF
 
 OVERLOADABLE float fast_length(float x) { return __gen_ocl_fabs(x); }
 OVERLOADABLE float fast_length(float2 x) { return sqrt(dot(x,x)); }
@@ -97,9 +93,15 @@ OVERLOADABLE float fast_distance(float2 x, float2 y) { return fast_length(x-y); 
 OVERLOADABLE float fast_distance(float3 x, float3 y) { return fast_length(x-y); }
 OVERLOADABLE float fast_distance(float4 x, float4 y) { return fast_length(x-y); }
 OVERLOADABLE float fast_normalize(float x) { return x > 0 ? 1.f : (x < 0 ? -1.f : 0.f); }
-OVERLOADABLE float2 fast_normalize(float2 x) { return x * rsqrt(dot(x, x)); }
-OVERLOADABLE float3 fast_normalize(float3 x) { return x * rsqrt(dot(x, x)); }
-OVERLOADABLE float4 fast_normalize(float4 x) { return x * rsqrt(dot(x, x)); }
+#define DEF(TYPE) \
+  OVERLOADABLE TYPE fast_normalize(TYPE x) { \
+    const float square = dot(x, x); \
+    return square == 0 ? x : x * rsqrt(square); \
+  }
+DEF(float2)
+DEF(float3)
+DEF(float4)
+#undef DEF
 
 OVERLOADABLE float3 cross(float3 v0, float3 v1) {
    return v0.yzx*v1.zxy-v0.zxy*v1.yzx;
@@ -107,12 +109,3 @@ OVERLOADABLE float3 cross(float3 v0, float3 v1) {
 OVERLOADABLE float4 cross(float4 v0, float4 v1) {
    return (float4)(v0.yzx*v1.zxy-v0.zxy*v1.yzx, 0.f);
 }
-
-#define BODY \
-  m = m==0.0 ? 1.0 : m; \
-  m = isinf(m) ? 1.0 : m; \
-  x = x/m; \
-  return m * sqrt(dot(x,x));
-
-#undef BODY
-

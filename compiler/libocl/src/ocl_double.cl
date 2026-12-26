@@ -20,42 +20,7 @@
  * The operations with double that the hardware does not have. The compiler calls
  * these functions for / % and for the builtins, see llvm_double.cpp.
  */
-#include "ocl.h"
-
-#define SIGN 0x8000000000000000UL
-#define INF 0x7ff0000000000000UL
-#define BITS(x) as_ulong(x)
-#define HIGH(x) ((uint)(as_ulong(x) >> 32))
-
-/* 2^e with -1022 <= e <= 1023 */
-INLINE double power2(int e) { return as_double((ulong)(uint)(e + 1023) << 52); }
-
-/* x * 2^e, one rounding. The first two products are exact if the last one is subnormal. */
-INLINE double scale(double x, int e) {
-  e = e < -2100 ? -2100 : e > 2100 ? 2100 : e;
-  const int part = e / 3;
-  if (e < -1022 || e > 1023) return x * power2(part) * power2(part) * power2(e - 2 * part);
-  return x * power2(e);
-}
-
-/* The mantissa in [1, 2) of a number that is neither 0 nor infinite nor NaN */
-INLINE double mantissa(double x, int *exponent) {
-  int e = (HIGH(x) >> 20) & 0x7ff;
-  if (e == 0) { // subnormal
-    x *= 0x1p54;
-    e = (int)((HIGH(x) >> 20) & 0x7ff) - 54;
-  }
-  *exponent = e - 1023;
-  return as_double((BITS(x) & 0x000fffffffffffffUL) | 0x3ff0000000000000UL);
-}
-
-/* 1 / b correctly rounded, 1 <= b < 2, except for the largest b */
-INLINE double reciprocal(double b) {
-  double r = 1.0f / (float)b;
-  r = __builtin_fma(__builtin_fma(-b, r, 1.0), r, r);
-  r = __builtin_fma(__builtin_fma(-b, r, 1.0), r, r);
-  return __builtin_fma(__builtin_fma(-b, r, 1.0), r, r);
-}
+#include "ocl_double.h"
 
 /* a / b correctly rounded for numbers in [1, 2), r = 1 / b. The first quotient
  * can be wrong by more than one unit, the second one can not. Then the exact rest
@@ -146,7 +111,7 @@ double __gen_ocl_round_f64(double x) { // away from zero in the middle
 }
 
 /* The rest of |x| / |y| and the lowest bits of the quotient, both exact */
-INLINE double rest(double x, double y, uint *quotient) {
+double __gen_ocl_rest_f64(double x, double y, uint *quotient) {
   int ex, ey;
   mantissa(x, &ex);
   const double m = mantissa(y, &ey), r = reciprocal(m);
@@ -156,12 +121,14 @@ INLINE double rest(double x, double y, uint *quotient) {
     // Subtract a multiple of y * 2^step. It has 50 bits at most, so it is exact.
     step = step > 48 ? step - 48 : 0;
     // both in the range where nothing is lost
-    const double unit = scale(y, step), part = __gen_ocl_trunc_f64(scale(x, -ey - step) * r);
+    const double unit = scale(y, step), part = __gen_ocl_rint_f64(scale(x, -ey - step) * r);
     x = __builtin_fma(-part, unit, x);
     q = step > 31 ? 0 : q + ((uint)(ulong)part << step);
-    // The estimate is wrong by one at most
-    if (x < 0) { x += unit; q -= step > 31 ? 0 : 1u << step; }
-    if (x >= unit) { x -= unit; q += step > 31 ? 0 : 1u << step; }
+    // |x| <= 0.63 unit now: no bit was lost
+    if (x < 0) {
+      x += unit;
+      q -= step > 31 ? 0 : 1u << step;
+    }
     if (step == 0) break;
   }
   *quotient = q;
@@ -173,5 +140,5 @@ double __gen_ocl_rem_f64(double x, double y) {
   if (!(a < __builtin_inf()) || !(b > 0)) return __builtin_nan("");
   if (a < b || a == 0) return x;
   uint q;
-  return __builtin_copysign(rest(a, b, &q), x);
+  return __builtin_copysign(__gen_ocl_rest_f64(a, b, &q), x);
 }

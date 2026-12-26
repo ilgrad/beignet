@@ -53,7 +53,7 @@ all_itype = "char","short","int","long"
 all_utype = "uchar","ushort","uint","ulong"
 all_int_type = all_itype + all_utype
 
-all_float_type = "float",
+all_float_type = "float", "double"
 all_type = all_int_type + all_float_type
 
 # all vector/scalar types
@@ -64,6 +64,7 @@ for t in all_type:
 # Predefined type sets according to the Open CL spec.
 math_gentype = ["math_gentype", gen_vector_type(all_float_type)]
 math_gentypef = ["math_gentypef", gen_vector_type(["float"])]
+math_gentyped = ["math_gentyped", gen_vector_type(["double"])]
 
 half_native_math_gentype = ["half_native_math_gentype", gen_vector_type(["float"])]
 
@@ -75,6 +76,7 @@ fast_integer_gentype = ["fast_integer_gentype", gen_vector_type(["uint", "int"])
 
 common_gentype = ["common_gentype", gen_vector_type(all_float_type)]
 common_gentypef = ["common_gentypef", gen_vector_type(["float"])]
+common_gentyped = ["common_gentyped", gen_vector_type(["double"])]
 
 relational_gentype = ["relational_gentype", gen_vector_type(all_type)]
 relational_igentype = ["relational_igentype", gen_vector_type(all_itype)]
@@ -85,12 +87,12 @@ misc_gentypen = ["misc_gentypen", gen_vector_type(all_type, [2, 4, 8, 16])]
 misc_ugentypem = ["misc_ugentypem", gen_vector_type(all_utype, [2, 4, 8, 16])]
 misc_ugentypen = ["misc_ugentypen", gen_vector_type(all_utype, [2, 4, 8, 16])]
 
-all_predefined_type = math_gentype, math_gentypef, half_native_math_gentype, \
+all_predefined_type = math_gentype, math_gentypef, math_gentyped, half_native_math_gentype, \
                       integer_gentype, integer_sgentype, integer_ugentype, \
-                      charn, ucharn, shortn, ushortn, intn, uintn, longn, ulongn, floatn, \
-                      fast_integer_gentype, common_gentype, common_gentypef, \
+                      charn, ucharn, shortn, ushortn, intn, uintn, longn, ulongn, floatn, doublen, \
+                      fast_integer_gentype, common_gentype, common_gentypef, common_gentyped, \
                       relational_gentype, relational_igentype, relational_ugentype, \
-                      schar, suchar, sshort, sushort, sint, suint, slong, sulong, sfloat, \
+                      schar, suchar, sshort, sushort, sint, suint, slong, sulong, sfloat, sdouble, \
                       misc_gentypem, misc_ugentypem, misc_gentypen, misc_ugentypen
 
 # type dictionary contains all the predefined type sets.
@@ -120,16 +122,19 @@ def check_type(types):
             print(t)
             raise TypeError("found invalid type.")
 
+# The integer type of the same size
+FLOAT_BITS = {"float": "int", "double": "long"}
+
 def match_unsigned(dtype):
-    if dtype[0] == 'float':
-        return ["uint", dtype[1]]
+    if dtype[0] in FLOAT_BITS:
+        return ["u" + FLOAT_BITS[dtype[0]], dtype[1]]
     if dtype[0][0] == 'u':
         return dtype
     return ['u' + dtype[0], dtype[1]]
 
 def match_signed(dtype):
-    if dtype[0] == 'float':
-        return ["int", dtype[1]]
+    if dtype[0] in FLOAT_BITS:
+        return [FLOAT_BITS[dtype[0]], dtype[1]]
     if dtype[0][0] != 'u':
         return dtype
     return [dtype[0][1:], dtype[1]]
@@ -339,8 +344,26 @@ isJustProto = "1" if isHeader else "0"
 sys.stdout.write(open(sys.argv[1]).read())
 specFile = open(sys.argv[2])
 
+def double_version(line, section):
+    """The same line for double if it names float, otherwise None"""
+    if section not in ("math", "common", "relational") or not re.search("float|gentypef", line):
+        return None
+    line = line.replace("float", "double").replace("gentypef", "gentyped").replace("uintn nancode", "ulongn nancode")
+    # The comparisons give a mask of the same size
+    return line.replace("intn is", "longn is").replace("intn signbit", "longn signbit")
+
+def lines(file):
+    section = ""
+    for line in file:
+        if line.startswith("##"):
+            section = line[2:].split()[0]
+        yield line
+        double = double_version(line, section)
+        if double and not line.startswith("#"):
+            yield double
+
 functionProto = builtinProto()
-for line in specFile:
+for line in lines(specFile):
     if line.isspace():
         continue
     if line[0] == '#':

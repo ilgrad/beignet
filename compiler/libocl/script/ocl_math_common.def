@@ -69,6 +69,7 @@ gentype tanpi (gentype x)
 gentype tgamma (gentype)
 gentype trunc (gentype)
 
+##half_native_math
 # XXX we already defined all native and non-native
 # functions to the same one.
 gentype native_cos (gentype x)
@@ -85,9 +86,6 @@ gentype native_rsqrt (gentype x)
 gentype native_sin (gentype x)
 gentype native_sqrt (gentype x)
 gentype native_tan (gentype x)
-
-
-##half_native_math
 gentype half_cos (gentype x)
 gentype half_divide (gentype x, gentype y)
 gentype half_exp (gentype x)

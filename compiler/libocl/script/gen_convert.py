@@ -5,7 +5,8 @@
 import sys
 
 BITS = {"long": 64, "ulong": 64, "int": 32, "uint": 32, "short": 16, "ushort": 16, "char": 8, "uchar": 8}
-TYPES = [*BITS, "float"]
+FLOATS = ("float", "double")
+TYPES = [*BITS, *FLOATS]
 ROUND = {"_rte": "__gen_ocl_rnde", "_rtz": "__gen_ocl_rndz", "_rtp": "__gen_ocl_rndu", "_rtn": "__gen_ocl_rndd"}
 
 
@@ -23,11 +24,11 @@ def literal(value):
 def saturate(to, source):
     """The code of convert_TO_sat(SOURCE x), None: an instruction of the GPU does it."""
     low, high = limits(to)
-    if source == "float":
-        if BITS[to] < 64:
+    if source in FLOATS:
+        if source == "float" and BITS[to] < 64:
             return None
-        # high + 1 is the first float that does not fit, NaN gives 0
-        inside = f"x > {'-0x1p63f' if low else '0'} ? ({to})x : {'x == x ? LONG_MIN : 0' if low else '0'}"
+        # high + 1 is the first number that does not fit, NaN gives 0
+        inside = f"x > {float(low).hex()}f ? ({to})x : {f'x == x ? {literal(low)} : 0' if low else '0'}"
         return f"return x >= {float(high + 1).hex()}f ? {literal(high)} : {inside};"
     source_low, source_high = limits(source)
     if low <= source_low and source_high <= high:
@@ -49,10 +50,12 @@ def scalar(to, source, mode):
     saturated = mode.startswith("_sat")
     rounding = mode.removeprefix("_sat")
     function = f"convert_{to}_sat" if saturated else f"({to})"
-    if rounding and source == "float" and to != "float":
-        return f"return {function}({ROUND[rounding]}(x));"
-    if rounding in ("_rtz", "_rtp", "_rtn") and to == "float" and BITS.get(source, 0) >= 32:
-        return f"return __convert_float{rounding}(x);"
+    if rounding and source in FLOATS and to not in FLOATS:
+        return f"return {function}({ROUND[rounding]}{'_f64' if source == 'double' else ''}(x));"
+    # Not every number fits into the mantissa
+    inexact = to == "float" and (source == "double" or BITS.get(source, 0) >= 32) or to == "double" and BITS.get(source) == 64
+    if rounding in ("_rtz", "_rtp", "_rtn") and inexact:
+        return f"return __convert_{to}{rounding}(x);"
     return f"return {function}(x);"
 
 
@@ -66,7 +69,7 @@ for mode in ["", "_sat", *ROUND, *("_sat" + rounding for rounding in ROUND)]:
     for size in ["", 2, 3, 4, 8, 16]:
         for source in TYPES:
             for to in TYPES:
-                if to == "float" and mode.startswith("_sat"):
+                if to in FLOATS and mode.startswith("_sat"):
                     continue
                 prototype = f"OVERLOADABLE {to}{size} convert_{to}{size}{mode}({source}{size} x)"
                 if header:

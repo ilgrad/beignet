@@ -74,6 +74,10 @@ public:
   bool isWrite(void) const;
   /*! Does it calculate with double or convert it? */
   bool isDouble(void) const { return opcode >= SEL_OP_DOUBLE_PACK && opcode <= SEL_OP_DOUBLE_LOW; }
+  /*! Is the result a packed double? All lanes of it are written, also the inactive ones */
+  bool writesPackedDouble(void) const {
+    return isDouble() && opcode != SEL_OP_DOUBLE_UNPACK && opcode != SEL_OP_DOUBLE_LOW;
+  }
   /*! Does it modify the acc register. */
   bool modAcc(void) const;
   /*! Is it a branch instruction (i.e. modify control flow) */

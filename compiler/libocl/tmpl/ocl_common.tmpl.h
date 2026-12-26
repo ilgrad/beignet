@@ -19,6 +19,7 @@
 #define __OCL_COMMON_H__
 
 #include "ocl_types.h"
+#include "ocl_math_double.h"
 
 /////////////////////////////////////////////////////////////////////////////
 // Common Functions

@@ -438,7 +438,7 @@ bool PrintfParser::generateOneParameterInst(PrintfSlot &slot, Value *arg, Value 
     case PRINTF_CONVERSION_A:
     case PRINTF_CONVERSION_a:
       printf("Warning: Have a float parameter for %%d like specifier, take care of it\n");
-      new_arg = builder->CreateSIToFP(arg, Type::getFloatTy(module->getContext()));
+      new_arg = builder->CreateSIToFP(arg, Type::getDoubleTy(module->getContext()));
       return true;
 
     case PRINTF_CONVERSION_S:
@@ -454,15 +454,7 @@ bool PrintfParser::generateOneParameterInst(PrintfSlot &slot, Value *arg, Value 
 
   case Type::DoubleTyID:
   case Type::FloatTyID: {
-    /* llvm 3.6 will give a undef value for NAN. */
-    if (dyn_cast<llvm::UndefValue>(arg)) {
-      APFloat nan = APFloat::getNaN(APFloat::IEEEsingle(), false);
-      new_arg = ConstantFP::get(module->getContext(), nan);
-    }
-
-    /* Because the printf is a variable parameter function, it does not have the
-           function prototype, so the compiler will always promote the arg to the
-           longest precise type for float. So here, we can always find it is double. */
+    // C passes a float to printf as double, and so it goes into the buffer
     switch (slot.state.conversion_specifier) {
     case PRINTF_CONVERSION_I:
     case PRINTF_CONVERSION_D:
@@ -487,7 +479,7 @@ bool PrintfParser::generateOneParameterInst(PrintfSlot &slot, Value *arg, Value 
     case PRINTF_CONVERSION_G:
     case PRINTF_CONVERSION_g:
     case PRINTF_CONVERSION_A:
-    case PRINTF_CONVERSION_a: new_arg = builder->CreateFPCast(arg, Type::getFloatTy(module->getContext())); return true;
+    case PRINTF_CONVERSION_a: new_arg = builder->CreateFPCast(arg, Type::getDoubleTy(module->getContext())); return true;
 
     default: return false;
     }
@@ -573,14 +565,14 @@ bool PrintfParser::generateOneParameterInst(PrintfSlot &slot, Value *arg, Value 
         return false;
       }
 
-      if (elt_type->getTypeID() != Type::FloatTyID) {
+      if (elt_type->getTypeID() != Type::DoubleTyID) {
         Value *II = NULL;
         for (int i = 0; i < vec_num; i++) {
           Value *vec =
-              II ? II : UndefValue::get(FixedVectorType::get(Type::getFloatTy(elt_type->getContext()), vec_num));
+              II ? II : UndefValue::get(FixedVectorType::get(Type::getDoubleTy(elt_type->getContext()), vec_num));
           Value *cv = ConstantInt::get(Type::getInt32Ty(elt_type->getContext()), i);
           Value *org = builder->CreateExtractElement(arg, cv);
-          Value *cvt = builder->CreateFPCast(org, Type::getFloatTy(module->getContext()));
+          Value *cvt = builder->CreateFPCast(org, Type::getDoubleTy(module->getContext()));
           II = builder->CreateInsertElement(vec, cvt, cv);
         }
         new_arg = II;
