@@ -36,10 +36,6 @@
 #include <cstdlib>
 #include <limits>
 
-#if defined(__ANDROID__)
-#define __thread
-#endif
-
 #ifdef HAS_GL_EGL_X11
 #define EGL_WINDOW_WIDTH 256
 #define EGL_WINDOW_HEIGHT 256

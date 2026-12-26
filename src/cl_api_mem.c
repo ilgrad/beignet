@@ -1061,23 +1061,14 @@ clEnqueueCopyBuffer(cl_command_queue command_queue,
       break;
     }
 
-    /* Check overlap */
-    if (src_buffer == dst_buffer && (src_offset <= dst_offset && dst_offset <= src_offset + cb - 1) &&
-        (dst_offset <= src_offset && src_offset <= dst_offset + cb - 1)) {
-      err = CL_MEM_COPY_OVERLAP;
-      break;
-    }
-
-    /* Check sub overlap */
-    if (src_buffer->type == CL_MEM_SUBBUFFER_TYPE && dst_buffer->type == CL_MEM_SUBBUFFER_TYPE) {
-      struct _cl_mem_buffer *src_b = (struct _cl_mem_buffer *)src_buffer;
-      struct _cl_mem_buffer *dst_b = (struct _cl_mem_buffer *)dst_buffer;
-      size_t src_sub_offset = src_b->sub_offset;
-      size_t dst_sub_offset = dst_b->sub_offset;
-      if ((src_offset + src_sub_offset <= dst_offset + dst_sub_offset &&
-           dst_offset + dst_sub_offset <= src_offset + src_sub_offset + cb - 1) &&
-          (dst_offset + dst_sub_offset <= src_offset + src_sub_offset &&
-           src_offset + src_sub_offset <= dst_offset + dst_sub_offset + cb - 1)) {
+    /* Check overlap, also of two parts of the same buffer or a part and the whole */
+    if (src_buffer->bo == dst_buffer->bo) {
+      size_t src_start = src_buffer->offset + src_offset, dst_start = dst_buffer->offset + dst_offset;
+      if (src_buffer->type == CL_MEM_SUBBUFFER_TYPE)
+        src_start += ((struct _cl_mem_buffer *)src_buffer)->sub_offset;
+      if (dst_buffer->type == CL_MEM_SUBBUFFER_TYPE)
+        dst_start += ((struct _cl_mem_buffer *)dst_buffer)->sub_offset;
+      if (src_start < dst_start + cb && dst_start < src_start + cb) {
         err = CL_MEM_COPY_OVERLAP;
         break;
       }

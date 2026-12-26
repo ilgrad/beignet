@@ -113,17 +113,6 @@ cl_image_get_intel_format(const cl_image_format *fmt)
   const uint32_t order = fmt->image_channel_order;
   switch (order) {
     case CL_R:
-#if 0
-    case CL_Rx:
-    case CL_A:
-    case CL_INTENSITY:
-    case CL_LUMINANCE:
-      if ((order == CL_INTENSITY || order == CL_LUMINANCE)
-          && (type != CL_UNORM_INT8 && type != CL_UNORM_INT16
-              && type != CL_SNORM_INT8 && type != CL_SNORM_INT16
-              && type != CL_HALF_FLOAT && type != CL_FLOAT))
-        return INTEL_UNSUPPORTED_FORMAT;
-#endif
 
 /* XXX it seems we have some acuracy compatible issue with snomr_int8/16,
  * have to disable those formats currently. */
@@ -151,33 +140,6 @@ cl_image_get_intel_format(const cl_image_format *fmt)
         case CL_UNSIGNED_INT16: return I965_SURFACEFORMAT_R16G16_UINT;
         default: return INTEL_UNSUPPORTED_FORMAT;
       };
-#if 0
-    case CL_RG:
-    case CL_RA:
-      switch (type) {
-        case CL_HALF_FLOAT:     return I965_SURFACEFORMAT_R16G16_FLOAT;
-        case CL_FLOAT:          return I965_SURFACEFORMAT_R32G32_FLOAT;
-        case CL_SNORM_INT16:    return I965_SURFACEFORMAT_R16G16_SNORM;
-        case CL_SNORM_INT8:     return I965_SURFACEFORMAT_R8G8_SNORM;
-        case CL_UNORM_INT8:     return I965_SURFACEFORMAT_R8G8_UNORM;
-        case CL_UNORM_INT16:    return I965_SURFACEFORMAT_R16G16_UNORM;
-        case CL_SIGNED_INT8:    return I965_SURFACEFORMAT_R8G8_SINT;
-        case CL_SIGNED_INT16:   return I965_SURFACEFORMAT_R16G16_SINT;
-        case CL_SIGNED_INT32:   return I965_SURFACEFORMAT_R32G32_SINT;
-        case CL_UNSIGNED_INT8:  return I965_SURFACEFORMAT_R8G8_UINT;
-        case CL_UNSIGNED_INT16: return I965_SURFACEFORMAT_R16G16_UINT;
-        case CL_UNSIGNED_INT32: return I965_SURFACEFORMAT_R32G32_UINT;
-        default: return INTEL_UNSUPPORTED_FORMAT;
-      };
-    case CL_RGB:
-    case CL_RGBx:
-      switch (type) {
-        case CL_UNORM_INT_101010: return I965_SURFACEFORMAT_R10G10B10A2_UNORM;
-        case CL_UNORM_SHORT_565:
-        case CL_UNORM_SHORT_555:
-        default: return INTEL_UNSUPPORTED_FORMAT;
-      };
-#endif
     case CL_RGBA:
       switch (type) {
         case CL_HALF_FLOAT:     return I965_SURFACEFORMAT_R16G16B16A16_FLOAT;

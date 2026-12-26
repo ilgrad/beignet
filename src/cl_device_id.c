@@ -1720,8 +1720,8 @@ cl_get_kernel_workgroup_info(cl_kernel kernel,
       if (param_value) {
         size_t work_group_size = cl_get_kernel_max_wg_sz(kernel);
         *(size_t*)param_value = work_group_size;
-        return CL_SUCCESS;
       }
+      return CL_SUCCESS;
     }
     case CL_KERNEL_PREFERRED_WORK_GROUP_SIZE_MULTIPLE:
     {

@@ -42,10 +42,8 @@ void check_opt1_extension(cl_extensions_t *extensions)
   {
     if (id == EXT_ID(khr_icd))
       extensions->extensions[id].base.ext_enabled = 1;
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 35
     if (id == EXT_ID(khr_spir))
       extensions->extensions[id].base.ext_enabled = 1;
-#endif
     if (id == EXT_ID(khr_image2d_from_buffer))
       extensions->extensions[id].base.ext_enabled = 1;
     if (id == EXT_ID(khr_3d_image_writes))
@@ -73,11 +71,7 @@ check_intel_extension(cl_extensions_t *extensions)
     if(id != EXT_ID(intel_motion_estimation) && id != EXT_ID(intel_device_side_avc_motion_estimation))
       extensions->extensions[id].base.ext_enabled = 1;
     if(id == EXT_ID(intel_required_subgroup_size))
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR > 40
       extensions->extensions[id].base.ext_enabled = 1;
-#else
-      extensions->extensions[id].base.ext_enabled = 0;
-#endif
   }
 }
 

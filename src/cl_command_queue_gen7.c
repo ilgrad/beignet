@@ -386,6 +386,9 @@ cl_command_queue_ND_range_gen7(cl_command_queue queue,
   }
   ker->curbe_sz = cst_sz;
 
+  if (gpgpu == NULL)
+    return CL_OUT_OF_RESOURCES;
+
   /* Setup kernel */
   kernel.name = interp_kernel_get_name(ker->opaque);
   kernel.grf_blocks = 128;
@@ -395,23 +398,25 @@ cl_command_queue_ND_range_gen7(cl_command_queue queue,
   kernel.use_slm = interp_kernel_use_slm(ker->opaque);
 
   /* Compute the number of HW threads we need */
-  if(UNLIKELY(err = cl_kernel_work_group_sz(ker, local_wk_sz_use, 3, &local_sz) != CL_SUCCESS)) {
+  if(UNLIKELY((err = cl_kernel_work_group_sz(ker, local_wk_sz_use, 3, &local_sz)) != CL_SUCCESS)) {
     DEBUGP(DL_ERROR, "Work group size exceed Kernel's work group size.");
-    return err;
+    goto error;
   }
   kernel.thread_n = thread_n = (local_sz + simd_sz - 1) / simd_sz;
   kernel.curbe_sz = cst_sz;
 
   if (scratch_sz > ker->program->ctx->devices[0]->scratch_mem_size) {
     DEBUGP(DL_ERROR, "Out of scratch memory %d.", scratch_sz);
-    return CL_OUT_OF_RESOURCES;
+    err = CL_OUT_OF_RESOURCES;
+    goto error;
   }
   /* Curbe step 1: fill the constant urb buffer data shared by all threads */
   if (ker->curbe) {
     kernel.slm_sz = cl_curbe_fill(ker, work_dim, global_wk_off, global_wk_sz,local_wk_sz_use ,local_wk_sz, thread_n);
     if (kernel.slm_sz > ker->program->ctx->devices[0]->local_mem_size) {
       DEBUGP(DL_ERROR, "Out of shared local memory %d.", kernel.slm_sz);
-      return CL_OUT_OF_RESOURCES;
+      err = CL_OUT_OF_RESOURCES;
+      goto error;
     }
   }
 
@@ -423,8 +428,10 @@ cl_command_queue_ND_range_gen7(cl_command_queue queue,
     err = cl_gpgpu_state_init(gpgpu, ctx->devices[0]->max_compute_unit * ctx->devices[0]->max_thread_per_unit, cst_sz / 32, 1);
   else
     err = cl_gpgpu_state_init(gpgpu, ctx->devices[0]->max_compute_unit * ctx->devices[0]->max_thread_per_unit, cst_sz / 32, 0);
-  if (err != 0)
+  if (err != 0) {
+    err = CL_OUT_OF_RESOURCES;
     goto error;
+  }
   printf_num = interp_get_printf_num(printf_info);
   if (printf_num) {
     if (cl_alloc_printf(gpgpu, ker, printf_info, printf_num, global_size) != 0)
@@ -441,8 +448,8 @@ cl_command_queue_ND_range_gen7(cl_command_queue queue,
   /* Bind user buffers */
   cl_command_queue_bind_surface(queue, ker, gpgpu, &max_bti);
   /* Bind user images */
-  if(UNLIKELY(err = cl_command_queue_bind_image(queue, ker, gpgpu, &max_bti) != CL_SUCCESS))
-    return err;
+  if(UNLIKELY((err = cl_command_queue_bind_image(queue, ker, gpgpu, &max_bti)) != CL_SUCCESS))
+    goto error;
   /* Bind all exec infos */
   cl_command_queue_bind_exec_info(queue, ker, gpgpu, &max_bti);
   /* Bind device enqueue buffer */
@@ -496,7 +503,15 @@ cl_command_queue_ND_range_gen7(cl_command_queue queue,
   return CL_SUCCESS;
 
 error:
-  /* only some command/buffer internal error reach here, so return error code OOR */
-  return CL_OUT_OF_RESOURCES;
+  /* Everything without a code of its own is an internal error of a command or buffer */
+  if (gpgpu) {
+    printf_info = cl_gpgpu_get_printf_info(gpgpu);
+    if (printf_info) {
+      interp_release_printf_info(printf_info);
+      cl_gpgpu_set_printf_info(gpgpu, NULL);
+    }
+    cl_gpgpu_delete(gpgpu);
+  }
+  return err != CL_SUCCESS ? err : CL_OUT_OF_RESOURCES;
 }
 

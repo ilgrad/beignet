@@ -248,12 +248,37 @@ cl_command_queue_record_in_queue_events(cl_command_queue queue, cl_uint *list_nu
   return enqueued_list;
 }
 
+/* Does this event of the queue wait for something that may never happen without the
+   caller, such as a user event? stuck: the earlier events of the queue that do. */
+static cl_bool
+event_is_stuck(cl_event event, const cl_event *stuck, cl_uint stuck_num)
+{
+  cl_bool ret = CL_FALSE;
+  cl_uint i, j;
+
+  CL_OBJECT_LOCK(event);
+  for (i = 0; i < event->depend_event_num && !ret; i++) {
+    cl_event d = event->depend_events[i];
+    if (d->status <= CL_COMPLETE)
+      continue;
+    if (d->queue != event->queue) /* user events have no queue */
+      ret = CL_TRUE;
+    for (j = 0; j < stuck_num && !ret; j++)
+      ret = stuck[j] == d;
+  }
+  CL_OBJECT_UNLOCK(event);
+  return ret;
+}
+
+/* Wait until all commands are submitted, except those that wait for a user event or
+   for another queue. The worker thread submits them later, clFlush must not block. */
 LOCAL cl_int
 cl_command_queue_wait_flush(cl_command_queue queue)
 {
   cl_command_queue_enqueue_worker worker = &queue->worker;
   cl_event *enqueued_list = NULL;
-  cl_uint enqueued_num = 0;
+  cl_event *stuck = NULL;
+  cl_uint enqueued_num = 0, stuck_num = 0;
   int i;
 
   CL_OBJECT_LOCK(queue);
@@ -282,12 +307,24 @@ cl_command_queue_wait_flush(cl_command_queue queue)
 
   /* Wait all event enter submitted status. */
   for (i = 0; i < enqueued_num; i++) {
+    if (event_is_stuck(enqueued_list[i], stuck, stuck_num)) {
+      if (!(queue->props & CL_QUEUE_OUT_OF_ORDER_EXEC_MODE_ENABLE))
+        break; /* all later commands wait for this one */
+      if (stuck == NULL)
+        stuck = cl_calloc(enqueued_num, sizeof(cl_event));
+      if (stuck == NULL)
+        break;
+      stuck[stuck_num++] = enqueued_list[i];
+      continue;
+    }
     CL_OBJECT_LOCK(enqueued_list[i]);
     while (enqueued_list[i]->status > CL_SUBMITTED) {
       CL_OBJECT_WAIT_ON_COND(enqueued_list[i]);
     }
     CL_OBJECT_UNLOCK(enqueued_list[i]);
   }
+  if (stuck)
+    cl_free(stuck);
 
   for (i = 0; i < enqueued_num; i++) {
     cl_event_delete(enqueued_list[i]);

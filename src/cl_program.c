@@ -17,6 +17,7 @@
  * Author: Benjamin Segovia <benjamin.segovia@intel.com>
  */
 
+#define _GNU_SOURCE /* nftw */
 #include "cl_kernel.h"
 #include "cl_program.h"
 #include "cl_device_id.h"
@@ -37,7 +38,8 @@
 #include <assert.h>
 #include <unistd.h>
 #include <sys/stat.h>
-#include <libgen.h>
+#include <errno.h>
+#include <ftw.h>
 
 static void
 cl_program_release_sources(cl_program p)
@@ -239,12 +241,6 @@ static cl_int get_program_global_data(cl_program prog) {
     }
     free(temp);
   }
-#if 0
-  int x = 0;
-  for (x = 0; x < const_size; x++) {
-    printf("offset %d data: %x\n", x, (unsigned)p[x]);
-  }
-#endif
 #endif
   return CL_SUCCESS;
 }
@@ -611,8 +607,7 @@ cl_program_build(cl_program p, const char *options)
       goto error;
     }
 
-    compiler_program_build_from_llvm(p->opaque, p->build_log_max_sz, p->build_log, &p->build_log_sz, options);
-    if (UNLIKELY(p->opaque == NULL)) {
+    if (UNLIKELY(!compiler_program_build_from_llvm(p->opaque, p->build_log_max_sz, p->build_log, &p->build_log_sz, options))) {
       if (p->build_log_sz > 0 && strstr(p->build_log, "error: error reading 'options'"))
         err = CL_INVALID_BUILD_OPTIONS;
       else
@@ -737,7 +732,10 @@ cl_program_link(cl_context            context,
     p->binary_type = CL_PROGRAM_BINARY_TYPE_EXECUTABLE;
   }
 
-  compiler_program_build_from_llvm(p->opaque, p->build_log_max_sz, p->build_log, &p->build_log_sz, options);
+  if (UNLIKELY(!compiler_program_build_from_llvm(p->opaque, p->build_log_max_sz, p->build_log, &p->build_log_sz, options))) {
+    err = CL_LINK_PROGRAM_FAILURE;
+    goto error;
+  }
 
   /* Create all the kernels */
   TRY (cl_program_load_gen_program, p);
@@ -775,6 +773,39 @@ error:
 }
 
 #define FILE_PATH_LENGTH  1024
+
+static int
+remove_entry(const char *path, const struct stat *st, int type, struct FTW *ftw)
+{
+  return remove(path);
+}
+
+/* Write one header for clCompileProgram, its name may contain folders. */
+static int
+write_header(const char *dir, const char *name, const char *source)
+{
+  char path[FILE_PATH_LENGTH];
+  char *slash;
+  size_t base = strlen(dir);
+  FILE *file;
+  int ret = -1;
+
+  if (source == NULL || snprintf(path, sizeof(path), "%s/%s", dir, name) >= (int)sizeof(path))
+    return -1;
+  for (slash = strchr(path + base + 1, '/'); slash; slash = strchr(slash + 1, '/')) {
+    *slash = 0;
+    if (mkdir(path, 0755) != 0 && errno != EEXIST)
+      return -1;
+    *slash = '/';
+  }
+  file = fopen(path, "wb");
+  if (file == NULL)
+    return -1;
+  ret = fputs(source, file) < 0 ? -1 : 0;
+  if (fclose(file) != 0)
+    ret = -1;
+  return ret;
+}
 LOCAL cl_int
 cl_program_compile(cl_program            p,
                    cl_uint               num_input_headers,
@@ -811,14 +842,6 @@ cl_program_compile(cl_program            p,
     p->build_opts = NULL;
   }
 
-#if defined(__ANDROID__)
-  char temp_header_template[]= "/data/local/tmp/beignet.XXXXXX";
-#else
-  char temp_header_template[]= "/tmp/beignet.XXXXXX";
-#endif
-
-  char* temp_header_path = mkdtemp(temp_header_template);
-
   if (p->source_type == FROM_SOURCE) {
 
     if (!CompilerSupported()) {
@@ -827,48 +850,26 @@ cl_program_compile(cl_program            p,
     }
 
     //write the headers to /tmp/beignet.XXXXXX for include.
-    for (i = 0; i < num_input_headers; i++) {
+    char temp_header_path[] = "/tmp/beignet.XXXXXX";
+    if (mkdtemp(temp_header_path) == NULL) {
+      err = CL_OUT_OF_HOST_MEMORY;
+      goto error;
+    }
+
+    for (i = 0; i < num_input_headers && err == CL_SUCCESS; i++) {
       if(header_include_names[i] == NULL || input_headers[i] == NULL)
         continue;
-      char temp_path[FILE_PATH_LENGTH]="";
-      strncat(temp_path, temp_header_path, strlen(temp_header_path));
-      strncat(temp_path, "/", 1);
-      strncat(temp_path, header_include_names[i], strlen(header_include_names[i]));
-      if(strlen(temp_path) >= FILE_PATH_LENGTH - 1 ) {
+      if (write_header(temp_header_path, header_include_names[i], input_headers[i]->source) != 0)
         err = CL_COMPILE_PROGRAM_FAILURE;
-        goto error;
-      }
-      temp_path[strlen(temp_path)+1] = '\0';
-      char* dirc = strdup(temp_path);
-      char* dir = dirname(dirc);
-      mkdir(dir, 0755);
-      if(access(dir, R_OK|W_OK) != 0){
-        err = CL_COMPILE_PROGRAM_FAILURE;
-        goto error;
-      }
-      free(dirc);
-
-      FILE* pfile = fopen(temp_path, "wb");
-      if(pfile){
-        fwrite(input_headers[i]->source, strlen(input_headers[i]->source), 1, pfile);
-        fclose(pfile);
-      }else{
-        err = CL_COMPILE_PROGRAM_FAILURE;
-        goto error;
-      }
     }
 
-    p->opaque = compiler_program_compile_from_source(p->ctx->devices[0]->device_id, p->source, temp_header_path,
-        p->build_log_max_sz, options, p->build_log, &p->build_log_sz);
+    if (err == CL_SUCCESS)
+      p->opaque = compiler_program_compile_from_source(p->ctx->devices[0]->device_id, p->source, temp_header_path,
+          p->build_log_max_sz, options, p->build_log, &p->build_log_sz);
 
-    char rm_path[255]="rm ";
-    strncat(rm_path, temp_header_path, strlen(temp_header_path));
-    strncat(rm_path, " -rf", 4);
-    int temp = system(rm_path);
-
-    if(temp){
-      assert(0);
-    }
+    nftw(temp_header_path, remove_entry, 16, FTW_DEPTH | FTW_PHYS);
+    if (err != CL_SUCCESS)
+      goto error;
 
     if (UNLIKELY(p->opaque == NULL)) {
       if (p->build_log_sz > 0 && strstr(p->build_log, "error: error reading 'options'"))

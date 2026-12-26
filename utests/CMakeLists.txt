@@ -4,7 +4,7 @@
 if (NOT NOT_BUILD_STAND_ALONE_UTEST)
   message(STATUS "Building Stand Alone Utest")
 
-  CMAKE_MINIMUM_REQUIRED(VERSION 2.6.0)
+  CMAKE_MINIMUM_REQUIRED(VERSION 3.10)
 
   INCLUDE (FindPkgConfig)
   Find_Package(PythonInterp)
@@ -320,13 +320,10 @@ set (utests_sources
   compiler_fdiv2rcp.cpp
   compiler_block_motion_estimate_intel.cpp
   compiler_skip_check.cpp
-  compiler_intra_prediction.cpp)
-
-if (LLVM_VERSION_NODOT VERSION_GREATER 34)
-  SET(utests_sources
-      ${utests_sources}
-      compiler_overflow.cpp)
-endif (LLVM_VERSION_NODOT VERSION_GREATER 34)
+  compiler_intra_prediction.cpp
+  compiler_overflow.cpp
+  runtime_api_edges.cpp
+  compiler_packed_vector.cpp)
 
 
 if (NOT_BUILD_STAND_ALONE_UTEST)

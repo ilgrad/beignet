@@ -537,7 +537,7 @@ cl_kernel_work_group_sz(cl_kernel ker,
   for (i = 0; i < wk_dim; ++i) {
     const uint32_t required_sz = interp_kernel_get_required_work_group_size(ker->opaque, i);
     if (required_sz != 0 && required_sz != local_wk_sz[i]) {
-      err = CL_INVALID_WORK_ITEM_SIZE;
+      err = CL_INVALID_WORK_GROUP_SIZE;
       goto error;
     }
   }
@@ -546,7 +546,7 @@ cl_kernel_work_group_sz(cl_kernel ker,
     sz *= local_wk_sz[i];
 
   if (sz > cl_get_kernel_max_wg_sz(ker)) {
-    err = CL_INVALID_WORK_ITEM_SIZE;
+    err = CL_INVALID_WORK_GROUP_SIZE;
     goto error;
   }
 

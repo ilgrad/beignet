@@ -978,11 +978,7 @@ else if (IS_CHERRYVIEW(device->device_id))
   printf(CHV_CONFIG_WARNING);
 #else
 if (IS_CHERRYVIEW(device->device_id)) {
-#if defined(__ANDROID__)
-  device->max_compute_unit = 12;
-#else
   printf(CHV_CONFIG_WARNING);
-#endif
 }
 #endif
 
@@ -996,11 +992,7 @@ else if (IS_CHERRYVIEW(device->device_id))
   printf(CHV_CONFIG_WARNING);
 #else
 if (IS_CHERRYVIEW(device->device_id)) {
-#if defined(__ANDROID__)
-  device->sub_slice_count = 2;
-#else
   printf(CHV_CONFIG_WARNING);
-#endif
 }
 #endif
 

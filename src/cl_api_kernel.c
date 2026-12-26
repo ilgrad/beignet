@@ -137,6 +137,7 @@ clEnqueueNDRangeKernel(cl_command_queue command_queue,
   cl_int err = CL_SUCCESS;
   cl_uint i;
   cl_event e = NULL;
+  cl_event *wait_list = NULL;
   cl_int event_status;
 
   do {
@@ -162,6 +163,19 @@ clEnqueueNDRangeKernel(cl_command_queue command_queue,
       break;
     }
 
+    for (i = 0; i < work_dim; ++i) {
+      if (global_work_size[i] == 0) {
+        err = CL_INVALID_GLOBAL_WORK_SIZE;
+        break;
+      }
+      if (local_work_size != NULL && local_work_size[i] == 0) {
+        err = CL_INVALID_WORK_GROUP_SIZE;
+        break;
+      }
+    }
+    if (err != CL_SUCCESS)
+      break;
+
     if (kernel->vme) {
       if (work_dim != 2) {
         err = CL_INVALID_WORK_DIMENSION;
@@ -175,11 +189,13 @@ clEnqueueNDRangeKernel(cl_command_queue command_queue,
 
     if (global_work_offset != NULL) {
       for (i = 0; i < work_dim; ++i) {
-        if (UNLIKELY(global_work_offset[i] + global_work_size[i] > (size_t)-1)) {
+        if (UNLIKELY(global_work_offset[i] > (size_t)-1 - global_work_size[i])) {
           err = CL_INVALID_GLOBAL_OFFSET;
           break;
         }
       }
+      if (err != CL_SUCCESS)
+        break;
     }
 
     /* Queue and kernel must share the same context */
@@ -274,6 +290,19 @@ clEnqueueNDRangeKernel(cl_command_queue command_queue,
 
     const size_t *global_wk_all[2] = {global_wk_sz_div, global_wk_sz_rem};
     cl_bool allow_immediate_submit = cl_command_queue_allow_bypass_submit(command_queue);
+    /* The event for the user belongs to the last part. Without an order in the queue
+       it has to wait for the other parts itself. */
+    const cl_bool chain = count > 1 && (command_queue->props & CL_QUEUE_OUT_OF_ORDER_EXEC_MODE_ENABLE);
+    cl_uint wait_num = num_events_in_wait_list;
+    if (chain) {
+      wait_list = cl_calloc(num_events_in_wait_list + 8, sizeof(cl_event));
+      if (wait_list == NULL) {
+        err = CL_OUT_OF_HOST_MEMORY;
+        break;
+      }
+      if (num_events_in_wait_list)
+        memcpy(wait_list, event_wait_list, num_events_in_wait_list * sizeof(cl_event));
+    }
     /* Go through the at most 8 cases and euque if there is work items left */
     for (i = 0; i < 2; i++) {
       for (j = 0; j < 2; j++) {
@@ -290,8 +319,8 @@ clEnqueueNDRangeKernel(cl_command_queue command_queue,
           if (local_wk_sz_use[0] == 0 || local_wk_sz_use[1] == 0 || local_wk_sz_use[2] == 0)
             continue;
 
-          e = cl_event_create(command_queue->ctx, command_queue, num_events_in_wait_list,
-                              event_wait_list, CL_COMMAND_NDRANGE_KERNEL, &err);
+          e = cl_event_create(command_queue->ctx, command_queue, wait_num,
+                              chain && wait_num ? wait_list : event_wait_list, CL_COMMAND_NDRANGE_KERNEL, &err);
           if (err != CL_SUCCESS) {
             break;
           }
@@ -321,8 +350,13 @@ clEnqueueNDRangeKernel(cl_command_queue command_queue,
 
           cl_command_queue_enqueue_event(command_queue, e);
 
-          if (e->exec_data.mid_event_of_enq)
-            cl_event_delete(e);
+          if (e->exec_data.mid_event_of_enq) {
+            if (chain)
+              wait_list[wait_num++] = e; /* released below */
+            else
+              cl_event_delete(e);
+            e = NULL;
+          }
         }
         if (err != CL_SUCCESS) {
           break;
@@ -332,7 +366,12 @@ clEnqueueNDRangeKernel(cl_command_queue command_queue,
         break;
       }
     }
+    for (i = num_events_in_wait_list; chain && i < wait_num; i++)
+      cl_event_delete(wait_list[i]);
   } while (0);
+
+  if (wait_list)
+    cl_free(wait_list);
 
   if (err == CL_SUCCESS && event) {
     *event = e;
