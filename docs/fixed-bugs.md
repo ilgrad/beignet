@@ -66,7 +66,7 @@ rows compare the LLVM 14 version. Its image checks are fewer because a failed co
 | Vectors and compiler | Vectors of 32 bytes and more at an address without alignment had wrong elements | The step from one message to the next was added up twice |
 | Vectors and compiler | Vectors of `char` and `short` were stored wrongly at such an address, `long16` crashed the compiler | The message needs a multiple of 4, one instruction can not take 128 values |
 | Vectors and compiler | Partly filled vectors could lose elements | The test for an empty element looked at the wrong one |
-| Vectors and compiler | Programs with `double`, `half` or 64-bit group functions gave garbage | The device can not do this, now the build log says so |
+| Vectors and compiler | Programs with `double`, `half` or 64-bit group functions gave garbage | Beignet does not support them (the graphics unit itself knows `double`), now the build log says so |
 | Vectors and compiler | Members of packed structs were read from the wrong place | Their distances were computed instead of taken from LLVM |
 | Vectors and compiler | The same program could give different code each time | The order of some steps depended on memory addresses |
 | Vectors and compiler | The short names of `intel_sub_group_*` functions did not exist | A misspelled word |

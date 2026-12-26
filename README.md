@@ -66,7 +66,8 @@ graphics unit share the same memory. All numbers: [docs/performance.md](docs/per
 
 - Tested on Ivy Bridge GT2 (HD Graphics 4000). Bay Trail and Haswell are built and their kernels compile, but nobody
   has run this version on them yet. Reports are welcome.
-- OpenCL 1.2. No `double` and `half`: the hardware has none, programs that need them get a build error.
+- OpenCL 1.2. The graphics unit can calculate with `double`, but beignet does not support it yet. Programs that use
+  `double` or `half` numbers get a build error.
 - The same chip draws the desktop. Linux stops kernels that run for many seconds, so split long work.
 - Denormal floats are flushed to zero, as the specification allows.
 
