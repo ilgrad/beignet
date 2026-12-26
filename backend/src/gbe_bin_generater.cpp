@@ -82,23 +82,6 @@ public:
     }
 
     program_build_instance(program_build_instance&& other) = default;
-#if 0
-    {
-#define SWAP(ELT) \
-	do { \
-	    auto elt = this->ELT; \
-	    this->ELT = other.ELT; \
-	    other.ELT = elt; \
-	} while(0)
-
-        SWAP(fd);
-        SWAP(code);
-        SWAP(file_len);
-        SWAP(prog_path);
-        SWAP(build_opt);
-#undef SWAP
-    }
-#endif
 
     explicit program_build_instance(const program_build_instance& other) = delete;
     program_build_instance& operator= (const program_build_instance& other) {

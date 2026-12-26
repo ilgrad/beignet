@@ -48,11 +48,7 @@ namespace gbe {
 
       }
 
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 40
       virtual StringRef getPassName() const
-#else
-      virtual const char *getPassName() const
-#endif
       {
         return "SPIR backend: set barrier no duplicate attr";
       }
@@ -73,18 +69,8 @@ namespace gbe {
             } else {
               if (F.hasFnAttribute(Attribute::NoDuplicate)) {
                 auto attrs = F.getAttributes();
-#if LLVM_VERSION_MAJOR >= 14
                 F.removeFnAttr(Attribute::NoDuplicate);
                 (void)attrs;
-#else
-                F.setAttributes(attrs.removeAttribute(M.getContext(),
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 50
-                                AttributeList::FunctionIndex,
-#else
-                                AttributeSet::FunctionIndex,
-#endif
-                                Attribute::NoDuplicate));
-#endif
                 changed = true;
               }
             }

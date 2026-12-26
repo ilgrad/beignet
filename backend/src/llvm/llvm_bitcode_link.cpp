@@ -79,11 +79,7 @@ namespace gbe
       return NULL;
     }
 
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR <= 35
-    oclLib = getLazyIRFileModule(FilePath, Err, ctx);
-#else
     oclLib = getLazyIRFileModule(FilePath, Err, ctx).release();
-#endif
     if (!oclLib) {
       printf("Fatal Error: ocl lib can not be opened\n");
       return NULL;
@@ -136,7 +132,6 @@ namespace gbe
 
         std::string ErrInfo;// = "Not Materializable";
         if (!fromSrc && newMF->isMaterializable()) {
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 40
           if (llvm::Error EC = newMF->materialize()) {
             std::string Msg;
             handleAllErrors(std::move(EC), [&](ErrorInfoBase &EIB) {
@@ -146,19 +141,6 @@ namespace gbe
             return false;
           }
           Gvs.push_back((GlobalValue *)newMF);
-#elif LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 36
-          if (std::error_code EC = newMF->materialize()) {
-            printf("Can not materialize the function: %s, because %s\n", fnName.c_str(), EC.message().c_str());
-            return false;
-          }
-          Gvs.push_back((GlobalValue *)newMF);
-#else
-         if (newMF->Materialize(&ErrInfo)) {
-            printf("Can not materialize the function: %s, because %s\n", fnName.c_str(), ErrInfo.c_str());
-            return false;
-          }
-
-#endif
         }
         if (!materializedFuncCall(src, lib, *newMF, MFS, Gvs))
           return false;
@@ -280,7 +262,6 @@ namespace gbe
       }
       std::string ErrInfo;// = "Not Materializable";
       if (newMF->isMaterializable()) {
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 40
         if (llvm::Error EC = newMF->materialize()) {
           std::string Msg;
           handleAllErrors(std::move(EC), [&](ErrorInfoBase &EIB) {
@@ -290,19 +271,6 @@ namespace gbe
           delete clonedLib;
           return NULL;
         }
-#elif LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 36
-        if (std::error_code EC = newMF->materialize()) {
-          printf("Can not materialize the function: %s, because %s\n", fnName.c_str(), EC.message().c_str());
-          delete clonedLib;
-          return NULL;
-        }
-#else
-        if (newMF->Materialize(&ErrInfo)) {
-          printf("Can not materialize the function: %s, because %s\n", fnName.c_str(), ErrInfo.c_str());
-          delete clonedLib;
-          return NULL;
-        }
-#endif
       }
 
       if (!materializedFuncCall(*mod, *clonedLib, *newMF, materializedFuncs, Gvs)) {
@@ -326,28 +294,18 @@ namespace gbe
    * pass to extract the functions and values in Gvs from the library module.
    * After extract what we need and remove what we do not need, we use 
    * materializeAll to mark the module as materialized. */
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 38
     /* Get all GlobalValue from module. */
     for(Module::global_iterator GVitr = clonedLib->global_begin();GVitr != clonedLib->global_end();++GVitr) {
       GlobalValue * GV = &*GVitr;
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 40
       ExitOnError ExitOnErr("Can not materialize the clonedLib: ");
       ExitOnErr(clonedLib->materialize(GV));
-#else
-      clonedLib->materialize(GV);
-#endif
       Gvs.push_back(GV);
     }
     /* Extract all values we need using GVExtractionPass. */
     runModulePass(*clonedLib, ExtractGVPass(Gvs, false));
     /* Mark the library module as materialized for later use. */
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 40
     ExitOnError ExitOnErr("Can not materialize the clonedLib: ");
     ExitOnErr(clonedLib->materializeAll());
-#else
-    clonedLib->materializeAll();
-#endif
-#endif
 
     /* the SPIR binary datalayout maybe different with beignet's bitcode */
     if(clonedLib->getDataLayout() != mod->getDataLayout())
@@ -355,22 +313,11 @@ namespace gbe
 
     /* We use beignet's bitcode as dst because it will have a lot of
        lazy functions which will not be loaded. */
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 39
-#if LLVM_VERSION_MAJOR >= 7
     llvm::Module * linked_module = llvm::CloneModule(*(llvm::Module*)mod).release();
-#else
-    llvm::Module * linked_module = llvm::CloneModule((llvm::Module*)mod).release();
-#endif
     if(LLVMLinkModules2(wrap(clonedLib), wrap(linked_module))) {
-#else
-    char* errorMsg;
-    if(LLVMLinkModules(wrap(clonedLib), wrap(mod), LLVMLinkerDestroySource, &errorMsg)) {
-      printf("Fatal Error: link the bitcode error:\n%s\n", errorMsg);
-#endif
       delete clonedLib;
       return NULL;
     }
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 39
     auto PreserveKernel = [=](const GlobalValue &GV) {
       for(size_t i = 0;i < kernels.size(); ++i)
         if(strcmp(GV.getName().data(), kernels[i]))
@@ -378,7 +325,6 @@ namespace gbe
       return false;
     };
 
-#endif
     runModulePass(*clonedLib, InternalizePass(PreserveKernel));
     runModulePass(*clonedLib, GlobalDCEPass());
 

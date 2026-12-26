@@ -336,9 +336,9 @@ namespace gbe
       isUsed = false;
     }
     /*! Mergeable are non-root instructions with valid sources */
-    INLINE void setAsMergeable(uint32_t which) { mergeable|=(1<<which); }
+    INLINE void setAsMergeable(uint32_t which) { mergeable|=(uint64_t(1)<<which); }
     /*! Mergeable are non-root instructions with valid sources */
-    INLINE bool isMergeable(uint32_t which) const { return mergeable&(1<<which); }
+    INLINE bool isMergeable(uint32_t which) const { return (mergeable >> which) & 1; }
     /*! Children that need to be matched */
     SelectionDAG *child[ir::Instruction::MAX_SRC_NUM];
     /*! Instruction that needs to be matched */
@@ -4892,14 +4892,14 @@ extern bool OCL_DEBUGINFO; // first defined by calling BVAR in program.cpp
           do {
             uint32_t width = remainedReg > 4 ? 4 : remainedReg;
             vector<GenRegister> t1(tmp.begin() + pos, tmp.begin() + pos + width);
-            if (pos != 0) {
+            if (pos != 0) { // each message but the last reads 4 dwords
               sel.push();
               if (isUniform)
                 sel.curr.noMask = 1;
               if (addrFamily == FAMILY_DWORD)
-                sel.ADD(alignedAddr, alignedAddr, GenRegister::immud(pos * 4));
+                sel.ADD(alignedAddr, alignedAddr, GenRegister::immud(16));
               else
-                sel.ADD(alignedAddr, alignedAddr, GenRegister::immuint64(pos * 4));
+                sel.ADD(alignedAddr, alignedAddr, GenRegister::immuint64(16));
               sel.pop();
             }
             shootUntypedReadMsg(sel, insn, t1, alignedAddr, width, addrSpace);

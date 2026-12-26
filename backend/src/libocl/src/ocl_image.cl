@@ -73,14 +73,12 @@ DECL_GEN_OCL_QUERY_IMAGE(read_only image2d_t)
 DECL_GEN_OCL_QUERY_IMAGE(read_only image2d_array_t)
 DECL_GEN_OCL_QUERY_IMAGE(read_only image3d_t)
 
-#if __clang_major__*10 + __clang_minor__ >= 39
 DECL_GEN_OCL_QUERY_IMAGE(write_only image1d_t)
 DECL_GEN_OCL_QUERY_IMAGE(write_only image1d_buffer_t)
 DECL_GEN_OCL_QUERY_IMAGE(write_only image1d_array_t)
 DECL_GEN_OCL_QUERY_IMAGE(write_only image2d_t)
 DECL_GEN_OCL_QUERY_IMAGE(write_only image2d_array_t)
 DECL_GEN_OCL_QUERY_IMAGE(write_only image3d_t)
-#endif
 
 #if (__OPENCL_C_VERSION__ >= 200)
 #define DECL_GEN_OCL_RW_IMAGE_WR(image_type, n) \
@@ -162,7 +160,6 @@ INLINE_OVERLOADABLE int3 __gen_validate_array_index(int3 coord, read_only image2
   return coord;
 }
 
-#if __clang_major__*10 + __clang_minor__ >= 39
 INLINE_OVERLOADABLE float2 __gen_validate_array_index(float2 coord, write_only image1d_array_t image)
 {
   float array_size = __gen_ocl_get_image_depth(image);
@@ -199,7 +196,6 @@ INLINE_OVERLOADABLE int3 __gen_validate_array_index(int3 coord, write_only image
   coord.s2 = clamp(coord.s2, 0, array_size - 1);
   return coord;
 }
-#endif
 
 #if (__OPENCL_C_VERSION__ >= 200)
 INLINE_OVERLOADABLE float2 __gen_validate_array_index(float2 coord, read_write image1d_array_t image)
@@ -263,7 +259,6 @@ GEN_VALIDATE_ARRAY_INDEX(int3, read_only image3d_t)
 GEN_VALIDATE_ARRAY_INDEX(float, read_only image1d_buffer_t)
 GEN_VALIDATE_ARRAY_INDEX(int, read_only image1d_buffer_t)
 
-#if __clang_major__*10 + __clang_minor__ >= 39
 GEN_VALIDATE_ARRAY_INDEX(float, write_only image1d_t)
 GEN_VALIDATE_ARRAY_INDEX(int, write_only image1d_t)
 GEN_VALIDATE_ARRAY_INDEX(float2, write_only image2d_t)
@@ -274,7 +269,6 @@ GEN_VALIDATE_ARRAY_INDEX(float3, write_only image3d_t)
 GEN_VALIDATE_ARRAY_INDEX(int3, write_only image3d_t)
 GEN_VALIDATE_ARRAY_INDEX(float, write_only image1d_buffer_t)
 GEN_VALIDATE_ARRAY_INDEX(int, write_only image1d_buffer_t)
-#endif
 
 #if (__OPENCL_C_VERSION__ >= 200)
 GEN_VALIDATE_ARRAY_INDEX(float, read_write image1d_t)
@@ -702,14 +696,12 @@ DECL_IMAGE_INFO_COMMON(read_only image2d_t)
 DECL_IMAGE_INFO_COMMON(read_only image3d_t)
 DECL_IMAGE_INFO_COMMON(read_only image2d_array_t)
 
-#if __clang_major__*10 + __clang_minor__ >= 39
 DECL_IMAGE_INFO_COMMON(write_only image1d_t)
 DECL_IMAGE_INFO_COMMON(write_only image1d_buffer_t)
 DECL_IMAGE_INFO_COMMON(write_only image1d_array_t)
 DECL_IMAGE_INFO_COMMON(write_only image2d_t)
 DECL_IMAGE_INFO_COMMON(write_only image3d_t)
 DECL_IMAGE_INFO_COMMON(write_only image2d_array_t)
-#endif
 
 #if (__OPENCL_C_VERSION__ >= 200)
 DECL_IMAGE_INFO_COMMON(read_write image1d_t)
@@ -729,7 +721,6 @@ OVERLOADABLE int2 get_image_dim(read_only image2d_t image)
 {
   return (int2){get_image_width(image), get_image_height(image)};
 }
-#if __clang_major__*10 + __clang_minor__ >= 39
 OVERLOADABLE int get_image_height(write_only image2d_t image)
 {
   return __gen_ocl_get_image_height(image);
@@ -738,7 +729,6 @@ OVERLOADABLE int2 get_image_dim(write_only image2d_t image)
 {
   return (int2){get_image_width(image), get_image_height(image)};
 }
-#endif
 
 #if (__OPENCL_C_VERSION__ >= 200)
 OVERLOADABLE int get_image_height(read_write image2d_t image)
@@ -768,7 +758,6 @@ OVERLOADABLE int4 get_image_dim(read_only image3d_t image)
                  get_image_depth(image),
                  0);
 }
-#if __clang_major__*10 + __clang_minor__ >= 39
 OVERLOADABLE int get_image_height(write_only image3d_t image)
 {
   return __gen_ocl_get_image_height(image);
@@ -784,7 +773,6 @@ OVERLOADABLE int4 get_image_dim(write_only image3d_t image)
                  get_image_depth(image),
                  0);
 }
-#endif
 
 #if (__OPENCL_C_VERSION__ >= 200)
 OVERLOADABLE int get_image_height(read_write image3d_t image)
@@ -816,7 +804,6 @@ OVERLOADABLE size_t get_image_array_size(read_only image2d_array_t image)
 {
   return __gen_ocl_get_image_depth(image);
 }
-#if __clang_major__*10 + __clang_minor__ >= 39
 OVERLOADABLE int get_image_height(write_only image2d_array_t image)
 {
   return __gen_ocl_get_image_height(image);
@@ -829,7 +816,6 @@ OVERLOADABLE size_t get_image_array_size(write_only image2d_array_t image)
 {
   return __gen_ocl_get_image_depth(image);
 }
-#endif
 #if (__OPENCL_C_VERSION__ >= 200)
 OVERLOADABLE int get_image_height(read_write image2d_array_t image)
 {
@@ -849,12 +835,10 @@ OVERLOADABLE size_t get_image_array_size(read_only image1d_array_t image)
 {
   return __gen_ocl_get_image_depth(image);
 }
-#if __clang_major__*10 + __clang_minor__ >= 39
 OVERLOADABLE size_t get_image_array_size(write_only image1d_array_t image)
 {
   return __gen_ocl_get_image_depth(image);
 }
-#endif
 #if (__OPENCL_C_VERSION__ >= 200)
 OVERLOADABLE size_t get_image_array_size(read_write image1d_array_t image)
 {

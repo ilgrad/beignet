@@ -88,17 +88,6 @@
 #include "llvm/IR/DebugInfo.h"
 
 /* Not defined for LLVM 3.0 */
-#if !defined(LLVM_VERSION_MAJOR)
-#define LLVM_VERSION_MAJOR 3
-#endif /* !defined(LLVM_VERSION_MAJOR) */
-
-#if !defined(LLVM_VERSION_MINOR)
-#define LLVM_VERSION_MINOR 0
-#endif /* !defined(LLVM_VERSION_MINOR) */
-
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR < 33
-#error "Only LLVM 3.3 and newer are supported"
-#endif
 
 using namespace llvm;
 
@@ -568,28 +557,13 @@ namespace gbe
         has_errors(false),
         legacyMode(true)
     {
-#if LLVM_VERSION_MAJOR < 10
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 37
-      initializeLoopInfoWrapperPassPass(*PassRegistry::getPassRegistry());
-#else
-      initializeLoopInfoPass(*PassRegistry::getPassRegistry());
-#endif
-#endif
       pass = PASS_EMIT_REGISTERS;
     }
 
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 40
     virtual llvm::StringRef getPassName() const { return "Gen Back-End"; }
-#else
-    virtual const char *getPassName() const { return "Gen Back-End"; }
-#endif
 
     void getAnalysisUsage(AnalysisUsage &AU) const {
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 37
       AU.addRequired<LoopInfoWrapperPass>();
-#else
-      AU.addRequired<LoopInfo>();
-#endif
       AU.setPreservesAll();
     }
 
@@ -620,11 +594,7 @@ namespace gbe
       if (legacyMode)
         analyzePointerOrigin(F);
 
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 37
       LI = &getAnalysis<LoopInfoWrapperPass>().getLoopInfo();
-#else
-      LI = &getAnalysis<LoopInfo>();
-#endif
       emitFunction(F);
       phiMap.clear();
       globalPointer.clear();
@@ -842,11 +812,7 @@ namespace gbe
       for (Value::use_iterator iter = work->use_begin(); iter != work->use_end(); ++iter) {
       // After LLVM 3.5, use_iterator points to 'Use' instead of 'User',
       // which is more straightforward.
-  #if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR < 35
-        User *theUser = *iter;
-  #else
         User *theUser = iter->getUser();
-  #endif
         // becareful with sub operation
         if (isa<BinaryOperator>(theUser) && dyn_cast<BinaryOperator>(theUser)->getOpcode() == Instruction::Sub) {
           // check both comes from ptrtoInt, don't need to traverse ptrdiff
@@ -1096,19 +1062,7 @@ namespace gbe
             if (predBB->getTerminator())
               Builder2.SetInsertPoint(predBB->getTerminator());
 
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR < 36
-  // llvm 3.5 and older version don't have CreateBitOrPointerCast() define
-            Type *srcTy = base->getType();
-            Type *dstTy = ptr->getType();
-            if (srcTy->isPointerTy() && dstTy->isIntegerTy())
-              base = Builder2.CreatePtrToInt(base, dstTy);
-            else if (srcTy->isIntegerTy() && dstTy->isPointerTy())
-              base = Builder2.CreateIntToPtr(base, dstTy);
-            else if (srcTy != dstTy)
-              base = Builder2.CreateBitCast(base, dstTy);
-#else
             base = Builder2.CreateBitOrPointerCast(base, ptr->getType());
-#endif
             basePhi->addIncoming(base, phi->getIncomingBlock(x));
           }
           pointerBaseMap.insert(std::make_pair(ptr, basePhi));
@@ -1272,12 +1226,8 @@ namespace gbe
      uint32_t ops = clKernels->getNumOperands();
       for(uint32_t x = 0; x < ops; x++) {
         MDNode* node = clKernels->getOperand(x);
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR <= 35
-        Value * op = node->getOperand(0);
-#else
         auto *V = cast<ValueAsMetadata>(node->getOperand(0));
         Value *op = V ? V->getValue() : NULL;
-#endif
         if(op == F) {
           return node;
         }
@@ -1294,35 +1244,14 @@ namespace gbe
     MDNode *typeNameNode = NULL;
     MDNode *typeBaseNameNode = NULL;
     MDNode *typeQualNode = NULL;
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 39
     typeNameNode = F.getMetadata("kernel_arg_type");
     typeBaseNameNode = F.getMetadata("kernel_arg_base_type");
     typeQualNode = F.getMetadata("kernel_arg_type_qual");
-#else
-    MDNode *node = getKernelFunctionMetadata(&F);
-    for(uint j = 0;node && j < node->getNumOperands() - 1; j++) {
-      MDNode *attrNode = dyn_cast_or_null<MDNode>(node->getOperand(1 + j));
-      if (attrNode == NULL) break;
-      MDString *attrName = dyn_cast_or_null<MDString>(attrNode->getOperand(0));
-      if (!attrName) continue;
-      if (attrName->getString() == "kernel_arg_type") {
-        typeNameNode = attrNode;
-      } else if (attrName->getString() == "kernel_arg_type_qual") {
-        typeQualNode = attrNode;
-      }
-      if (attrName->getString() == "kernel_arg_base_type") {
-        typeBaseNameNode = attrNode;
-      }
-    }
-#endif
 
     unsigned argID = 0;
     ir::FunctionArgument::InfoFromLLVM llvmInfo;
     for (Function::arg_iterator I = F.arg_begin(), E = F.arg_end(); I != E; ++I, argID++) {
       unsigned opID = argID;
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR < 39
-      opID += 1;
-#endif
 
       if(typeNameNode) {
         llvmInfo.typeName= (cast<MDString>(typeNameNode->getOperand(opID)))->getString();
@@ -1362,11 +1291,7 @@ namespace gbe
       for (Value::use_iterator iter = work->use_begin(); iter != work->use_end(); ++iter) {
       // After LLVM 3.5, use_iterator points to 'Use' instead of 'User',
       // which is more straightforward.
-  #if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR < 35
-        User *theUser = *iter;
-  #else
         User *theUser = iter->getUser();
-  #endif
         if(visited.find(theUser) != visited.end())
           continue;
 
@@ -1963,7 +1888,9 @@ namespace gbe
       return regTranslator.getScalar(c, elemID);
     }
     if(isa<UndefValue>(c)) {
-      Type* llvmType = c->getType();
+      Type* llvmType = c->getType()->getScalarType();
+      if (StructType *structType = dyn_cast<StructType>(llvmType))
+        llvmType = structType->getElementType(elemID);
       ir::Type dstType = getType(ctx, llvmType);
       ir::Register reg = ctx.reg(getFamily(dstType));
 
@@ -2146,7 +2073,6 @@ namespace gbe
 
     std::string functionAttributes;
 
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 39
     /* LLVM 3.9 change kernel arg info as function metadata */
     addrSpaceNode = F.getMetadata("kernel_arg_addr_space");
     accessQualNode = F.getMetadata("kernel_arg_access_qual");
@@ -2252,129 +2178,6 @@ namespace gbe
       functionAttributes += " ";
     }
 
-#else
-    /* First find the meta data belong to this function. */
-    MDNode *node = getKernelFunctionMetadata(&F);
-
-    /* because "-cl-kernel-arg-info", should always have meta data. */
-    if (!F.arg_empty())
-      assert(node);
-
-
-    for(uint j = 0; node && j < node->getNumOperands() - 1; j++) {
-      MDNode *attrNode = dyn_cast_or_null<MDNode>(node->getOperand(1 + j));
-      if (attrNode == NULL) break;
-      MDString *attrName = dyn_cast_or_null<MDString>(attrNode->getOperand(0));
-      if (!attrName) continue;
-
-      if (attrName->getString() == "reqd_work_group_size") {
-        GBE_ASSERT(attrNode->getNumOperands() == 4);
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR <= 35
-        ConstantInt *x = dyn_cast<ConstantInt>(attrNode->getOperand(1));
-        ConstantInt *y = dyn_cast<ConstantInt>(attrNode->getOperand(2));
-        ConstantInt *z = dyn_cast<ConstantInt>(attrNode->getOperand(3));
-#else
-        ConstantInt *x = mdconst::extract<ConstantInt>(attrNode->getOperand(1));
-        ConstantInt *y = mdconst::extract<ConstantInt>(attrNode->getOperand(2));
-        ConstantInt *z = mdconst::extract<ConstantInt>(attrNode->getOperand(3));
-#endif
-        GBE_ASSERT(x && y && z);
-        reqd_wg_sz[0] = x->getZExtValue();
-        reqd_wg_sz[1] = y->getZExtValue();
-        reqd_wg_sz[2] = z->getZExtValue();
-        functionAttributes += attrName->getString();
-        std::stringstream param;
-        char buffer[100] = {0};
-        param <<"(";
-        param << reqd_wg_sz[0];
-        param << ",";
-        param << reqd_wg_sz[1];
-        param << ",";
-        param << reqd_wg_sz[2];
-        param <<")";
-        param >> buffer;
-        functionAttributes += buffer;
-        functionAttributes += " ";
-        break;
-      } else if (attrName->getString() == "kernel_arg_addr_space") {
-        addrSpaceNode = attrNode;
-      } else if (attrName->getString() == "kernel_arg_access_qual") {
-        accessQualNode = attrNode;
-      } else if (attrName->getString() == "kernel_arg_type") {
-        typeNameNode = attrNode;
-      } else if (attrName->getString() == "kernel_arg_base_type") {
-        typeBaseNameNode = attrNode;
-      } else if (attrName->getString() == "kernel_arg_type_qual") {
-        typeQualNode = attrNode;
-      } else if (attrName->getString() == "kernel_arg_name") {
-        argNameNode = attrNode;
-      } else if (attrName->getString() == "vec_type_hint") {
-        GBE_ASSERT(attrNode->getNumOperands() == 3);
-        functionAttributes += attrName->getString();
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR <= 35
-        Value* V = attrNode->getOperand(1);
-#else
-        auto *Op1 = cast<ValueAsMetadata>(attrNode->getOperand(1));
-        Value *V = Op1 ? Op1->getValue() : NULL;
-#endif
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR <= 35
-        ConstantInt *sign = dyn_cast<ConstantInt>(attrNode->getOperand(2));
-#else
-        ConstantInt *sign = mdconst::extract<ConstantInt>(attrNode->getOperand(2));
-#endif
-        size_t signValue = sign->getZExtValue();
-        Type* vtype = V->getType();
-        Type* stype = vtype;
-        uint32_t elemNum = 0;
-        if(vtype->isVectorTy()) {
-          FixedVectorType *vectorType = cast<FixedVectorType>(vtype);
-          stype = vectorType->getElementType();
-          elemNum = vectorType->getNumElements();
-        }
-
-        std::string typeName = getTypeName(ctx, stype, signValue);
-
-        std::stringstream param;
-        char buffer[100] = {0};
-        param <<"(";
-        param << typeName;
-        if(vtype->isVectorTy())
-          param << elemNum;
-        param <<")";
-        param >> buffer;
-        functionAttributes += buffer;
-        functionAttributes += " ";
-      } else if (attrName->getString() == "work_group_size_hint") {
-        GBE_ASSERT(attrNode->getNumOperands() == 4);
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR <= 35
-        ConstantInt *x = dyn_cast<ConstantInt>(attrNode->getOperand(1));
-        ConstantInt *y = dyn_cast<ConstantInt>(attrNode->getOperand(2));
-        ConstantInt *z = dyn_cast<ConstantInt>(attrNode->getOperand(3));
-#else
-        ConstantInt *x = mdconst::extract<ConstantInt>(attrNode->getOperand(1));
-        ConstantInt *y = mdconst::extract<ConstantInt>(attrNode->getOperand(2));
-        ConstantInt *z = mdconst::extract<ConstantInt>(attrNode->getOperand(3));
-#endif
-        GBE_ASSERT(x && y && z);
-        hint_wg_sz[0] = x->getZExtValue();
-        hint_wg_sz[1] = y->getZExtValue();
-        hint_wg_sz[2] = z->getZExtValue();
-        functionAttributes += attrName->getString();
-        std::stringstream param;
-        char buffer[100] = {0};
-        param <<"(";
-        param << hint_wg_sz[0];
-        param << ",";
-        param << hint_wg_sz[1];
-        param << ",";
-        param << hint_wg_sz[2];
-        param <<")";
-        param >> buffer;
-        functionAttributes += buffer;
-        functionAttributes += " ";
-      }
-    }
-#endif /* LLVM 3.9 Function metadata */
 
     ctx.getFunction().setCompileWorkGroupSize(reqd_wg_sz[0], reqd_wg_sz[1], reqd_wg_sz[2]);
     if (reqd_sg_sz)
@@ -2390,17 +2193,10 @@ namespace gbe
       // Insert a new register for each function argument
       for (; I != E; ++I, ++argID) {
         uint32_t opID = argID;
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR < 39
-        opID += 1;
-#endif
         const std::string &argName = I->getName().str();
         Type *type = I->getType();
         if(addrSpaceNode) {
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR <= 35
-          llvmInfo.addrSpace = (cast<ConstantInt>(addrSpaceNode->getOperand(opID)))->getZExtValue();
-#else
           llvmInfo.addrSpace = (mdconst::extract<ConstantInt>(addrSpaceNode->getOperand(opID)))->getZExtValue();
-#endif
         }
         if(typeNameNode) {
           llvmInfo.typeName = (cast<MDString>(typeNameNode->getOperand(opID)))->getString();
@@ -2667,11 +2463,7 @@ namespace gbe
     const Instruction *insn = NULL;
     for(Value::const_use_iterator iter = v->use_begin(); iter != v->use_end(); ++iter) {
     // After LLVM 3.5, use_iterator points to 'Use' instead of 'User', which is more straightforward.
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR < 35
-      const User *theUser = *iter;
-#else
       const User *theUser = iter->getUser();
-#endif
       if(isa<Instruction>(theUser)) return cast<const Instruction>(theUser);
       insn = getInstructionUseLocal(theUser);
       if(insn != NULL) break;
@@ -2784,22 +2576,14 @@ namespace gbe
 
 
   static unsigned getChildNo(BasicBlock *bb) {
-#if LLVM_VERSION_MAJOR < 8
-    TerminatorInst *term = bb->getTerminator();
-#else
     Instruction *term = bb->getTerminator();
-#endif
     return term->getNumSuccessors();
   }
 
   // return NULL if index out-range of children number
   static BasicBlock *getChildPossible(BasicBlock *bb, unsigned index) {
 
-#if LLVM_VERSION_MAJOR < 8
-    TerminatorInst *term = bb->getTerminator();
-#else
     Instruction *term = bb->getTerminator();
-#endif
     unsigned childNo = term->getNumSuccessors();
     BasicBlock *child = NULL;
     if(index < childNo) {
@@ -4382,19 +4166,13 @@ namespace gbe
   /* append a new sampler. should be called before any reference to
    * a sampler_t value. */
   uint8_t GenWriter::appendSampler(CallSite::arg_iterator AI) {
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 40
     CallInst *TC = dyn_cast<CallInst>(*AI);
     Constant *CPV = TC ? dyn_cast<Constant>(TC->getOperand(0)) : NULL;
-#else
-    Constant *CPV = dyn_cast<Constant>(*AI);
-#endif
     uint8_t index;
     if (CPV != NULL)
     {
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 40
       // Check if the Callee is sampler convert function
       GBE_ASSERT(TC->getCalledFunction()->getName().str() == "__gen_ocl_int_to_sampler");
-#endif
       // This is not a kernel argument sampler, we need to append it to sampler set,
       // and allocate a sampler slot for it.
       const ir::Immediate &x = processConstantImm(CPV);
@@ -5577,7 +5355,7 @@ namespace gbe
       vector<ir::Register> tupleData; // put registers here
       for (uint32_t elemID = 0; elemID < elemNum; ++elemID) {
         ir::Register reg;
-        if(writer->regTranslator.isUndefConst(llvmValues, elemID)) {
+        if(writer->regTranslator.isUndefConst(llvmValues, start + elemID)) {
           Value *v = Constant::getNullValue(elemType);
           reg = writer->getRegister(v);
         } else
@@ -5592,17 +5370,16 @@ namespace gbe
   void MemoryInstHelper::emitBatchLoadOrStore(const ir::Type type, const uint32_t elemNum,
                                       Value *llvmValues,
                                       Type * elemType) {
-    uint32_t totalSize = elemNum * getFamilySize(getFamily(type));
-    uint32_t msgNum = totalSize > 16 ? totalSize / 16 : 1;
-    const uint32_t perMsgNum = elemNum / msgNum;
+    // each message can read/write 16 bytes
+    const uint32_t stride = 16;
+    const uint32_t perMsgNum = stride / getFamilySize(getFamily(type));
 
-    for (uint32_t msg = 0; msg < msgNum; ++msg) {
+    for (uint32_t start = 0, msg = 0; start < elemNum; start += perMsgNum, ++msg) {
+      const uint32_t num = std::min(perMsgNum, elemNum - start);
       // Build the tuple data in the vector
-     ir::Tuple tuple = getValueTuple(llvmValues, elemType, perMsgNum*msg, perMsgNum);
-        // each message can read/write 16 byte
-        const int32_t stride = 16;
+      ir::Tuple tuple = getValueTuple(llvmValues, elemType, start, num);
       ir::Register addr = getOffsetAddress(mPtr, msg*stride);
-      shootMessage(type, addr, tuple, perMsgNum);
+      shootMessage(type, addr, tuple, num);
     }
   }
 
@@ -5631,12 +5408,10 @@ namespace gbe
     return addr;
   }
 
-  // handle load of dword/qword with unaligned address
+  // handle load/store of word/dword/qword with unaligned address
   void MemoryInstHelper::emitUnalignedDQLoadStore(Value *llvmValues)
   {
     Type *llvmType = llvmValues->getType();
-    unsigned byteSize = getTypeByteSize(unit, llvmType);
-
     Type *elemType = llvmType;
     unsigned elemNum = 1;
     if (!isScalarType(llvmType)) {
@@ -5645,26 +5420,35 @@ namespace gbe
       elemNum = vectorType->getNumElements();
     }
     const ir::Type type = getType(ctx, elemType);
+    const unsigned elemSize = getTypeByteSize(unit, elemType);
 
-    ir::Tuple tuple = getValueTuple(llvmValues, elemType, 0, elemNum);
-    vector<ir::Register> byteTupleData;
-    for (uint32_t elemID = 0; elemID < byteSize; ++elemID) {
-      byteTupleData.push_back(ctx.reg(ir::FAMILY_BYTE));
-    }
-    const ir::Tuple byteTuple = ctx.arrayTuple(&byteTupleData[0], byteSize);
+    // One instruction can not take the 128 bytes of a long16
+    const unsigned maxNum = 64 / elemSize;
+    for (unsigned start = 0; start < elemNum; start += maxNum) {
+      const unsigned num = std::min(maxNum, elemNum - start);
+      const unsigned byteSize = num * elemSize;
+      const ir::Register ptr = getOffsetAddress(mPtr, start * elemSize);
 
-    if (isLoad) {
-      shootMessage(ir::TYPE_U8, mPtr, byteTuple, byteSize);
-      ctx.BITCAST(type, ir::TYPE_U8, tuple, byteTuple, elemNum, byteSize);
-    } else {
-      ctx.BITCAST(ir::TYPE_U8, type, byteTuple, tuple, byteSize, elemNum);
-      // FIXME: byte scatter does not handle correctly vector store, after fix that,
-      //        we can directly use on store instruction like:
-      //        ctx.STORE(ir::TYPE_U8, byteTuple, ptr, addrSpace, byteSize, dwAligned, fixedBTI, bti);
-      for (uint32_t elemID = 0; elemID < byteSize; elemID++) {
-        const ir::Register addr = getOffsetAddress(mPtr, elemID);
-        const ir::Tuple value = ctx.arrayTuple(&byteTupleData[elemID], 1);
-        shootMessage(ir::TYPE_U8, addr, value, 1);
+      ir::Tuple tuple = getValueTuple(llvmValues, elemType, start, num);
+      vector<ir::Register> byteTupleData;
+      for (uint32_t byteID = 0; byteID < byteSize; ++byteID) {
+        byteTupleData.push_back(ctx.reg(ir::FAMILY_BYTE));
+      }
+      const ir::Tuple byteTuple = ctx.arrayTuple(&byteTupleData[0], byteSize);
+
+      if (isLoad) {
+        shootMessage(ir::TYPE_U8, ptr, byteTuple, byteSize);
+        ctx.BITCAST(type, ir::TYPE_U8, tuple, byteTuple, num, byteSize);
+      } else {
+        ctx.BITCAST(ir::TYPE_U8, type, byteTuple, tuple, byteSize, num);
+        // FIXME: byte scatter does not handle correctly vector store, after fix that,
+        //        we can directly use on store instruction like:
+        //        ctx.STORE(ir::TYPE_U8, byteTuple, ptr, addrSpace, byteSize, dwAligned, fixedBTI, bti);
+        for (uint32_t byteID = 0; byteID < byteSize; byteID++) {
+          const ir::Register addr = getOffsetAddress(ptr, byteID);
+          const ir::Tuple value = ctx.arrayTuple(&byteTupleData[byteID], 1);
+          shootMessage(ir::TYPE_U8, addr, value, 1);
+        }
       }
     }
   }
@@ -5720,7 +5504,8 @@ namespace gbe
     unsigned primitiveBits = scalarType->getPrimitiveSizeInBits();
     if (!dwAligned
        && (primitiveBits == 64
-          || primitiveBits == 32)
+          || primitiveBits == 32
+          || (primitiveBits == 16 && I.getAlign().value() < 2))
        ) {
       emitUnalignedDQLoadStore(llvmValues);
       return;
@@ -5737,10 +5522,9 @@ namespace gbe
       FixedVectorType *vectorType = cast<FixedVectorType>(llvmType);
       Type *elemType = vectorType->getElementType();
 
-      // We follow OCL spec and support 2,3,4,8,16 elements only
-      uint32_t elemNum = vectorType->getNumElements();
-      GBE_ASSERTM(elemNum == 2 || elemNum == 3 || elemNum == 4 || elemNum == 8 || elemNum == 16,
-                  "Only vectors of 2,3,4,8 or 16 elements are supported");
+      // The optimizer also makes sizes that OpenCL C does not have, like int32
+      // for a long16
+      const uint32_t elemNum = vectorType->getNumElements();
 
       // The code is going to be fairly different from types to types (based on
       // size of each vector element)
@@ -5757,8 +5541,9 @@ namespace gbe
           emitBatchLoadOrStore(type, elemNum, llvmValues, elemType);
         }
       }
-      else if((dataFamily == ir::FAMILY_WORD && (isLoad || elemNum % 2 == 0)) ||
-              (dataFamily == ir::FAMILY_BYTE && (isLoad || elemNum % 4 == 0))) {
+      // stores of packed words or bytes need an address that is a multiple of 4
+      else if((dataFamily == ir::FAMILY_WORD && (isLoad || (dwAligned && elemNum % 2 == 0))) ||
+              (dataFamily == ir::FAMILY_BYTE && (isLoad || (dwAligned && elemNum % 4 == 0)))) {
           emitBatchLoadOrStore(type, elemNum, llvmValues, elemType);
       } else {
         for (uint32_t elemID = 0; elemID < elemNum; elemID++) {

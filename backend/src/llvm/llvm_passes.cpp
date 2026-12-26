@@ -49,26 +49,7 @@ namespace gbe
     // same metadata; the kernel itself calls it and gets it inlined.
     if (F.getName().starts_with("__clang_ocl_kern_imp_"))
       return false;
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 39
     bKernel = F.getMetadata("kernel_arg_name") != NULL;
-#else
-    const Module *module = F.getParent();
-    const Module::NamedMDListType& globalMD = module->getNamedMDList();
-    for(auto i = globalMD.begin(); i != globalMD.end(); i++) {
-      const NamedMDNode &md = *i;
-      if(strcmp(md.getName().data(), "opencl.kernels") != 0) continue;
-      uint32_t ops = md.getNumOperands();
-      for(uint32_t x = 0; x < ops; x++) {
-        MDNode* node = md.getOperand(x);
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR <= 35
-        Value * op = node->getOperand(0);
-#else
-        Value * op = cast<ValueAsMetadata>(node->getOperand(0))->getValue();
-#endif
-        if(op == &F) bKernel = true;
-      }
-    }
-#endif
     return bKernel;
   }
 
@@ -81,13 +62,8 @@ namespace gbe
     if(ops > 0) {
       uint32_t major = 0, minor = 0;
       MDNode* node = version->getOperand(0);
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 36
       major = mdconst::extract<ConstantInt>(node->getOperand(0))->getZExtValue();
       minor = mdconst::extract<ConstantInt>(node->getOperand(1))->getZExtValue();
-#else
-      major = cast<ConstantInt>(node->getOperand(0))->getZExtValue();
-      minor = cast<ConstantInt>(node->getOperand(1))->getZExtValue();
-#endif
       oclVersion = major * 100 + minor * 10;
     }
     return oclVersion;
@@ -248,11 +224,7 @@ namespace gbe
       AU.setPreservesCFG();
     }
 
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 40
     virtual StringRef getPassName() const {
-#else
-    virtual const char *getPassName() const {
-#endif
       return "SPIR backend: insert special spir instructions";
     }
 
@@ -444,7 +416,7 @@ namespace gbe
     static Value *lowerFPClass(IRBuilder<> &B, Value *x, FPClassTest test) {
       Type *FTy = x->getType();
       const fltSemantics &sem = FTy->getScalarType()->getFltSemantics();
-      Type *ITy = FTy->getWithNewBitWidth(FTy->getScalarSizeInBits());
+      Type *ITy = FTy->getWithNewType(B.getIntNTy(FTy->getScalarSizeInBits()));
       auto K = [&](const APInt &v) { return ConstantInt::get(ITy, v); };
       const APInt inf = APFloat::getInf(sem).bitcastToAPInt();
       const APInt quiet = APFloat::getQNaN(sem).bitcastToAPInt();
@@ -684,9 +656,7 @@ namespace gbe
               default: break;
             }
           }
-#if LLVM_VERSION_MAJOR >= 10
           else if (isa<FreezeInst>(I)) worklist.push_back(&I);
-#endif
         }
       for (IntrinsicInst *II : overflows) {
         const auto values = lowerOverflow(II);

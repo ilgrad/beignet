@@ -36,13 +36,8 @@ namespace gbe {
     GenLoadStoreOptimization() : FunctionPass(ID) {}
 
     void getAnalysisUsage(AnalysisUsage &AU) const {
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 38
       AU.addRequired<ScalarEvolutionWrapperPass>();
       AU.addPreserved<ScalarEvolutionWrapperPass>();
-#else
-      AU.addRequired<ScalarEvolution>();
-      AU.addPreserved<ScalarEvolution>();
-#endif
       AU.addRequired<AAResultsWrapperPass>();
       AU.setPreservesCFG();
     }
@@ -51,19 +46,8 @@ namespace gbe {
         bool changedAnyBlock = false;
         AA = &getAnalysis<AAResultsWrapperPass>().getAAResults();
         for (BasicBlock &BB : F) {
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 38
       SE = &getAnalysis<ScalarEvolutionWrapperPass>().getSE();
-#else
-      SE = &getAnalysis<ScalarEvolution>();
-#endif
-      #if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 37
         TD = &BB.getModule()->getDataLayout();
-      #elif LLVM_VERSION_MINOR >= 5
-        DataLayoutPass *DLP = getAnalysisIfAvailable<DataLayoutPass>();
-        TD = DLP ? &DLP->getDataLayout() : nullptr;
-      #else
-        TD = getAnalysisIfAvailable<DataLayout>();
-      #endif
            changedAnyBlock = optimizeLoadStore(BB) | changedAnyBlock;
         }
         return changedAnyBlock;
@@ -88,11 +72,7 @@ namespace gbe {
                                unsigned maxVecSize, bool isLoad,
                                int *addrOffset, Instruction *&first,
                                Instruction *&last);
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 40
     virtual StringRef getPassName() const
-#else
-    virtual const char *getPassName() const
-#endif
     {
       return "Merge compatible Load/stores for Gen";
     }
@@ -180,11 +160,7 @@ namespace gbe {
       values.push_back(merged[i]);
     }
     LoadInst *ld = cast<LoadInst>(first);
-#if LLVM_VERSION_MAJOR < 10
-    unsigned align = ld->getAlignment();
-#else
     MaybeAlign align = ld->getAlign();
-#endif
     // insert before first load
     Builder.SetInsertPoint(ld);
 
@@ -391,11 +367,7 @@ namespace gbe {
     if(!st)
       return;
 
-#if LLVM_VERSION_MAJOR < 10
-    unsigned align = st->getAlignment();
-#else
     MaybeAlign align = st->getAlign();
-#endif
     // insert before the last store
     Builder.SetInsertPoint(last);
 

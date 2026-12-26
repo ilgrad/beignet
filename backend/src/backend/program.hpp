@@ -347,6 +347,9 @@ namespace gbe {
     /*! Compile a kernel */
     virtual Kernel *compileKernel(const ir::Unit &unit, const std::string &name,
                                   bool relaxMath, int profiling) = 0;
+    /*! What the function needs and the device does not have, NULL if nothing.
+     *  Fatal: the whole program is wrong, otherwise only this kernel is left out */
+    virtual const char *unsupportedFeature(const ir::Function &fn, bool &fatal) const = 0;
     /*! Allocate an empty kernel. */
     virtual Kernel *allocateKernel(const std::string &name) = 0;
     /*! Kernels sorted by their name */

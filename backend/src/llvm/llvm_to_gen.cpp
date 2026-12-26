@@ -227,11 +227,7 @@ namespace gbe
 
     Module &mod = *M.get();
     gbeDiagnosticContext dc;
-#if LLVM_VERSION_MAJOR >= 6
     mod.getContext().setDiagnosticHandlerCallBack(&gbeDiagnosticHandler,&dc);
-#else
-    mod.getContext().setDiagnosticHandler(&gbeDiagnosticHandler,&dc);
-#endif
 
     OUTPUT_BITCODE(AFTER_LINK, mod);
 

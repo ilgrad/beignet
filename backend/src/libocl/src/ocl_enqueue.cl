@@ -40,11 +40,7 @@ int __enqueue_kernel_basic(queue_t q, int flag, ndrange_t ndrange, BLOCK_TYPE bl
   __global int* start_addr = __gen_ocl_get_enqueue_info_addr();
   int offset = atomic_add(start_addr, size + sizeof(struct ndrange_info_t));
   __global uchar* addr = (__global uchar*)start_addr + offset + sizeof(int);
-#if __clang_major__*10 + __clang_minor__ >= 50
   __private struct ndrange_info_t *info = to_private(&ndrange);
-#else
-  __private struct ndrange_info_t *info = __gen_ocl_get_ndrange_info(ndrange);
-#endif
   *((__global struct ndrange_info_t *)addr) = *info;
   addr += sizeof(*info);
 
@@ -72,11 +68,7 @@ int __gen_enqueue_kernel_slm(queue_t q, int flag, ndrange_t ndrange, BLOCK_TYPE 
   __global int* start_addr = __gen_ocl_get_enqueue_info_addr();
   int offset = atomic_add(start_addr, size + sizeof(struct ndrange_info_t) + slm_size);
   __global uchar* addr = (__global uchar*)start_addr + offset + sizeof(int);
-#if __clang_major__*10 + __clang_minor__ >= 50
   __private struct ndrange_info_t *info = to_private(&ndrange);
-#else
-  __private struct ndrange_info_t *info = __gen_ocl_get_ndrange_info(ndrange);
-#endif
 
   *((__global struct ndrange_info_t *)addr) = *info;
   addr += sizeof(*info);
@@ -135,11 +127,7 @@ void capture_event_profiling_info(clk_event_t event, int name, global void *valu
   ((__global ulong *)value)[1] = 0x6000;
 }
 
-#if __clang_major__*10 + __clang_minor__ >= 50
 #define RET_INFO  return info;
-#else
-#define RET_INFO  return __gen_ocl_set_ndrange_info(&info);
-#endif
 
 OVERLOADABLE ndrange_t ndrange_1D(size_t global_work_size)
 {

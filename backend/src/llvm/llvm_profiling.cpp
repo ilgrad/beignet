@@ -34,13 +34,8 @@
 #include "llvm/Pass.h"
 #include "llvm/IR/IRBuilder.h"
 
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 35
 #include "llvm/IR/AbstractCallSite.h"
 #include "llvm/IR/CFG.h"
-#else
-#include "llvm/Support/CallSite.h"
-#include "llvm/Support/CFG.h"
-#endif
 
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/IR/Attributes.h"
@@ -83,11 +78,7 @@ namespace gbe
     {
     }
 
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 40
     virtual StringRef getPassName() const
-#else
-    virtual const char *getPassName() const
-#endif
     {
       return "Timestamp Parser";
     }
@@ -162,27 +153,11 @@ namespace gbe
       /* Add the timestamp store function call. */
       // __gen_ocl_store_timestamp(int nth, int type);
       Value *Args[2] = {ConstantInt::get(intTy, pointNum++), ConstantInt::get(intTy, profilingType)};
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 50
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 90
       builder->CreateCall(module->getOrInsertFunction(
-#else
-      builder->CreateCall(cast<llvm::Function>(module->getOrInsertFunction(
-#endif
               "__gen_ocl_calc_timestamp", Type::getVoidTy(module->getContext()),
               IntegerType::getInt32Ty(module->getContext()),
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 90
               IntegerType::getInt32Ty(module->getContext())),
-#else
-              IntegerType::getInt32Ty(module->getContext()))),
-#endif
               ArrayRef<Value*>(Args));
-#else
-      builder->CreateCall(cast<llvm::Function>(module->getOrInsertFunction(
-              "__gen_ocl_calc_timestamp", Type::getVoidTy(module->getContext()),
-              IntegerType::getInt32Ty(module->getContext()),
-              IntegerType::getInt32Ty(module->getContext()), nullptr)),
-              ArrayRef<Value*>(Args));
-#endif
     }
     /* We insert one store_profiling at the end of the last block to hold the place. */
     llvm::Function::iterator BE = F.end();
@@ -192,27 +167,11 @@ namespace gbe
     builder->SetInsertPoint(&*retInst);
     Value *Args2[2] = {profilingBuf, ConstantInt::get(intTy, profilingType)};
 
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 50
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 90
     builder->CreateCall(module->getOrInsertFunction(
-#else
-    builder->CreateCall(cast<llvm::Function>(module->getOrInsertFunction(
-#endif
             "__gen_ocl_store_profiling", Type::getVoidTy(module->getContext()),
             ptrTy,
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 90
             IntegerType::getInt32Ty(module->getContext())),
-#else
-            IntegerType::getInt32Ty(module->getContext()))),
-#endif
             ArrayRef<Value*>(Args2));
-#else
-    builder->CreateCall(cast<llvm::Function>(module->getOrInsertFunction(
-            "__gen_ocl_store_profiling", Type::getVoidTy(module->getContext()),
-            ptrTy,
-            IntegerType::getInt32Ty(module->getContext()), nullptr)),
-            ArrayRef<Value*>(Args2));
-#endif
 
     delete builder;
     return changed;

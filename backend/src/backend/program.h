@@ -258,7 +258,7 @@ typedef bool (gbe_program_link_from_llvm_cb)(gbe_program dst_program,
                                              size_t *    errSize);
 extern gbe_program_link_from_llvm_cb *gbe_program_link_from_llvm;
 /* build the program to gen binary */
-typedef void gbe_program_build_from_llvm_cb(gbe_program program,
+typedef bool gbe_program_build_from_llvm_cb(gbe_program program,
                                       size_t stringSize,
                                       char *err,
                                       size_t *errSize,

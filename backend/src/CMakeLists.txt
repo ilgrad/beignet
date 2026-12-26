@@ -176,16 +176,6 @@ endif (NOT (USE_STANDALONE_GBE_COMPILER STREQUAL "true"))
 add_library(gbeinterp SHARED gbe_bin_interpreter.cpp)
 target_link_libraries(gbeinterp ${LLVM_MODULE_LIBS} ${LLVM_SYSTEM_LIBS})
 
-if (LLVM_VERSION_NODOT VERSION_EQUAL 34)
-  find_library(TERMINFO NAMES tinfo ncurses)
-  if (${TERMINFO} STREQUAL TERMINFO-NOTFOUND)
-    message(FATAL_ERROR "no libtinfo or libncurses is found in system")
-  else (${TERMINFO} STREQUAL TERMINFO-NOTFOUND)
-    target_link_libraries(gbe ${TERMINFO})
-    message(STATUS "use ${TERMINFO} as terminal control library")
-  endif (${TERMINFO} STREQUAL TERMINFO-NOTFOUND)
-endif(LLVM_VERSION_NODOT VERSION_EQUAL 34)
-
 link_directories (${LLVM_LIBRARY_DIR} ${DRM_LIBDIR})
 
 #do not build nor install if the standalone compiler is given

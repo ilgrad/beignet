@@ -64,12 +64,8 @@
 #include <llvm/ADT/IntrusiveRefCntPtr.h>
 #include <llvm/IR/Module.h>
 
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 40
 #include <llvm/Bitcode/BitcodeWriter.h>
 #include <clang/Lex/PreprocessorOptions.h>
-#else
-#include <llvm/Bitcode/ReaderWriter.h>
-#endif
 #include <llvm/Support/raw_ostream.h>
 #endif
 
@@ -177,6 +173,15 @@ namespace gbe {
 
     for (const auto &pair : set) {
       const std::string &name = pair.first;
+      bool fatal = false;
+      if (const char *what = this->unsupportedFeature(*pair.second, fatal)) {
+        error += name + (fatal ? ": error: " : ": warning: kernel left out: ") + "this device does not support " + what + "\n";
+        if (OCL_OUTPUT_BUILD_LOG)
+          llvm::errs() << error;
+        if (fatal)
+          return false;
+        continue;
+      }
       Kernel *kernel = this->compileKernel(unit, name, !strictMath, OCL_PROFILING_LOG);
       if (!kernel) {
         error +=  name;
@@ -193,7 +198,7 @@ namespace gbe {
       kernel->setFunctionAttributes(pair.second->getFunctionAttributes());
       kernels.insert(std::make_pair(name, kernel));
     }
-    return true;
+    return !kernels.empty();
   }
 #endif
 
@@ -674,14 +679,12 @@ namespace gbe {
     // The ParseCommandLineOptions used for mllvm args can not be used with multithread
     // and GVN now have a 100 inst limit on block scan. Now only pass a bigger limit
     // for each context only once, this can also fix multithread bug.
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 38
     static bool ifsetllvm = false;
     if(!ifsetllvm) {
       args.push_back("-mllvm");
       args.push_back("-memdep-block-scan-limit=200");
       ifsetllvm = true;
     }
-#endif
 #ifdef GEN7_SAMPLER_CLAMP_BORDER_WORKAROUND
     args.push_back("-DGEN7_SAMPLER_CLAMP_BORDER_WORKAROUND");
 #endif
@@ -700,12 +703,10 @@ namespace gbe {
       args.push_back("-fblocks");
     } else
       args.push_back("spir");
-#if LLVM_VERSION_MAJOR >= 8
     // clang >= 8 predefines the cl_intel_device_side_avc_motion_estimation
     // types; beignet's libocl defines its own, so keep clang's out.
     args.push_back("-cl-ext=-cl_intel_device_side_avc_motion_estimation");
-#endif
-#if !defined(ENABLE_FP64) && LLVM_VERSION_MAJOR >= 13
+#if !defined(ENABLE_FP64)
     // Without fp64 a double literal like 0.2 must be a float. Clang now
     // decides that from whether the target supports cl_khr_fp64 (the SPIR
     // target claims every extension), not from libocl's "cl_khr_fp64 :
@@ -734,27 +735,13 @@ namespace gbe {
 
     llvm::StringRef srcString(source);
     // Create the compiler invocation
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 40
     auto CI = std::make_shared<clang::CompilerInvocation>();
     CI->getPreprocessorOpts().addRemappedFile("stringInput.cl",
-#else
-    std::unique_ptr<clang::CompilerInvocation> CI(new clang::CompilerInvocation);
-    (*CI).getPreprocessorOpts().addRemappedFile("stringInput.cl",
-#endif
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR <= 35
-                llvm::MemoryBuffer::getMemBuffer(srcString)
-#else
                 llvm::MemoryBuffer::getMemBuffer(srcString).release()
-#endif
                 );
 
     clang::CompilerInvocation::CreateFromArgs(*CI,
-#if LLVM_VERSION_MAJOR < 10
-                                              &args[0],
-                                              &args[0] + args.size(),
-#else
                                               clang::ArrayRef<const char*>(args),
-#endif
                                               Diags);
     // Create the compiler instance
     clang::CompilerInstance Clang(CI);
@@ -801,38 +788,11 @@ namespace gbe {
     if (!retVal)
       return false;
 
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR <= 35
-    llvm::Module *module = Act->takeModule();
-#else
     llvm::Module *module = Act->takeModule().release();
-#endif
 
     *out_module = module;
 
 // Dump the LLVM if requested.
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR < 36
-    if (!dumpLLVMFileName.empty()) {
-      std::string err;
-      llvm::raw_fd_ostream ostream (dumpLLVMFileName.c_str(),
-                                    err,
-                                    llvm::sys::fs::F_None
-                                    );
-
-      if (err.empty()) {
-        (*out_module)->print(ostream, 0);
-      } //Otherwise, you'll have to make do without the dump.
-    }
-
-    if (!dumpSPIRBinaryName.empty()) {
-      std::string err;
-      llvm::raw_fd_ostream ostream (dumpSPIRBinaryName.c_str(),
-                                    err,
-                                    llvm::sys::fs::F_None
-                                    );
-      if (err.empty())
-        llvm::WriteBitcodeToFile(*out_module, ostream);
-    }
-#else
     if (!dumpLLVMFileName.empty()) {
       std::error_code err;
       llvm::raw_fd_ostream ostream (dumpLLVMFileName.c_str(),
@@ -847,13 +807,8 @@ namespace gbe {
       llvm::raw_fd_ostream ostream (dumpSPIRBinaryName.c_str(),
                                     err, llvm::sys::fs::OF_None);
       if (!err)
-#if LLVM_VERSION_MAJOR<7
-        llvm::WriteBitcodeToFile(*out_module, ostream);
-#else
         llvm::WriteBitcodeToFile(**out_module, ostream);
-#endif
     }
-#endif
     return true;
   }
 
@@ -879,11 +834,7 @@ namespace gbe {
     uint32_t maxoclVersion = oclVersion;
     std::string pchFileName;
     bool findPCH = false;
-#if defined(__ANDROID__)
-    bool invalidPCH = true;
-#else
     bool invalidPCH = false;
-#endif
     size_t start = 0, end = 0;
 
     std::string hdirs = OCL_HEADER_FILE_DIR;
@@ -1166,18 +1117,10 @@ EXTEND_QUOTE:
     if (fileName == NULL)
       return NULL;
 
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 39
     llvm::LLVMContext *c = new llvm::LLVMContext;
-#else
-    llvm::LLVMContext *c = &llvm::getGlobalContext();
-#endif
     // Get the module from its file
     llvm::SMDiagnostic errDiag;
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 36
     llvm::Module *module = parseIRFile(fileName, errDiag, *c).release();
-#else
-    llvm::Module *module = ParseIRFile(fileName, errDiag, *c);
-#endif
 
     int optLevel = 1;
 
@@ -1217,11 +1160,7 @@ EXTEND_QUOTE:
     acquireLLVMContextLock();
 
     llvm::Module * out_module;
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 39
     llvm::LLVMContext* llvm_ctx = new llvm::LLVMContext;
-#else
-    llvm::LLVMContext* llvm_ctx = &llvm::getGlobalContext();
-#endif
 
     if (buildModuleFromSource(source, &out_module, llvm_ctx, dumpLLVMFileName, dumpSPIRBinaryName, clOpt,
                               stringSize, err, errSize, oclVersion)) {
@@ -1301,12 +1240,7 @@ EXTEND_QUOTE:
       // Create the compiler invocation
       std::unique_ptr<clang::CompilerInvocation> CI(new clang::CompilerInvocation);
       return clang::CompilerInvocation::CreateFromArgs(*CI,
-#if LLVM_VERSION_MAJOR < 10
-                                                       &args[0],
-                                                       &args[0] + args.size(),
-#else
                                                        clang::ArrayRef<const char*>(args),
-#endif
                                                        Diags);
     }
 #endif
@@ -1699,9 +1633,7 @@ namespace gbe
     }
 
     ~CallBackInitializer() {
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 34
       llvm::llvm_shutdown();
-#endif
     }
   };
 

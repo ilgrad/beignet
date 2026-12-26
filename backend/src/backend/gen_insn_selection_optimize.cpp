@@ -667,9 +667,10 @@ namespace gbe
     SelectionBlock &block = *mblockList->begin();
     for(SelectionInstruction &insn : block.insnList)
     {
-        GenRegister src0 = insn.src(0);
-        if(insn.opcode == SEL_OP_MOV &&
-            src0.file == GEN_IMMEDIATE_VALUE &&
+        if(insn.opcode != SEL_OP_MOV) // e.g. a label has no source
+          continue;
+        const GenRegister &src0 = insn.src(0);
+        if(src0.file == GEN_IMMEDIATE_VALUE &&
             (src0.type == GEN_TYPE_UD || src0.type == GEN_TYPE_D || src0.type == GEN_TYPE_F))
         {
           addToReplaceInfoMap(insn);

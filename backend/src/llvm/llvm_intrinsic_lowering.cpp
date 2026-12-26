@@ -40,11 +40,7 @@ namespace gbe {
 
       }
 
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 40
       virtual StringRef getPassName() const
-#else
-      virtual const char *getPassName() const
-#endif
       {
         return "SPIR backend: lowering instrinsics";
       }
@@ -77,11 +73,7 @@ namespace gbe {
         std::vector<Type *> ParamTys;
         for (Value** I = ArgBegin; I != ArgEnd; ++I)
           ParamTys.push_back((*I)->getType());
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 90
         FunctionCallee FCache = M->getOrInsertFunction(NewFn,
-#else
-        Constant* FCache = M->getOrInsertFunction(NewFn,
-#endif
                                         FunctionType::get(RetTy, ParamTys, false));
 
         IRBuilder<> Builder(CI->getParent(), BasicBlock::iterator(CI));

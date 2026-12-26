@@ -97,13 +97,9 @@ char StripAttributes::ID = 0;
 bool StripAttributes::runOnFunction(Function &Func) {
   Func.setCallingConv(CallingConv::C);
   Func.setLinkage(GlobalValue::ExternalLinkage);
-#if LLVM_VERSION_MAJOR >= 23
   AttrBuilder Denormals(Func.getContext());
   Denormals.addDenormalFPEnvAttr(DenormalFPEnv(DenormalMode::getIEEE(), DenormalMode::getPreserveSign()));
   Func.addFnAttrs(Denormals);
-#elif LLVM_VERSION_MAJOR >= 11
-  Func.addFnAttr("denormal-fp-math-f32", "preserve-sign,preserve-sign");
-#endif
   if (!gbe::isKernelFunction(Func)) {
     Func.addFnAttr(Attribute::AlwaysInline);
     if (lastTime ||

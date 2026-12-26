@@ -75,21 +75,15 @@
 
 #include "llvm-c/Linker.h"
 #include "llvm/IRReader/IRReader.h"
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 40
 #include <llvm/Bitcode/BitcodeWriter.h>
 //#include <llvm/Bitcode/BitcodeReader.h>
-#else
-#include "llvm/Bitcode/ReaderWriter.h"
-#endif
 #include "llvm/Transforms/IPO.h"
 #include "llvm/Transforms/Utils/Cloning.h"
 
 
 #include "llvm/Transforms/Scalar.h"
-#if LLVM_VERSION_MAJOR >= 7
 #include "llvm/Transforms/Utils.h"
 #include "llvm/Transforms/InstCombine/InstCombine.h"
-#endif
 #include "llvm/MC/MCAsmInfo.h"
 #include "llvm/MC/MCContext.h"
 #include "llvm/MC/MCInstrInfo.h"
@@ -98,7 +92,6 @@
 #include "llvm/MC/MCSubtargetInfo.h"
 #include "llvm/MC/MCSymbol.h"
 
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 35
 #include "llvm/IR/Mangler.h"
 #include "llvm/IR/AbstractCallSite.h"
 #include "llvm/IR/CFG.h"
@@ -106,45 +99,23 @@
 #include "llvm/IR/Verifier.h"
 #include "llvm/IR/InstIterator.h"
 #include "llvm/IR/Dominators.h"
-#else
-#include "llvm/Support/CallSite.h"
-#include "llvm/Support/CFG.h"
-#include "llvm/Support/InstIterator.h"
-#include "llvm/InstVisitor.h"
-#include "llvm/Analysis/Verifier.h"
-#include "llvm/Analysis/Dominators.h"
-#include "llvm/Assembly/PrintModulePass.h"
-#include "llvm/Target/Mangler.h"
-#endif
 
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 37
 #include "llvm/Analysis/TargetLibraryInfo.h"
 #include "llvm/IR/LegacyPassManager.h"
-#else
-#include "llvm/Target/TargetLibraryInfo.h"
-#include "llvm/PassManager.h"
-#endif
 #include "llvm/TargetParser/Triple.h"
 
 #include <clang/CodeGen/CodeGenAction.h>
 
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 38
 #include "llvm/Analysis/BasicAliasAnalysis.h"
 #include "llvm/Analysis/TypeBasedAliasAnalysis.h"
-#endif
 
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 39
 #include "llvm/Transforms/IPO/FunctionAttrs.h"
 #include "llvm/Transforms/Scalar/GVN.h"
 #include "llvm/IR/PassManager.h"
 #include "llvm/InitializePasses.h"
-#endif
 
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 39
 #include "llvm/Support/Error.h"
-#endif
 
-#if LLVM_VERSION_MAJOR >= 11
 /* LLVM 11 removed llvm::CallSite. Provide the small subset of its interface
  * beignet uses, as a thin wrapper over llvm::CallBase. */
 namespace gbe_compat {
@@ -166,7 +137,6 @@ public:
 };
 }
 using gbe_compat::CallSite;
-#endif
 
 #endif /*GBE_COMPILER_AVAILABLE */
 

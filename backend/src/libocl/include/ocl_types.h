@@ -58,16 +58,6 @@ typedef __int_type(__UINT,__INTPTR_WIDTH__) uintptr_t;
 // OpenCL address space
 /////////////////////////////////////////////////////////////////////////////
 // These are built-ins in LLVM 3.3.
-#if 100*__clang_major__ + __clang_minor__ <= 302
-#define __private __attribute__((address_space(0)))
-#define __global __attribute__((address_space(1)))
-#define __constant __attribute__((address_space(2)))
-#define __local __attribute__((address_space(3)))
-#define global __global
-#define local __local
-#define constant __constant
-#define private __private
-#endif
 
 /////////////////////////////////////////////////////////////////////////////
 // OpenCL built-in vector data types

@@ -31,11 +31,7 @@
 #include "llvm-c/BitReader.h"
 #include "llvm-c/BitWriter.h"
 #include "llvm/Transforms/Utils/Cloning.h"
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 40
 #include "llvm/Bitcode/BitcodeWriter.h"
-#else
-#include "llvm/Bitcode/ReaderWriter.h"
-#endif /* LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 40 */
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/MemoryBuffer.h"
@@ -136,16 +132,9 @@ namespace gbe {
       module = NULL;
     }
 //llvm's version < 3.9, ctx is global ctx, can't be deleted.
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 39
     //each module's context is individual, just delete it, ignaor llvm_ctx.
     if (ctx != NULL)
       delete ctx;
-#else
-    if(llvm_ctx){
-      delete (llvm::LLVMContext*)llvm_ctx;
-      llvm_ctx = NULL;
-    }
-#endif
 #endif
   }
 
@@ -166,6 +155,63 @@ namespace gbe {
     {16, 8, false},
     {16, 16, false},
   };
+
+  const char *GenProgram::unsupportedFeature(const ir::Function &fn, bool &fatal) const {
+#ifdef GBE_COMPILER_AVAILABLE
+    // Clang accepts double and half for every device. Gen7 and Gen7.5 have no
+    // code for them and for some 64-bit operations.
+    if (!IS_GEN7(deviceID) && !IS_GEN75(deviceID)) return NULL;
+    const char *missingType = NULL, *missing = NULL;
+    const auto check = [&missingType](ir::Type type) {
+      if (type == ir::TYPE_DOUBLE) missingType = "double (cl_khr_fp64)";
+      if (type == ir::TYPE_HALF) missingType = "calculations with half (cl_khr_fp16)";
+    };
+    const auto checkGroup = [&missing, &check](ir::Type type) {
+      if (type == ir::TYPE_S64 || type == ir::TYPE_U64)
+        missing = "group functions with 64-bit values";
+      check(type);
+    };
+    fn.foreachInstruction([&](const ir::Instruction &insn) {
+      if (insn.isMemberOf<ir::UnaryInstruction>())
+        check(ir::cast<ir::UnaryInstruction>(insn).getType());
+      else if (insn.isMemberOf<ir::BinaryInstruction>())
+        check(ir::cast<ir::BinaryInstruction>(insn).getType());
+      else if (insn.isMemberOf<ir::TernaryInstruction>())
+        check(ir::cast<ir::TernaryInstruction>(insn).getType());
+      else if (insn.isMemberOf<ir::SelectInstruction>())
+        check(ir::cast<ir::SelectInstruction>(insn).getType());
+      else if (insn.isMemberOf<ir::CompareInstruction>())
+        check(ir::cast<ir::CompareInstruction>(insn).getType());
+      else if (insn.isMemberOf<ir::LoadImmInstruction>())
+        check(ir::cast<ir::LoadImmInstruction>(insn).getType());
+      else if (insn.isMemberOf<ir::LoadInstruction>())
+        check(ir::cast<ir::LoadInstruction>(insn).getValueType());
+      else if (insn.isMemberOf<ir::StoreInstruction>())
+        check(ir::cast<ir::StoreInstruction>(insn).getValueType());
+      else if (insn.isMemberOf<ir::ImeInstruction>())
+        missing = "this kind of motion estimation";
+      else if (insn.isMemberOf<ir::WorkGroupInstruction>())
+        checkGroup(ir::cast<ir::WorkGroupInstruction>(insn).getType());
+      else if (insn.isMemberOf<ir::SubGroupInstruction>())
+        checkGroup(ir::cast<ir::SubGroupInstruction>(insn).getType());
+      else if (insn.isMemberOf<ir::SimdShuffleInstruction>())
+        checkGroup(ir::cast<ir::SimdShuffleInstruction>(insn).getType());
+      else if (insn.isMemberOf<ir::ConvertInstruction>()) {
+        check(ir::cast<ir::ConvertInstruction>(insn).getSrcType());
+        check(ir::cast<ir::ConvertInstruction>(insn).getDstType());
+      } else if (insn.isMemberOf<ir::BitCastInstruction>()) {
+        check(ir::cast<ir::BitCastInstruction>(insn).getSrcType());
+        check(ir::cast<ir::BitCastInstruction>(insn).getDstType());
+      }
+    });
+    // The types belong to extensions that the device does not have, so the
+    // program is wrong. The rest is a gap of this driver.
+    fatal = missingType != NULL;
+    return missingType ? missingType : missing;
+#else
+    return NULL;
+#endif
+  }
 
   IVAR(OCL_SIMD_WIDTH, 8, 15, 16);
   Kernel *GenProgram::compileKernel(const ir::Unit &unit, const std::string &name,
@@ -378,21 +424,16 @@ namespace gbe {
     //the first byte stands for binary_type.
     binary_content.assign(binary+1, size-1);
     llvm::StringRef llvm_bin_str(binary_content);
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 39
     llvm::LLVMContext *c = new llvm::LLVMContext;
-#else
-    llvm::LLVMContext *c = &llvm::getGlobalContext();
-#endif
     llvm::SMDiagnostic Err;
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 36
     std::unique_ptr<llvm::MemoryBuffer> memory_buffer = llvm::MemoryBuffer::getMemBuffer(llvm_bin_str, "llvm_bin_str");
     acquireLLVMContextLock();
     llvm::Module* module = llvm::parseIR(memory_buffer->getMemBufferRef(), Err, *c).release();
-#else
-    llvm::MemoryBuffer* memory_buffer = llvm::MemoryBuffer::getMemBuffer(llvm_bin_str, "llvm_bin_str");
-    acquireLLVMContextLock();
-    llvm::Module* module = llvm::ParseIR(memory_buffer, Err, *c);
-#endif
+    if (module == NULL) { // not a program
+      releaseLLVMContextLock();
+      delete c;
+      return NULL;
+    }
     // if load 32 bit spir binary, the triple should be spir-unknown-unknown.
     llvm::Triple triple(module->getTargetTriple());
     if (triple.getArchName() == "spir" && triple.getVendorName() == "unknown" && triple.getOSName() == "unknown"){
@@ -401,9 +442,6 @@ namespace gbe {
       module->setTargetTriple(llvm::Triple("spir64"));
     }
     releaseLLVMContextLock();
-    if(module == NULL){
-      GBE_ASSERT(0);
-    }
 
     GenProgram *program = GBE_NEW(GenProgram, deviceID, module);
 
@@ -470,11 +508,7 @@ namespace gbe {
 #ifdef GBE_COMPILER_AVAILABLE
       std::string str;
       llvm::raw_string_ostream OS(str);
-#if LLVM_VERSION_MAJOR >= 7
       llvm::WriteBitcodeToFile(*((llvm::Module*)prog->module), OS);
-#else
-      llvm::WriteBitcodeToFile((llvm::Module*)prog->module, OS);
-#endif
       std::string& bin_str = OS.str();
       int llsz = bin_str.size();
       *binary = (char *)malloc(sizeof(char) * (llsz+1) );
@@ -510,12 +544,13 @@ namespace gbe {
 #ifdef GBE_COMPILER_AVAILABLE
     std::string error;
     // Try to compile the program
-    if (program->buildFromLLVMModule(module, error, optLevel) == false) {
-      if (err != NULL && errSize != NULL && stringSize > 0u) {
-        const size_t msgSize = std::min(error.size(), stringSize-1u);
-        std::memcpy(err, error.c_str(), msgSize);
-        *errSize = error.size();
-      }
+    const bool ok = program->buildFromLLVMModule(module, error, optLevel);
+    if (!error.empty() && err != NULL && errSize != NULL && stringSize > 0u) {
+      const size_t msgSize = std::min(error.size(), stringSize-1u);
+      std::memcpy(err, error.c_str(), msgSize);
+      *errSize = msgSize;
+    }
+    if (!ok) {
       GBE_DELETE(program);
       return NULL;
     }
@@ -542,22 +577,15 @@ namespace gbe {
     using namespace gbe;
     char* errMsg = NULL;
     if(((GenProgram*)dst_program)->module == NULL){
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 39
       LLVMModuleRef modRef;
       LLVMParseBitcodeInContext2(wrap(new llvm::LLVMContext()),
                                  LLVMWriteBitcodeToMemoryBuffer(wrap((llvm::Module*)((GenProgram*)src_program)->module)),
                                  &modRef);
       ((GenProgram*)dst_program)->module = llvm::unwrap(modRef);
-#elif LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 38
-      ((GenProgram*)dst_program)->module = llvm::CloneModule((llvm::Module*)((GenProgram*)src_program)->module).release();
-#else
-      ((GenProgram*)dst_program)->module = llvm::CloneModule((llvm::Module*)((GenProgram*)src_program)->module);
-#endif
       errSize = 0;
     } else {
       llvm::Module* src = (llvm::Module*)((GenProgram*)src_program)->module;
       llvm::Module* dst = (llvm::Module*)((GenProgram*)dst_program)->module;
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 39
       if (&src->getContext() != &dst->getContext()) {
         LLVMModuleRef modRef;
         LLVMParseBitcodeInContext2(wrap(&dst->getContext()),
@@ -565,17 +593,8 @@ namespace gbe {
                                     &modRef);
         src = llvm::unwrap(modRef);
       }
-#if LLVM_VERSION_MAJOR >= 7
       llvm::Module* clone = llvm::CloneModule(*src).release();
-#else
-      llvm::Module* clone = llvm::CloneModule(src).release();
-#endif
       if (LLVMLinkModules2(wrap(dst), wrap(clone))) {
-#elif LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 37
-      if (LLVMLinkModules(wrap(dst), wrap(src), LLVMLinkerPreserveSource_Removed, &errMsg)) {
-#else
-      if (LLVMLinkModules(wrap(dst), wrap(src), LLVMLinkerPreserveSource, &errMsg)) {
-#endif
         if (err != NULL && errSize != NULL && stringSize > 0u && errMsg) {
           strncpy(err, errMsg, stringSize-1);
           err[stringSize-1] = '\0';
@@ -588,7 +607,7 @@ namespace gbe {
     return false;
   }
 
-  static void genProgramBuildFromLLVM(gbe_program program,
+  static bool genProgramBuildFromLLVM(gbe_program program,
                                       size_t stringSize,
                                       char *err,
                                       size_t *errSize,
@@ -614,7 +633,7 @@ namespace gbe {
 
       char *options_str = (char *)malloc(sizeof(char) * (strlen(options) + 1));
       if (options_str == NULL)
-        return;
+        return false;
       memcpy(options_str, options, strlen(options) + 1);
       std::string optionStr(options_str);
       while (end != std::string::npos) {
@@ -644,14 +663,16 @@ namespace gbe {
     acquireLLVMContextLock();
     llvm::Module* module = (llvm::Module*)p->module;
 
-    if (p->buildFromLLVMModule(module, error, optLevel) == false) {
-      if (err != NULL && errSize != NULL && stringSize > 0u) {
-        const size_t msgSize = std::min(error.size(), stringSize-1u);
-        std::memcpy(err, error.c_str(), msgSize);
-        *errSize = error.size();
-      }
+    const bool ok = p->buildFromLLVMModule(module, error, optLevel);
+    if (!error.empty() && err != NULL && errSize != NULL && stringSize > 0u) {
+      const size_t msgSize = std::min(error.size(), stringSize-1u);
+      std::memcpy(err, error.c_str(), msgSize);
+      *errSize = msgSize;
     }
     releaseLLVMContextLock();
+    return ok;
+#else
+    return false;
 #endif
   }
 

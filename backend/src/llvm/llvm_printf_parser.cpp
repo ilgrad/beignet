@@ -263,29 +263,6 @@ again:
       begin = rend;
     }
 
-#if 0
-    {
-      int j = 0;
-      for (auto &s : printf_fmt->first) {
-        j++;
-        if (s.type == PRINTF_SLOT_TYPE_STATE) {
-          fprintf(stderr, "---- %d ---: state : \n", j);
-          fprintf(stderr, "		     left_justified : %d\n", s.state->left_justified);
-          fprintf(stderr, "		     sign_symbol: %d\n", s.state->sign_symbol);
-          fprintf(stderr, "		     alter_form : %d\n", s.state->alter_form);
-          fprintf(stderr, "		     zero_padding : %d\n", s.state->zero_padding);
-          fprintf(stderr, "		     vector_n : %d\n", s.state->vector_n);
-          fprintf(stderr, "		     min_width : %d\n", s.state->min_width);
-          fprintf(stderr, "		     precision : %d\n", s.state->precision);
-          fprintf(stderr, "		     length_modifier : %d\n", s.state->length_modifier);
-          fprintf(stderr, "		     conversion_specifier : %d\n", s.state->conversion_specifier);
-        } else if (s.type == PRINTF_SLOT_TYPE_STRING) {
-          fprintf(stderr, "---- %d ---: string :  %s\n", j, s.str);
-        }
-      }
-    }
-#endif
-
     return printf_fmt;
 
 error:
@@ -315,11 +292,7 @@ error:
     bool parseOnePrintfInstruction(CallInst * call);
     bool generateOneParameterInst(PrintfSlot& slot, Value* arg, Value*& new_arg);
 
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 40
     virtual StringRef getPassName() const
-#else
-    virtual const char *getPassName() const
-#endif
     {
       return "Printf Parser";
     }
@@ -514,11 +487,7 @@ error:
       case Type::FloatTyID: {
         /* llvm 3.6 will give a undef value for NAN. */
         if (dyn_cast<llvm::UndefValue>(arg)) {
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 40
           APFloat nan = APFloat::getNaN(APFloat::IEEEsingle(), false);
-#else
-          APFloat nan = APFloat::getNaN(APFloat::IEEEsingle, false);
-#endif
           new_arg = ConstantFP::get(module->getContext(), nan);
         }
 

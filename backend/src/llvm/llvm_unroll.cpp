@@ -16,7 +16,6 @@
  */
 
 #include "llvm/Config/llvm-config.h"
-#if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 35
 #include <set>
 
 #include "llvm_includes.hpp"
@@ -159,4 +158,3 @@ namespace gbe {
       FPM.addPass(CustomLoopUnroll());
     }
 } // end namespace
-#endif

@@ -51,21 +51,11 @@ struct Block_literal {
   // imported variables
 };
 
-#if __clang_major__*10 + __clang_minor__ >= 50
 typedef struct ndrange_info_t ndrange_t;
-#endif
 
-#if __clang_major__*10 + __clang_minor__ >= 50
 #define BLOCK_TYPE void*
-#else
-#define BLOCK_TYPE __private void*
-#endif
 
-#if __clang_major__*10 + __clang_minor__ >= 40
 #define EVENT_TYPE clk_event_t*
-#else
-#define EVENT_TYPE __private clk_event_t*
-#endif
 
 clk_event_t create_user_event(void);
 void retain_event(clk_event_t event);

@@ -127,7 +127,6 @@ OVERLOADABLE int get_image_height(read_only image2d_array_t image);
 OVERLOADABLE int2 get_image_dim(read_only image2d_array_t image);
 OVERLOADABLE size_t get_image_array_size(read_only image2d_array_t image);
 
-#if __clang_major__*10 + __clang_minor__ >= 39
 OVERLOADABLE int get_image_channel_data_type(write_only image1d_t image);
 OVERLOADABLE int get_image_channel_order(write_only image1d_t image);
 OVERLOADABLE int get_image_width(write_only image1d_t image);
@@ -160,7 +159,6 @@ OVERLOADABLE int get_image_width(write_only image2d_array_t image);
 OVERLOADABLE int get_image_height(write_only image2d_array_t image);
 OVERLOADABLE int2 get_image_dim(write_only image2d_array_t image);
 OVERLOADABLE size_t get_image_array_size(write_only image2d_array_t image);
-#endif
 
 #if (__OPENCL_C_VERSION__ >= 200)
 OVERLOADABLE int get_image_channel_data_type(read_write image1d_t image);
