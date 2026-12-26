@@ -150,7 +150,9 @@ union Gen7NativeInstruction {
         uint32_t src1_negate : 1;
         uint32_t src2_abs : 1;
         uint32_t src2_negate : 1;
-        uint32_t pad1 : 7;
+        uint32_t src_reg_type : 2; /* GEN_3SRC_TYPE_* */
+        uint32_t dest_reg_type : 2;
+        uint32_t pad1 : 3;
         uint32_t dest_writemask : 4;
         uint32_t dest_subreg_nr : 3;
         uint32_t dest_reg_nr : 8;

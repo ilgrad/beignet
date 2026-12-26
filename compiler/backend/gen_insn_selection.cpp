@@ -123,6 +123,7 @@ uint32_t getGenType(ir::Type type) {
   case TYPE_S32: return GEN_TYPE_D;
   case TYPE_U32: return GEN_TYPE_UD;
   case TYPE_S64: return GEN_TYPE_L;
+  case TYPE_DOUBLE: return GEN_TYPE_L; // see SelectionOpcode DOUBLE_PACK
   case TYPE_U64: return GEN_TYPE_UL;
   case TYPE_FLOAT: return GEN_TYPE_F;
   default: NOT_SUPPORTED; return GEN_TYPE_F;
@@ -513,6 +514,15 @@ public:
 #undef I64Shift
       /*! simd shuffle */
       void SIMD_SHUFFLE(Reg dst, Reg src0, Reg src1);
+  /*! A temporary register for the operands of the DOUBLE_* instructions */
+  GenRegister packedDouble(void) { return selReg(reg(ir::FAMILY_QWORD), ir::TYPE_DOUBLE); }
+  /*! opcode(src...) as a packed register, src are 64-bit registers. extra: the
+     *  condition of DOUBLE_CMP or the type for DOUBLE_TO32 */
+  GenRegister packedDouble(SelectionOpcode opcode, std::initializer_list<GenRegister> src, uint32_t extra = 0);
+  /*! dst = opcode(src...) with 64-bit registers */
+  void DOUBLE(SelectionOpcode opcode, Reg dst, std::initializer_list<GenRegister> src) {
+    ALU1(SEL_OP_DOUBLE_UNPACK, dst, packedDouble(opcode, src));
+  }
   /*! Convert 64-bit integer to 32-bit float */
   void CONVI64_TO_F(Reg dst, Reg src, GenRegister tmp[6]);
   /*! Convert 64-bit integer to 32-bit float */
@@ -1579,6 +1589,30 @@ void Selection::Opaque::ALU3(SelectionOpcode opcode, Reg dst, Reg src0, Reg src1
   insn->src(2) = src2;
 }
 
+GenRegister Selection::Opaque::packedDouble(SelectionOpcode opcode, std::initializer_list<GenRegister> src,
+                                            uint32_t extra) {
+  std::vector<GenRegister> operands;
+  for (const GenRegister &from : src) {
+    GenRegister to = packedDouble();
+    GenRegister plain = from;
+    plain.negation = plain.absolute = 0;
+    ALU1(SEL_OP_DOUBLE_PACK, to, plain);
+    to.negation = from.negation;
+    to.absolute = from.absolute;
+    operands.push_back(to);
+  }
+  const GenRegister dst = packedDouble();
+  SelectionInstruction *insn = this->appendInsn(opcode, 1, operands.size());
+  insn->dst(0) = dst;
+  for (uint32_t i = 0; i < operands.size(); ++i) insn->src(i) = operands[i];
+  insn->extra.function = extra;
+  if (opcode == SEL_OP_DOUBLE_CMP) { // it cannot do without a flag
+    insn->state.flag = 0;
+    insn->state.subFlag = 1;
+  }
+  return dst;
+}
+
 void Selection::Opaque::SIMD_SHUFFLE(Reg dst, Reg src0, Reg src1) {
   SelectionInstruction *insn = this->appendInsn(SEL_OP_SIMD_SHUFFLE, 1, 2);
   insn->dst(0) = dst;
@@ -2304,7 +2338,10 @@ INLINE bool emitOne(Selection::Opaque &sel, const ir::UnaryInstruction &insn, bo
   case ir::OP_ABS: {
     const GenRegister src_ = GenRegister::retype(src, getGenType(insnType));
     const GenRegister dst_ = GenRegister::retype(dst, getGenType(insnType));
-    sel.MOV(dst_, GenRegister::abs(src_));
+    if (insnType == ir::TYPE_DOUBLE)
+      sel.DOUBLE(SEL_OP_DOUBLE_MOV, dst_, {GenRegister::abs(src_)});
+    else
+      sel.MOV(dst_, GenRegister::abs(src_));
   } break;
   case ir::OP_MOV: {
     sel.push();
@@ -2528,6 +2565,21 @@ public:
       sel.curr.execWidth = 1;
       sel.curr.predicate = GEN_PREDICATE_NONE;
       sel.curr.noMask = 1;
+    }
+
+    if (type == TYPE_DOUBLE) {
+      GenRegister src0 = sel.selReg(insn.getSrc(0), type), src1 = sel.selReg(insn.getSrc(1), type);
+      GBE_ASSERT(opcode == OP_ADD || opcode == OP_SUB || opcode == OP_MUL);
+      if (opcode == OP_SUB) src1 = GenRegister::negate(src1);
+      SelectionDAG *left = dag.child[0];
+      if (opcode == OP_SUB && left && left->insn.getOpcode() == OP_LOADI &&
+          cast<LoadImmInstruction>(left->insn).getImmediate().getIntegerValue() == INT64_MIN)
+        sel.DOUBLE(SEL_OP_DOUBLE_MOV, dst, {src1}); // -0.0 - x
+      else
+        sel.DOUBLE(opcode == OP_MUL ? SEL_OP_DOUBLE_MUL : SEL_OP_DOUBLE_ADD, dst, {src0, src1});
+      markAllChildren(dag);
+      sel.pop();
+      return true;
     }
 
     if (opcode == OP_DIV || opcode == OP_REM) {
@@ -3876,14 +3928,34 @@ public:
     // Look for immediate values for the right source
     GenRegister src0, src1;
     bool inverseCmp = false;
-    sel.getSrcGenRegImm(dag, src0, src1, type, inverseCmp);
+    if (type == TYPE_DOUBLE) {
+      // The result of the hardware is all ones or zero in place of a double.
+      src0 = sel.selReg(insn.getSrc(0), type);
+      src1 = sel.selReg(insn.getSrc(1), type);
+      const GenRegister mask = sel.selReg(sel.reg(FAMILY_DWORD), TYPE_S32);
+      if (opcode == OP_ORD) {
+        const GenRegister mask1 = sel.selReg(sel.reg(FAMILY_DWORD), TYPE_S32);
+        sel.ALU1(SEL_OP_DOUBLE_LOW, mask, sel.packedDouble(SEL_OP_DOUBLE_CMP, {src0, src0}, GEN_CONDITIONAL_EQ));
+        sel.ALU1(SEL_OP_DOUBLE_LOW, mask1, sel.packedDouble(SEL_OP_DOUBLE_CMP, {src1, src1}, GEN_CONDITIONAL_EQ));
+        sel.AND(mask, mask, mask1);
+      } else
+        sel.ALU1(SEL_OP_DOUBLE_LOW, mask, sel.packedDouble(SEL_OP_DOUBLE_CMP, {src0, src1}, getGenCompare(opcode, false)));
+      src0 = mask;
+      src1 = GenRegister::immd(0);
+      tmpDst = GenRegister::retype(GenRegister::null(), GEN_TYPE_F);
+      markAllChildren(dag);
+    } else
+      sel.getSrcGenRegImm(dag, src0, src1, type, inverseCmp);
     sel.push();
     if (sel.isScalarReg(dst)) sel.curr.noMask = 1;
     sel.curr.physicalFlag = 0;
     sel.curr.modFlag = 1;
     sel.curr.flagIndex = dst.value();
     sel.curr.grfFlag = needStoreBool; // indicate whether we need to allocate grf to store this boolean.
-    if ((type == TYPE_S64 || type == TYPE_U64)) {
+    if (type == TYPE_DOUBLE) {
+      sel.curr.flagGen = 1;
+      sel.CMP(GEN_CONDITIONAL_NEQ, src0, src1, tmpDst);
+    } else if ((type == TYPE_S64 || type == TYPE_U64)) {
       GenRegister tmp[3];
       for (int i = 0; i < 3; i++) tmp[i] = sel.selReg(sel.reg(FAMILY_DWORD));
       sel.curr.flagGen = 1;
@@ -4281,7 +4353,13 @@ DECL_PATTERN(ConvertInstruction) {
     }
     if (opcode == ir::OP_SAT_CVT) sel.curr.saturate = 1;
 
-    if (opcode == OP_F16TO32 || opcode == OP_F32TO16) {
+    if (dstType == TYPE_DOUBLE) {
+      const GenRegister packed = sel.packedDouble();
+      sel.ALU1(SEL_OP_DOUBLE_FROM32, packed, src);
+      sel.ALU1(SEL_OP_DOUBLE_UNPACK, dst, packed);
+    } else if (srcType == TYPE_DOUBLE) {
+      sel.ALU1(SEL_OP_DOUBLE_LOW, dst, sel.packedDouble(SEL_OP_DOUBLE_TO32, {src}, dst.type));
+    } else if (opcode == OP_F16TO32 || opcode == OP_F32TO16) {
       /* Conversion between float and half. */
       convertBetweenHalfFloat(sel, insn, markChildren);
     } else if (dstFamily != FAMILY_DWORD && dstFamily != FAMILY_QWORD && srcFamily == FAMILY_DWORD) {
@@ -4440,8 +4518,15 @@ DECL_PATTERN(TernaryInstruction) {
     }
     case OP_MAD: {
       sel.push();
-      if (sel.isScalarReg(insn.getDst(0))) sel.curr.execWidth = 1;
-      sel.MAD(dst, src2, src0, src1);
+      if (sel.isScalarReg(insn.getDst(0))) {
+        sel.curr.execWidth = 1;
+        sel.curr.noMask = 1;
+        sel.curr.predicate = GEN_PREDICATE_NONE;
+      }
+      if (type == TYPE_DOUBLE)
+        sel.DOUBLE(SEL_OP_DOUBLE_MAD, dst, {src2, src0, src1});
+      else
+        sel.MAD(dst, src2, src0, src1);
       sel.pop();
       break;
     }

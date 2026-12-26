@@ -1759,6 +1759,115 @@ void GenContext::emitTernaryInstruction(const SelectionInstruction &insn) {
   }
 }
 
+/* Outside of these instructions a double is a 64-bit integer: the lower halves
+ * of all channels, then the upper halves. The hardware needs both halves side by
+ * side. So every calculation is a few DOUBLE_PACK, the operation and a
+ * DOUBLE_UNPACK. Packed registers are temporary, only DOUBLE_UNPACK and DOUBLE_LOW
+ * care about the channels that are switched off. */
+void GenContext::emitDoubleInstruction(const SelectionInstruction &insn) {
+  const GenRegister dst = ra->genReg(insn.dst(0));
+  GenRegister src[3];
+  for (uint32_t i = 0; i < insn.srcNum; ++i) src[i] = ra->genReg(insn.src(i));
+  const uint32_t width = p->curr.execWidth;
+  const auto region = [](GenRegister reg, uint32_t vstride, uint32_t width, uint32_t hstride) {
+    reg.vstride = vstride;
+    reg.width = width;
+    reg.hstride = hstride;
+    return reg;
+  };
+  const auto half = [this](GenRegister reg, uint32_t part) {
+    reg = GenRegister::retype(reg, GEN_TYPE_UL);
+    return GenRegister::retype(part ? reg.top_half(this->simdWidth) : reg.bottom_half(), GEN_TYPE_UD);
+  };
+  // The lower or upper halves of four packed double
+  const auto packedHalf = [&](const GenRegister &reg, uint32_t nr, uint32_t part) {
+    return region(GenRegister::ud8grf(reg.nr + nr, part), GEN_VERTICAL_STRIDE_8, GEN_WIDTH_4, GEN_HORIZONTAL_STRIDE_2);
+  };
+
+  if (insn.opcode == SEL_OP_DOUBLE_UNPACK || insn.opcode == SEL_OP_DOUBLE_LOW) {
+    const uint32_t parts = insn.opcode == SEL_OP_DOUBLE_LOW ? 1 : 2;
+    const auto to = [&](uint32_t part) {
+      return parts == 1 ? GenRegister::retype(dst, GEN_TYPE_UD) : half(dst, part);
+    };
+    if (width == 1) {
+      for (uint32_t part = 0; part < parts; ++part) p->MOV(to(part), GenRegister::ud1grf(src[0].nr, part));
+      return;
+    }
+    p->push();
+    p->curr.execWidth = 8;
+    for (uint32_t i = 0; i < width / 8; ++i) {
+      if (width == 16) p->curr.quarterControl = i;
+      for (uint32_t part = 0; part < parts; ++part)
+        p->MOV(GenRegister::Qn(to(part), i), packedHalf(src[0], 2 * i, part));
+    }
+    p->pop();
+    return;
+  }
+
+  // Ivybridge and Baytrail count the channels and strides of double in halves.
+  const bool halves = this->getDoubleExecWidth() == 8;
+  const auto four = [&](GenRegister reg, uint32_t i) {
+    reg.nr += i;
+    reg.type = GEN_TYPE_DF;
+    return halves ? region(reg, GEN_VERTICAL_STRIDE_8, GEN_WIDTH_8, GEN_HORIZONTAL_STRIDE_1)
+                  : region(reg, GEN_VERTICAL_STRIDE_4, GEN_WIDTH_4, GEN_HORIZONTAL_STRIDE_1);
+  };
+  // Channels 4 * i to 4 * i + 3 of a register with 32-bit values
+  const auto four32 = [&](GenRegister reg, uint32_t i) {
+    if (reg.hstride == GEN_HORIZONTAL_STRIDE_0) return reg;
+    return region(GenRegister::suboffset(reg, 4 * i), GEN_VERTICAL_STRIDE_4, GEN_WIDTH_4, GEN_HORIZONTAL_STRIDE_1);
+  };
+
+  p->push();
+  p->curr.predicate = GEN_PREDICATE_NONE;
+  p->curr.noMask = 1;
+  p->curr.quarterControl = GEN_COMPRESSION_Q1;
+  p->curr.execWidth = insn.opcode == SEL_OP_DOUBLE_PACK ? 4 : this->getDoubleExecWidth();
+  // One register, four double
+  const uint32_t registers = width == 1 ? 1 : width / 4;
+  for (uint32_t i = 0; i < registers; ++i) switch (insn.opcode) {
+    case SEL_OP_DOUBLE_PACK:
+      for (uint32_t part = 0; part < 2; ++part) p->MOV(packedHalf(dst, i, part), four32(half(src[0], part), i));
+      break;
+    case SEL_OP_DOUBLE_ADD: p->ADD(four(dst, i), four(src[0], i), four(src[1], i)); break;
+    case SEL_OP_DOUBLE_MUL: p->MUL(four(dst, i), four(src[0], i), four(src[1], i)); break;
+    case SEL_OP_DOUBLE_MAD: p->MAD(four(dst, i), four(src[0], i), four(src[1], i), four(src[2], i)); break;
+    case SEL_OP_DOUBLE_MOV: p->MOV(four(dst, i), four(src[0], i)); break;
+    case SEL_OP_DOUBLE_CMP: p->CMP(insn.extra.function, four(src[0], i), four(src[1], i), four(dst, i)); break;
+    case SEL_OP_DOUBLE_FROM32: {
+      GenRegister from = four32(src[0], i);
+      // They ignore every second channel here, so each value has to come twice.
+      if (halves && from.hstride != GEN_HORIZONTAL_STRIDE_0)
+        from = region(from, GEN_VERTICAL_STRIDE_1, GEN_WIDTH_2, GEN_HORIZONTAL_STRIDE_0);
+      p->MOV(four(dst, i), from);
+      break;
+    }
+    case SEL_OP_DOUBLE_TO32: {
+      // The value goes into the lower half. Here they write both, one of them is rubbish.
+      GenRegister to = GenRegister::retype(packedHalf(dst, i, 0), insn.extra.function);
+      if (halves) to.hstride = GEN_HORIZONTAL_STRIDE_1;
+      p->MOV(to, four(src[0], i));
+      break;
+    }
+    default: NOT_IMPLEMENTED;
+    }
+  p->pop();
+}
+
+void GenContext::emitDoubleMode(void) {
+  bool used = false;
+  for (auto &block : *sel->blockList)
+    for (auto &insn : block.insnList) used |= insn.isDouble();
+  if (!used) return;
+  GenRegister cr0 = GenRegister::retype(GenRegister::vec1(GEN_ARCHITECTURE_REGISTER_FILE, GEN_ARF_CONTROL, 0), GEN_TYPE_UD);
+  p->push();
+  p->curr.execWidth = 1;
+  p->curr.noMask = 1;
+  p->curr.predicate = GEN_PREDICATE_NONE;
+  p->OR(cr0, cr0, GenRegister::immud(GEN_CR0_DOUBLE_DENORM));
+  p->pop();
+}
+
 void GenContext::emitBarrierInstruction(const SelectionInstruction &insn) {
   const GenRegister src = ra->genReg(insn.src(0));
   const GenRegister fenceDst = ra->genReg(insn.dst(0));
@@ -3013,6 +3122,7 @@ bool GenContext::emitCode(void) {
   if (UNLIKELY(ra->allocate(*this->sel) == false)) return false;
   schedulePostRegAllocation(*this, *this->sel);
   if (OCL_OUTPUT_REG_ALLOC) ra->outputAllocation();
+  this->emitDoubleMode();
   this->emitStackPointer();
   this->clearFlagRegister();
   this->emitSLMOffset();

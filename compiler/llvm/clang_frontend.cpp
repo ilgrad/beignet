@@ -187,10 +187,8 @@ std::unique_ptr<llvm::Module> compileSource(llvm::LLVMContext &context, const ch
                               "-cl-kernel-arg-info",
                               "-ffp-contract=on",
                               "-DGEN7_SAMPLER_CLAMP_BORDER_WORKAROUND",
-                              // 0.2 without f is a float here, beignet does not support double
-                              "-cl-single-precision-constant",
                               // SPIR stands for every device, but this one is not that new
-                              "-cl-ext=-cl_khr_fp64,-cl_khr_fp16,-cl_intel_device_side_avc_motion_estimation",
+                              "-cl-ext=-cl_khr_fp16,-cl_intel_device_side_avc_motion_estimation",
                           });
   if (OCL_DEBUGINFO) args.push_back("-debug-info-kind=limited");
   args.push_back(fileName);

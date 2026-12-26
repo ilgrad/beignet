@@ -108,7 +108,6 @@ bool Program::link(const Program &other, std::string &log) {
 static const char *unsupportedFeature(const ir::Function &fn, bool &fatal) {
   const char *missingType = NULL, *missing = NULL;
   const auto check = [&missingType](ir::Type type) {
-    if (type == ir::TYPE_DOUBLE) missingType = "double (cl_khr_fp64)";
     if (type == ir::TYPE_HALF) missingType = "calculations with half (cl_khr_fp16)";
   };
   const auto checkGroup = [&missing, &check](ir::Type type) {

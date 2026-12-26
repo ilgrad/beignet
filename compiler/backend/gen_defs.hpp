@@ -255,6 +255,9 @@ enum GenMessageTarget {
 #define GEN_TYPE_UL 8
 #define GEN_TYPE_L 9
 #define GEN_TYPE_HF 10
+/* The types of the instructions with three sources */
+#define GEN_3SRC_TYPE_F 0
+#define GEN_3SRC_TYPE_DF 3
 #define GEN_TYPE_DF_IMM 10 /* For the double float in imm. */
 #define GEN_TYPE_HF_IMM 11 /* For the half float in imm. */
 
@@ -267,6 +270,7 @@ enum GenMessageTarget {
 #define GEN_ARF_MASK_STACK_DEPTH 0x60
 #define GEN_ARF_STATE 0x70
 #define GEN_ARF_CONTROL 0x80
+#define GEN_CR0_DOUBLE_DENORM (1 << 6)
 #define GEN_ARF_NOTIFICATION_COUNT 0x90
 #define GEN_ARF_IP 0xA0
 #define GEN_ARF_TM 0xC0

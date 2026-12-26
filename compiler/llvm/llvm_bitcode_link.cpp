@@ -92,6 +92,7 @@ public:
         log += "error: damaged OpenCL C library: " + toString(std::move(error)) + "\n";
         return false;
       }
+      callDoubleLibrary(*function);
       used.push_back(function);
       return addCallees(*function);
     }

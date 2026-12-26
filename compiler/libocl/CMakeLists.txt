@@ -52,6 +52,12 @@ output("${include}/ocl_convert.h" COMMAND Python3::Interpreter "${gen_convert}" 
 output("${work}/ocl_convert.cl" COMMAND Python3::Interpreter "${gen_convert}" cl "${template}"
        DEPENDS "${gen_convert}" "${template}")
 
+# Double. The other files treat 1.0 as float.
+set(double_sources ocl_double)
+foreach(name IN LISTS double_sources)
+  list(APPEND sources "${CMAKE_CURRENT_SOURCE_DIR}/src/${name}.cl")
+endforeach()
+
 # These constants are shared with the compiler
 list(APPEND headers ocl_defines)
 set(defines "${CMAKE_CURRENT_SOURCE_DIR}/tmpl/ocl_defines.tmpl.h" "${CMAKE_CURRENT_SOURCE_DIR}/../ocl_common_defines.h")
@@ -61,13 +67,18 @@ list(TRANSFORM headers PREPEND "${include}/")
 list(TRANSFORM headers APPEND ".h")
 
 set(cc1 "${clang}" -cc1 -triple spir -fno-builtin -ffp-contract=off -cl-kernel-arg-info
-        -cl-std=CL1.2 -cl-single-precision-constant -D__OPENCL_C_VERSION__=120 -DGEN7_SAMPLER_CLAMP_BORDER_WORKAROUND
-        -cl-ext=-cl_khr_fp64,-cl_khr_fp16,-cl_intel_device_side_avc_motion_estimation "-I${include}")
+        -cl-std=CL1.2 -D__OPENCL_C_VERSION__=120 -DGEN7_SAMPLER_CLAMP_BORDER_WORKAROUND
+        -cl-ext=-cl_khr_fp16,-cl_intel_device_side_avc_motion_estimation "-I${include}")
 
 foreach(source IN LISTS sources)
   cmake_path(GET source STEM name)
   list(APPEND bitcode "${work}/${name}.bc")
-  add_custom_command(OUTPUT "${work}/${name}.bc" COMMAND ${cc1} -emit-llvm-bc -x cl "${source}" -o "${work}/${name}.bc"
+  if(name IN_LIST double_sources)
+    set(constants "")
+  else()
+    set(constants -cl-single-precision-constant)
+  endif()
+  add_custom_command(OUTPUT "${work}/${name}.bc" COMMAND ${cc1} ${constants} -emit-llvm-bc -x cl "${source}" -o "${work}/${name}.bc"
                      DEPENDS "${source}" ${headers} COMMENT "Compiling ${name}.cl" VERBATIM)
 endforeach()
 list(APPEND bitcode "${CMAKE_CURRENT_SOURCE_DIR}/src/ocl_sampler.ll") # not possible in OpenCL C

@@ -81,6 +81,11 @@ public:
   void clearFlagRegister(void);
   /*! Emit the per-lane stack pointer computation */
   virtual void emitStackPointer(void);
+  /*! Double keeps its denormals if the kernel calculates with it */
+  void emitDoubleMode(void);
+  /*! The execution size and the region width of four double. Ivybridge and
+     *  Baytrail count them in halves. */
+  virtual uint32_t getDoubleExecWidth(void) const { return 8; }
   /*! Emit the instructions */
   void emitInstructionStream(void);
   /*! Set the correct target values for the branches */
@@ -125,6 +130,7 @@ public:
   virtual void emitSimdShuffleInstruction(const SelectionInstruction &insn);
   virtual void emitBinaryWithTempInstruction(const SelectionInstruction &insn);
   void emitTernaryInstruction(const SelectionInstruction &insn);
+  void emitDoubleInstruction(const SelectionInstruction &insn);
   virtual void emitI64MULHIInstruction(const SelectionInstruction &insn);
   virtual void emitI64MADSATInstruction(const SelectionInstruction &insn);
   virtual void emitI64HADDInstruction(const SelectionInstruction &insn);

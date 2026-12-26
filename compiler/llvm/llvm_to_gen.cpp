@@ -181,6 +181,7 @@ private:
 bool llvmToGen(ir::Unit &unit, Module &module, bool optimize, bool strictMath, std::string &log) {
   if (OCL_OUTPUT_LLVM_BEFORE_LINK) module.print(outs(), nullptr);
   PassRunner(module).legacy({createExpandConstantExprPass()});
+  for (Function &function : module) callDoubleLibrary(function);
   std::unique_ptr<Module> linked = linkLibrary(module, strictMath, log);
   if (!linked) return false;
   Module &mod = *linked;
@@ -204,6 +205,7 @@ bool llvmToGen(ir::Unit &unit, Module &module, bool optimize, bool strictMath, s
                  createSplitVectorCastsPass(),    // no vectors of integers over 64 bits
                  createScalarizePass(),           // Expand all vector ops
                  createExpandLargeIntegersPass(), // legalize large integer operation
+                 createLowerDoubleCastsPass(),    // double <-> other than 32 bits
                  createLowerInt64DivPass()});     // 64-bit / and % with float estimates
   // legalize will generate some silly instructions
   passes.opt(std::string("function(") + instcombine + ",instsimplify)");
@@ -216,6 +218,7 @@ bool llvmToGen(ir::Unit &unit, Module &module, bool optimize, bool strictMath, s
   passes.legacy({createLowerUnaryOpsPass(),             // fneg/freeze -> forms the backend knows
                  createSplitVectorCastsPass(),
                  createScalarizePass(), // Expand all vector ops
+                 createLowerDoubleCastsPass(),
                  createNarrowInt64MulPass()});
   if (OCL_OUTPUT_CFG) passes.opt("function(dot-cfg)");
   if (OCL_OUTPUT_CFG_ONLY) passes.opt("function(dot-cfg-only)");

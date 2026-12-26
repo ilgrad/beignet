@@ -125,7 +125,7 @@ static ir::Type getType(ir::Context &ctx, const Type *type) {
   GBE_ASSERT(isScalarType(type));
   if (type->isFloatTy() == true) return ir::TYPE_FLOAT;
   if (type->isHalfTy() == true) return ir::TYPE_HALF;
-  if (type->isDoubleTy() == true) return ir::TYPE_DOUBLE;
+  if (type->isDoubleTy() == true) return ir::TYPE_S64; // see getNumberType
   if (type->isPointerTy() || type->isTargetExtTy()) {
     return ir::TYPE_U32;
   }
@@ -136,6 +136,11 @@ static ir::Type getType(ir::Context &ctx, const Type *type) {
   if (type == Type::getInt32Ty(type->getContext())) return ir::TYPE_S32;
   if (type == Type::getInt64Ty(type->getContext())) return ir::TYPE_S64;
   return ir::TYPE_LARGE_INT;
+}
+
+/*! The same for calculations. Everything else moves double as 64-bit integers. */
+static ir::Type getNumberType(ir::Context &ctx, const Type *type) {
+  return type->isDoubleTy() ? ir::TYPE_DOUBLE : getType(ctx, type);
 }
 
 /*! LLVM IR Type to Gen IR unsigned type translation */
@@ -1348,7 +1353,6 @@ ir::Immediate GenWriter::processConstantImm(Constant *c, uint32_t index) {
   }
   if (type->isFloatTy()) return ir::Immediate(ir::TYPE_FLOAT, bits);
   if (type->isHalfTy()) return ir::Immediate(ir::TYPE_HALF, bits);
-  if (type->isDoubleTy()) return ir::Immediate(ir::TYPE_DOUBLE, bits);
   switch (type->getScalarSizeInBits()) {
   case 1: return ir::Immediate(ir::TYPE_BOOL, bits);
   case 8: return ir::Immediate(ir::TYPE_U8, bits);
@@ -2176,7 +2180,7 @@ void GenWriter::emitBinaryOperator(Instruction &I) {
 #endif /* GBE_DEBUG */
 
   // Get the element type for a vector
-  const ir::Type type = getType(ctx, I.getType());
+  const ir::Type type = getNumberType(ctx, I.getType());
 
   // Emit the instructions in a row
   const ir::Register dst = this->getRegister(&I);
@@ -2303,7 +2307,7 @@ void GenWriter::emitFCmpInst(FCmpInst &I) {
 
   // Get the element type and the number of elements
   Type *operandType = I.getOperand(0)->getType();
-  const ir::Type type = getType(ctx, operandType);
+  const ir::Type type = getNumberType(ctx, operandType);
   const ir::Type insnType = getType(ctx, I.getType());
 
   // Emit the instructions in a row
@@ -2481,12 +2485,12 @@ void GenWriter::emitCastInst(CastInst &I) {
     if (I.getOpcode() == Instruction::FPToUI)
       dstType = getUnsignedType(ctx, llvmDstType);
     else
-      dstType = getType(ctx, llvmDstType);
+      dstType = getNumberType(ctx, llvmDstType);
     ir::Type srcType;
     if (I.getOpcode() == Instruction::ZExt || I.getOpcode() == Instruction::UIToFP) {
       srcType = getUnsignedType(ctx, llvmSrcType);
     } else {
-      srcType = getType(ctx, llvmSrcType);
+      srcType = getNumberType(ctx, llvmSrcType);
     }
 
     // We use a select (0,1) not a convert when the destination is a boolean
@@ -3487,7 +3491,7 @@ void GenWriter::emitCallInst(CallInst &I) {
       } break;
       case Intrinsic::fma:
       case Intrinsic::fmuladd: {
-        ir::Type srcType = getType(ctx, I.getType());
+        ir::Type srcType = getNumberType(ctx, I.getType());
         const ir::Register dst = this->getRegister(&I);
         const ir::Register src0 = this->getRegister(I.getOperand(0));
         const ir::Register src1 = this->getRegister(I.getOperand(1));
@@ -3515,7 +3519,7 @@ void GenWriter::emitCallInst(CallInst &I) {
       case Intrinsic::fabs: {
         const ir::Register src = this->getRegister(*AI);
         const ir::Register dst = this->getRegister(&I);
-        ctx.ALU1(ir::OP_ABS, getType(ctx, (*AI)->getType()), dst, src);
+        ctx.ALU1(ir::OP_ABS, getNumberType(ctx, (*AI)->getType()), dst, src);
         break;
       }
       default: reportUnsupported(I);
@@ -3538,7 +3542,7 @@ void GenWriter::emitCallInst(CallInst &I) {
       case GEN_OCL_ABS: {
         const ir::Register src = this->getRegister(*AI);
         const ir::Register dst = this->getRegister(&I);
-        ctx.ALU1(ir::OP_ABS, getType(ctx, (*AI)->getType()), dst, src);
+        ctx.ALU1(ir::OP_ABS, getNumberType(ctx, (*AI)->getType()), dst, src);
         break;
       }
       case GEN_OCL_SIMD_ALL: {

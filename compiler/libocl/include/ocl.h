@@ -66,6 +66,7 @@
 #include "ocl_simd.h"
 #include "ocl_work_group.h"
 
+#define cl_khr_fp64
 #define cl_khr_global_int32_base_atomics
 #define cl_khr_global_int32_extended_atomics
 #define cl_khr_local_int32_base_atomics

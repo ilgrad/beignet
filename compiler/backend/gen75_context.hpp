@@ -37,6 +37,7 @@ public:
 #define GEN75_SCRATCH_SIZE (2 * KB * KB)
   /*! Emit the per-lane stack pointer computation */
   virtual void emitStackPointer(void);
+  virtual uint32_t getDoubleExecWidth(void) const { return 4; }
   /*! Align the scratch size to the device's scratch unit size */
   virtual uint32_t alignScratchSize(uint32_t size);
   /*! Get the device's max srcatch size */

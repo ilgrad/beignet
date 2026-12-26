@@ -503,7 +503,88 @@ void SelGlobalImmMovOpt::run() {
 
 void SelGlobalOptimizer::run() {}
 
+/* A calculation with double packs its operands and unpacks its result, see
+ * GenContext::emitDoubleInstruction. If the next one in the block needs the same
+ * value, it takes the packed register as it is. An unpacked value that nobody
+ * reads then is not written at all. */
+class SelDoublePackOpt : public SelOptimizer {
+public:
+  SelDoublePackOpt(const GenContext &ctx, const ir::Liveness::LiveOut &liveout, SelectionBlock &bb)
+      : SelOptimizer(ctx), bb(bb), liveout(liveout) {}
+  virtual void run();
+
+private:
+  struct Packed {
+    GenRegister reg;
+    uint32_t execWidth; //!< 1: only the first four channels are there
+  };
+  void reusePacked();
+  void removeUnused();
+  SelectionBlock &bb;
+  const ir::Liveness::LiveOut &liveout;
+};
+
+void SelDoublePackOpt::run() {
+  reusePacked();
+  removeUnused();
+}
+
+void SelDoublePackOpt::reusePacked() {
+  map<ir::Register, Packed> packedOf;             // 64-bit register -> the same value packed
+  map<ir::Register, GenRegister> replacements; // packed register -> another one with the same value
+  for (auto it = bb.insnList.begin(); it != bb.insnList.end();) {
+    SelectionInstruction &insn = *it++;
+    if (insn.opcode == SEL_OP_DOUBLE_PACK) {
+      const auto known = packedOf.find(insn.src(0).reg());
+      if (known != packedOf.end() && known->second.execWidth >= insn.state.execWidth) {
+        replacements[insn.dst(0).reg()] = known->second.reg;
+        bb.insnList.erase(&insn);
+      } else
+        packedOf[insn.src(0).reg()] = {insn.dst(0), insn.state.execWidth};
+      continue;
+    }
+    if (insn.isDouble() && insn.opcode != SEL_OP_DOUBLE_FROM32) {
+      for (uint32_t i = 0; i < insn.srcNum; ++i)
+        for (auto other = replacements.find(insn.src(i).reg()); other != replacements.end();
+             other = replacements.find(insn.src(i).reg())) {
+          const bool modified = other->second.negation || other->second.absolute;
+          if (modified && insn.opcode == SEL_OP_DOUBLE_UNPACK) break;
+          GenRegister &src = insn.src(i);
+          src.value.reg = other->second.reg();
+          if (!src.absolute) {
+            src.negation ^= other->second.negation;
+            src.absolute = other->second.absolute;
+          }
+        }
+      // -x and |x| cost nothing as an operand
+      if (insn.opcode == SEL_OP_DOUBLE_MOV) replacements[insn.dst(0).reg()] = insn.src(0);
+    }
+    for (uint32_t i = 0; i < insn.dstNum; ++i)
+      if (insn.dst(i).file == GEN_GENERAL_REGISTER_FILE && !insn.dst(i).physical) packedOf.erase(insn.dst(i).reg());
+    if (insn.opcode == SEL_OP_DOUBLE_UNPACK) packedOf[insn.dst(0).reg()] = {insn.src(0), insn.state.execWidth};
+  }
+}
+
+void SelDoublePackOpt::removeUnused() {
+  set<ir::Register> read;
+  vector<SelectionInstruction *> unused;
+  for (auto it = bb.insnList.rbegin(); it != bb.insnList.rend(); --it) {
+    SelectionInstruction &insn = *it;
+    if (insn.isDouble()) {
+      const ir::Register reg = insn.dst(0).reg();
+      if (!read.contains(reg) && !liveout.contains(reg)) {
+        unused.push_back(&insn);
+        continue;
+      }
+    }
+    for (uint32_t i = 0; i < insn.srcNum; ++i)
+      if (insn.src(i).file == GEN_GENERAL_REGISTER_FILE && !insn.src(i).physical) read.insert(insn.src(i).reg());
+  }
+  for (SelectionInstruction *insn : unused) bb.insnList.erase(insn);
+}
+
 BVAR(OCL_GLOBAL_IMM_OPTIMIZATION, true);
+BVAR(OCL_OPTIMIZE_DOUBLE_PACK, true);
 
 void Selection::optimize() {
   //do global imm opt first to make more local opt
@@ -516,6 +597,7 @@ void Selection::optimize() {
   for (SelectionBlock &block : *blockList) {
     SelBasicBlockOptimizer bbopt(getCtx(), getCtx().getLiveOut(block.bb), block);
     bbopt.run();
+    if (OCL_OPTIMIZE_DOUBLE_PACK) SelDoublePackOpt(getCtx(), getCtx().getLiveOut(block.bb), block).run();
   }
 
   //do global optimization

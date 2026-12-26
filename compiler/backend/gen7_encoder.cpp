@@ -170,6 +170,8 @@ void Gen7Encoder::alu3(uint32_t opcode, GenRegister dest, GenRegister src0, GenR
   int execution_size = 0;
   if (this->curr.execWidth == 1) {
     execution_size = GEN_WIDTH_1;
+  } else if (this->curr.execWidth == 4) {
+    execution_size = GEN_WIDTH_4;
   } else if (this->curr.execWidth == 8) {
     execution_size = GEN_WIDTH_8;
   } else if (this->curr.execWidth == 16) {
@@ -181,11 +183,13 @@ void Gen7Encoder::alu3(uint32_t opcode, GenRegister dest, GenRegister src0, GenR
   assert(dest.file == GEN_GENERAL_REGISTER_FILE);
   assert(dest.nr < 128);
   assert(dest.address_mode == GEN_ADDRESS_DIRECT);
-  assert(dest.type = GEN_TYPE_F);
+  assert(dest.type == GEN_TYPE_F || dest.type == GEN_TYPE_DF);
   gen7_insn->bits1.da3src.dest_reg_file = 0;
   gen7_insn->bits1.da3src.dest_reg_nr = dest.nr;
   gen7_insn->bits1.da3src.dest_subreg_nr = dest.subnr / 4;
   gen7_insn->bits1.da3src.dest_writemask = 0xf;
+  gen7_insn->bits1.da3src.src_reg_type = gen7_insn->bits1.da3src.dest_reg_type =
+      dest.type == GEN_TYPE_DF ? GEN_3SRC_TYPE_DF : GEN_3SRC_TYPE_F;
   this->setHeader(insn);
   gen7_insn->header.access_mode = GEN_ALIGN_16;
   gen7_insn->header.execution_size = execution_size;
@@ -193,7 +197,7 @@ void Gen7Encoder::alu3(uint32_t opcode, GenRegister dest, GenRegister src0, GenR
   assert(src0.file == GEN_GENERAL_REGISTER_FILE);
   assert(src0.address_mode == GEN_ADDRESS_DIRECT);
   assert(src0.nr < 128);
-  assert(src0.type == GEN_TYPE_F);
+  assert(src0.type == dest.type);
   gen7_insn->bits2.da3src.src0_swizzle = NO_SWIZZLE;
   gen7_insn->bits2.da3src.src0_subreg_nr = src0.subnr / 4;
   gen7_insn->bits2.da3src.src0_reg_nr = src0.nr;
@@ -204,7 +208,7 @@ void Gen7Encoder::alu3(uint32_t opcode, GenRegister dest, GenRegister src0, GenR
   assert(src1.file == GEN_GENERAL_REGISTER_FILE);
   assert(src1.address_mode == GEN_ADDRESS_DIRECT);
   assert(src1.nr < 128);
-  assert(src1.type == GEN_TYPE_F);
+  assert(src1.type == dest.type);
   gen7_insn->bits2.da3src.src1_swizzle = NO_SWIZZLE;
   gen7_insn->bits2.da3src.src1_subreg_nr_low = (src1.subnr / 4) & 0x3;
   gen7_insn->bits3.da3src.src1_subreg_nr_high = (src1.subnr / 4) >> 2;
@@ -216,7 +220,7 @@ void Gen7Encoder::alu3(uint32_t opcode, GenRegister dest, GenRegister src0, GenR
   assert(src2.file == GEN_GENERAL_REGISTER_FILE);
   assert(src2.address_mode == GEN_ADDRESS_DIRECT);
   assert(src2.nr < 128);
-  assert(src2.type == GEN_TYPE_F);
+  assert(src2.type == dest.type);
   gen7_insn->bits3.da3src.src2_swizzle = NO_SWIZZLE;
   gen7_insn->bits3.da3src.src2_subreg_nr = src2.subnr / 4;
   gen7_insn->bits3.da3src.src2_rep_ctrl = src2.vstride == GEN_VERTICAL_STRIDE_0;

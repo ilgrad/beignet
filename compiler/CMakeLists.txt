@@ -8,6 +8,7 @@ add_library(beignet_llvm OBJECT
   llvm/StripAttributes.cpp
   llvm/llvm_bitcode_link.cpp
   llvm/llvm_gen_backend.cpp
+  llvm/llvm_double.cpp
   llvm/llvm_int64_div.cpp
   llvm/llvm_intrinsic_lowering.cpp
   llvm/llvm_loadstore_optimization.cpp
