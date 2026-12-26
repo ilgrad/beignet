@@ -60,6 +60,9 @@ public:
   ConstantSet &getConstantSet(void) { return constantSet; }
   /*! Return the constant set */
   const ConstantSet &getConstantSet(void) const { return constantSet; }
+  /*! The variables in global memory */
+  ConstantSet &getVariableSet(void) { return variableSet; }
+  const ConstantSet &getVariableSet(void) const { return variableSet; }
   void setValid(bool value) { valid = value; }
   bool getValid() const { return valid; }
   /*! Branches may use the IF/ELSE/WHILE instructions, which only reach 32767
@@ -70,6 +73,7 @@ public:
 private:
   FunctionSet functions;   //!< All the defined functions
   ConstantSet constantSet; //!< All the constants defined in the unit
+  ConstantSet variableSet; //!< All the variables in global memory
   bool valid = true;
   bool structurize = true;
 };

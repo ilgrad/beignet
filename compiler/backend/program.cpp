@@ -59,6 +59,7 @@ Program::~Program() { releaseModule(); }
 void Program::clear() {
   kernels.clear();
   constantSet = {};
+  variableSet = {};
 }
 
 void Program::setModule(std::unique_ptr<llvm::LLVMContext> newContext, std::unique_ptr<llvm::Module> newModule) {
@@ -180,6 +181,7 @@ bool Program::compile(bool optimize, bool structurize, bool relaxMath, const std
   if (!valid) return false;
 
   constantSet = unit.getConstantSet();
+  variableSet = unit.getVariableSet();
   if (OCL_OUTPUT_GEN_IR) std::cout << unit;
   for (const auto &[name, function] : unit.getFunctionSet()) {
     bool fatal = false;
@@ -287,6 +289,7 @@ void Kernel::write(BinaryWriter &out) const {
   out.write(scratchSize);
   out.write(useSLM);
   out.write(globalMemoryBti);
+  out.write(variablesBti);
   out.write(slmSize);
   out.write(compileWgSize);
   out.write(functionAttributes);
@@ -325,6 +328,7 @@ void Kernel::read(BinaryReader &in) {
   in.read(scratchSize);
   in.read(useSLM);
   in.read(globalMemoryBti);
+  in.read(variablesBti);
   in.read(slmSize);
   in.read(compileWgSize);
   in.read(functionAttributes);
@@ -336,6 +340,7 @@ void Kernel::read(BinaryReader &in) {
 std::string Program::write() const {
   BinaryWriter out;
   constantSet.write(out);
+  variableSet.write(out);
   out.write(uint32_t(kernels.size()));
   for (const auto &[name, kernel] : kernels) kernel->write(out);
   return binaryHeader(deviceID) + out.str();
@@ -347,6 +352,7 @@ bool Program::read(std::string_view binary) {
   clear();
   BinaryReader in(binary.substr(header.size()));
   constantSet.read(in);
+  variableSet.read(in);
   for (uint32_t n = in.count(); n > 0; n--) {
     auto kernel = std::make_unique<Kernel>();
     kernel->read(in);

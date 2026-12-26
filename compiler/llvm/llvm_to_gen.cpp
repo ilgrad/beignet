@@ -202,6 +202,7 @@ bool llvmToGen(ir::Unit &unit, Module &module, bool optimize, bool strictMath, s
   bool failed = false;
   mod.getContext().setDiagnosticHandler(std::make_unique<MessageCollector>(log, failed));
 
+  placeVariables(mod, unit);
   PassRunner passes(mod);
   runModulePass(passes, mod, optimize, strictMath);
 
@@ -210,6 +211,7 @@ bool llvmToGen(ir::Unit &unit, Module &module, bool optimize, bool strictMath, s
   passes.inlineAll();
   passes.opt("function(sroa<modify-cfg>)");
   if (usesGenericPointers(mod)) passes.inferAddressSpaces();
+  replaceVariables(mod, unit);
   passes.legacy({createExpandConstantExprPass(), createLowerPointersPass()});
   passes.legacy({createLoadStoreOptimizationPass()});
   passes.opt(std::string("function(instsimplify,mem2reg") + (optimize ? ",gvn)" : ")"));

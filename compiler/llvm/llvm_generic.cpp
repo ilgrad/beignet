@@ -8,11 +8,12 @@
  */
 
 #include "llvm/llvm_gen_backend.hpp"
+#include "ir/unit.hpp"
 #include "llvm_includes.hpp"
 
 #include <llvm/Analysis/ValueTracking.h>
+#include <llvm/IR/ReplaceConstant.h>
 #include <llvm/Transforms/Utils/BasicBlockUtils.h>
-#include <llvm/Transforms/Utils/LowerMemIntrinsics.h>
 
 using namespace llvm;
 
@@ -214,6 +215,42 @@ static bool splitAggregates(Function &function) {
     insn->eraseFromParent();
   }
   return !work.empty();
+}
+
+void placeVariables(Module &module, ir::Unit &unit) {
+  const DataLayout &layout = module.getDataLayout();
+  for (GlobalVariable &variable : module.globals()) {
+    if (variable.getAddressSpace() != GLOBAL || variable.isDeclaration()) continue;
+    if (!variable.hasName()) variable.setName("variable");
+    const std::string name = variable.getName().str();
+    variable.setLinkage(GlobalValue::ExternalLinkage); // the optimizations must not remove its first value
+    variable.setConstant(false);
+    unit.getVariableSet().append(name, layout.getTypeAllocSize(variable.getValueType()),
+                                 std::max(variable.getAlign().valueOrOne(), layout.getABITypeAlign(variable.getValueType())).value());
+  }
+  replaceVariables(module, unit);
+}
+
+void replaceVariables(Module &module, const ir::Unit &unit) {
+  for (GlobalVariable &variable : module.globals()) {
+    if (variable.getAddressSpace() != GLOBAL || variable.isDeclaration()) continue;
+    const uint32_t offset = unit.getVariableSet().getConstant(variable.getName().str()).offset;
+    convertUsersOfConstantsToInstructions({&variable});
+    DenseMap<Function *, Value *> addresses;
+    for (Use &use : make_early_inc_range(variable.uses())) {
+      auto *insn = dyn_cast<Instruction>(use.getUser());
+      if (!insn) continue; // the first value of another variable
+      Value *&address = addresses[insn->getFunction()];
+      if (!address) {
+        IRBuilder<> B(&*insn->getFunction()->getEntryBlock().getFirstInsertionPt());
+        FunctionCallee function = module.getOrInsertFunction("__gen_ocl_variables", B.getPtrTy(GLOBAL));
+        cast<Function>(function.getCallee())->setDoesNotAccessMemory();
+        cast<Function>(function.getCallee())->setDoesNotThrow();
+        address = B.CreateConstGEP1_32(B.getInt8Ty(), B.CreateCall(function), offset);
+      }
+      use.set(address);
+    }
+  }
 }
 
 /*! Before the optimizations */

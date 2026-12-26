@@ -43,6 +43,10 @@ static void bind_buffers(cl_kernel k, cl_gpgpu gpgpu) {
     cl_gpgpu_bind_buf(gpgpu, mem->bo, gbe_kernel_get_curbe_offset(k->opaque, GBE_CURBE_KERNEL_ARGUMENT, i),
                       buffer_offset(mem), mem->size, gbe_kernel_get_arg_bti(k->opaque, i));
   }
+  const uint32_t variables = gbe_kernel_get_variables_bti(k->opaque);
+  if (variables)
+    cl_gpgpu_bind_buf(gpgpu, k->program->variables, gbe_kernel_get_curbe_offset(k->opaque, GBE_CURBE_VARIABLES, 0), 0,
+                      k->program->variables->size, variables);
   const uint32_t everything = gbe_kernel_get_global_memory_bti(k->opaque);
   if (everything) cl_gpgpu_bind_all_memory(gpgpu, everything);
 }
@@ -99,6 +103,10 @@ static cl_int bind_constants(cl_kernel k, cl_gpgpu gpgpu) {
   const cl_buffer bo = cl_gpgpu_alloc_constant_buffer(gpgpu, size, BTI_CONSTANT);
   if (bo == NULL || drm_intel_bo_map(bo, true) != 0) return CL_OUT_OF_RESOURCES;
   gbe_program_get_global_constant_data(program, bo->virtual);
+  const uint32_t *places;
+  const size_t n = gbe_program_get_constant_addresses(program, &places);
+  const cl_int err = cl_program_add_addresses(k->program, bo, places, n);
+  if (err != CL_SUCCESS) return err;
   drm_intel_bo_unmap(bo);
 
   size = start;

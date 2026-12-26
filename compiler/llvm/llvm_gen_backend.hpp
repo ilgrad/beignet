@@ -109,6 +109,10 @@ void callDoubleLibrary(llvm::Function &F);
 llvm::FunctionPass *createNarrowInt64MulPass();
 /*! Remove/add NoDuplicate function attribute for barrier functions. */
 
+/*! Gives the variables in global memory their places. The code gets their address when the kernel starts */
+void placeVariables(llvm::Module &module, ir::Unit &unit);
+/*! The optimizations can find them again in constants that point to them */
+void replaceVariables(llvm::Module &module, const ir::Unit &unit);
 /*! Splits structures into their elements, expands copies through generic pointers */
 llvm::Pass *createPreparePass();
 /*! Decides at run time what generic pointers mean. Finds pointers without a known buffer */

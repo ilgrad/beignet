@@ -38,7 +38,7 @@ struct Constant {
   uint32_t offset; //!< Offset of the constant in the data segment
 };
 
-/*! The immutable data of a compilation unit */
+/*! The data of a compilation unit: its constants, or its variables in global memory */
 class ConstantSet {
 public:
   /*! Append a new constant in the constant set */
@@ -47,12 +47,16 @@ public:
   size_t getDataSize(void) const { return data.size(); }
   void getData(char *mem) const { std::copy(data.begin(), data.end(), mem); }
   void setData(const char *mem, int offset, int size) { std::copy(mem, mem + size, data.begin() + offset); }
+  /*! The number at this place is an offset in the data of the variables, their address must be added */
+  void addAddress(uint32_t place) { addresses.push_back(place); }
+  const vector<uint32_t> &getAddresses(void) const { return addresses; }
   void write(BinaryWriter &out) const;
   void read(BinaryReader &in);
 
 private:
   vector<char> data;          //!< The constant data serialized in one array
   vector<Constant> constants; //!< Each constant description
+  vector<uint32_t> addresses; //!< Where pointers to variables are
 };
 
 } /* namespace ir */

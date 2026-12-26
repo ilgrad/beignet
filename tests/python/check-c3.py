@@ -112,6 +112,27 @@ def test_structures():
     out = buf(np.zeros(N, dt)); p.f(q, (N,), (G,), buf(a), out, cl.LocalMemory(G * 32)); r = read(out, N, dt); a["b"][:, 1] += 1
     for k in "abcd": check(f"structure member {k}", r[k], a[k])
 
+def test_variables():
+    """variables of the program in global memory keep their values between kernels"""
+    src = """typedef struct { int n; float f[3]; global int *p; } S;
+    global int counter = 5; global atomic_int hits; static global short table[4] = {1, -2, 3, -4}; const global long big = 1L << 40;
+    global int other[8] = {10, 11, 12}; constant char text[] = "ab"; global int zero;
+    global S s = {7, {1.5f, 2.5f, 3.5f}, &other[2]}; global int *constant link = &other[1]; global int *global last = &counter; constant char *global word = text + 1;
+    kernel void work(global int *mine) { static global int runs = 100; atomic_fetch_add(&hits, 1);
+      if (get_global_id(0) == 0) { counter += 2; ++runs; mine[0] = runs; s.p = mine; other[3] = zero--; } }
+    kernel void show(global long *o) { o[0] = counter; o[1] = atomic_load(&hits); o[2] = table[1] + table[2]; o[3] = big; o[4] = other[3]; o[5] = s.n + (int)(s.f[2] * 2);
+      o[6] = *link; o[7] = *last; o[8] = *word; o[9] = s.p == &other[2] ? *s.p : -1; }
+    kernel void none(global int *a) { a[get_global_id(0)] = 3; }"""
+    first = build(src)
+    for p in (first, cl.Program(ctx, ctx.devices, [first.binaries[0]]).build()):
+        k = p.show; out = buf(np.zeros(10, "i8")); m = buf(np.zeros(N, "i4"))
+        def show(): k(q, (1,), None, out); return read(out, 10, "i8")
+        check("first values", show(), [5, 0, 1, 1 << 40, 0, 14, 11, 5, ord("b"), 12])
+        for i in range(3): p.work(q, (N,), (G,), m)
+        check("after three kernels", show(), [11, 3 * N, 1, 1 << 40, -2, 14, 11, 11, ord("b"), -1])
+        check("static in a function", read(m, 1, "i4"), [103])
+        check("size of the variables", p.get_build_info(ctx.devices[0], 0x1185) >= 90, True)
+
 for name, f in list(globals().items()):
     if name.startswith("test_") and (len(sys.argv) < 2 or any(w in name for w in sys.argv[1:])):
         try: f()

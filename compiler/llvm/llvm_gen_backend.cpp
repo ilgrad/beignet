@@ -420,6 +420,7 @@ class GenWriter : public FunctionPass, public InstVisitor<GenWriter> {
   int printfBti;
   uint32_t printfNum;
   uint32_t globalMemoryBti = 0; //!< surface with all of the memory, 0 if not needed
+  uint32_t variablesBti = 0;    //!< surface with the variables of the program, 0 if not needed
   // map ptr to its bti register
   map<Value *, Value *> BtiValueMap;
   // map ptr to it's base
@@ -453,7 +454,7 @@ public:
 
   virtual bool doInitialization(Module &M);
   /*! helper function for parsing global constant data */
-  void writeConstant(const Constant *c, char *mem) const;
+  void writeConstant(const Constant *c, ir::ConstantSet &set, uint32_t place) const;
   void collectGlobalConstant(void) const;
   ir::Immediate processConstantImm(Constant *c, uint32_t index = 0);
 
@@ -487,6 +488,7 @@ public:
     btiBase = BTI_RESERVED_NUM;
     printfBti = -1;
     globalMemoryBti = 0;
+    variablesBti = 0;
     return false;
   }
   /*! Given a possible pointer value, find out the interested escape like
@@ -1019,11 +1021,14 @@ unsigned GenWriter::getNewBti(Value *origin, bool force) {
   return new_bti;
 }
 
-/*! The result of __gen_ocl_global_pointer() */
-static bool isGlobalPointer(const Value *value) {
+static bool isCallOf(const Value *value, StringRef name) {
   const auto *call = dyn_cast<CallInst>(value);
-  return call && call->getCalledFunction() && call->getCalledFunction()->getName() == "__gen_ocl_global_pointer";
+  return call && call->getCalledFunction() && call->getCalledFunction()->getName() == name;
 }
+/*! A pointer to an unknown buffer */
+static bool isGlobalPointer(const Value *value) { return isCallOf(value, "__gen_ocl_global_pointer"); }
+/*! The address of the variables of the program */
+static bool isVariables(const Value *value) { return isCallOf(value, "__gen_ocl_variables"); }
 
 void GenWriter::assignBti(Function &F) {
   for (GlobalVariable &v : const_cast<Module *>(TheModule)->globals()) {
@@ -1064,16 +1069,15 @@ void GenWriter::assignBti(Function &F) {
     }
   }
 
-  // Pointers without a known buffer share a surface with all of the memory
-  unsigned everything = 0;
   for (Instruction &insn : instructions(F))
     if (isGlobalPointer(&insn)) {
-      if (everything == 0) {
-        everything = getNewBti(&insn, true);
-        globalMemoryBti = everything;
-      }
-      BtiMap.insert(std::make_pair(&insn, everything));
+      // All of them share a surface with all of the memory
+      if (globalMemoryBti == 0) globalMemoryBti = getNewBti(&insn, true);
+      BtiMap.insert(std::make_pair(&insn, globalMemoryBti));
       pointerBaseMap.insert(std::make_pair(&insn, ConstantPointerNull::get(PointerType::get(insn.getContext(), 1))));
+    } else if (isVariables(&insn)) {
+      if (variablesBti == 0) variablesBti = getNewBti(&insn, true);
+      BtiMap.insert(std::make_pair(&insn, variablesBti));
     }
 }
 
@@ -1105,7 +1109,7 @@ void GenWriter::analyzePointerOrigin(Function &F) {
     }
   }
   for (Instruction &insn : instructions(F))
-    if (isGlobalPointer(&insn)) findPointerEscape(&insn, mixedPtr, true);
+    if (isGlobalPointer(&insn) || isVariables(&insn)) findPointerEscape(&insn, mixedPtr, true);
 
   // the second pass starts from mixed pointer
   for (Value *value : mixedPtr) {
@@ -1121,63 +1125,60 @@ void GenWriter::analyzePointerOrigin(Function &F) {
   }
 }
 
-/*! Writes a constant to memory that is filled with zeros */
-void GenWriter::writeConstant(const Constant *c, char *mem) const {
+/*! Writes a constant to its place in the data, which is filled with zeros */
+void GenWriter::writeConstant(const Constant *c, ir::ConstantSet &set, uint32_t place) const {
   const DataLayout &DL = TheModule->getDataLayout();
   Type *type = c->getType();
+  const auto write = [&](const void *data, size_t size) { set.setData(static_cast<const char *>(data), place, size); };
 
   if (isa<UndefValue>(c) || c->isNullValue()) return;
   if (type->isPointerTy()) {
     // Address in another constant: base plus offset. A pointer to a constant
     // is the offset in the data of all constants.
     APInt offset(DL.getIndexTypeSizeInBits(type), 0);
-    const Value *base = c->stripAndAccumulateConstantOffsets(DL, offset, true);
+    const auto *base = dyn_cast<GlobalVariable>(c->stripAndAccumulateConstantOffsets(DL, offset, true));
     uint32_t address = offset.getSExtValue();
-    if (isa<GlobalVariable>(base)) address += unit.getConstantSet().getConstant(base->getName().str()).offset;
-    memcpy(mem, &address, sizeof(address));
+    if (base && base->getAddressSpace() == 1) {
+      address += unit.getVariableSet().getConstant(base->getName().str()).offset;
+      set.addAddress(place);
+    } else if (base)
+      address += unit.getConstantSet().getConstant(base->getName().str()).offset;
+    write(&address, sizeof(address));
   } else if (const auto *expr = dyn_cast<ConstantExpr>(c)) {
     GBE_ASSERT(expr->isCast());
-    writeConstant(expr->getOperand(0), mem);
+    writeConstant(expr->getOperand(0), set, place);
   } else if (const auto *data = dyn_cast<ConstantDataSequential>(c)) {
     const StringRef bytes = data->getRawDataValues();
-    memcpy(mem, bytes.data(), bytes.size());
+    write(bytes.data(), bytes.size());
   } else if (auto *structure = dyn_cast<StructType>(type)) {
     const StructLayout *layout = DL.getStructLayout(structure);
     for (uint32_t i = 0; i < structure->getNumElements(); ++i)
-      writeConstant(c->getAggregateElement(i), mem + layout->getElementOffset(i));
+      writeConstant(c->getAggregateElement(i), set, place + layout->getElementOffset(i));
   } else if (isa<ArrayType>(type) || isa<FixedVectorType>(type)) {
     const uint32_t size = DL.getTypeAllocSize(getEltType(type));
     const uint32_t num =
         isa<ArrayType>(type) ? type->getArrayNumElements() : cast<FixedVectorType>(type)->getNumElements();
-    for (uint32_t i = 0; i < num; ++i) writeConstant(c->getAggregateElement(i), mem + i * size);
+    for (uint32_t i = 0; i < num; ++i) writeConstant(c->getAggregateElement(i), set, place + i * size);
   } else {
     const auto *number = dyn_cast<ConstantFP>(c);
     const APInt bits = number ? number->getValueAPF().bitcastToAPInt() : cast<ConstantInt>(c)->getValue();
     const uint64_t value = bits.getZExtValue();
-    memcpy(mem, &value, DL.getTypeStoreSize(type));
+    write(&value, DL.getTypeStoreSize(type));
   }
 }
 
-static bool isProgramGlobal(const GlobalVariable &v) {
-  unsigned addrSpace = v.getType()->getAddressSpace();
-  // private/global/constant
-  return (addrSpace == 2 || addrSpace == 1 || addrSpace == 0);
-}
+/*! The variables in global memory have their place already, see placeVariables() */
 void GenWriter::collectGlobalConstant(void) const {
+  const DataLayout &DL = TheModule->getDataLayout();
   // First give every constant its place, they may point to each other
   for (const GlobalVariable &v : TheModule->globals())
-    if (isProgramGlobal(v)) {
-      Type *type = v.getValueType();
-      const uint32_t align =
-          std::max<uint32_t>(v.getAlign().valueOrOne().value(), getAlignmentByte(TheModule->getDataLayout(), type));
-      unit.newConstant(v.getName().str(), getTypeByteSize(TheModule->getDataLayout(), type), align);
-    }
+    if (v.getAddressSpace() == 2 || v.getAddressSpace() == 0)
+      unit.newConstant(v.getName().str(), getTypeByteSize(DL, v.getValueType()),
+                       std::max<uint32_t>(v.getAlign().valueOrOne().value(), getAlignmentByte(DL, v.getValueType())));
   for (const GlobalVariable &v : TheModule->globals())
-    if (isProgramGlobal(v) && v.hasInitializer()) {
-      const ir::Constant &con = unit.getConstantSet().getConstant(v.getName().str());
-      std::vector<char> data(con.size);
-      writeConstant(v.getInitializer(), data.data());
-      unit.getConstantSet().setData(data.data(), con.offset, con.size);
+    if (v.hasInitializer() && v.getAddressSpace() <= 2) {
+      ir::ConstantSet &set = v.getAddressSpace() == 1 ? unit.getVariableSet() : unit.getConstantSet();
+      writeConstant(v.getInitializer(), set, set.getConstant(v.getName().str()).offset);
     }
 }
 
@@ -1784,7 +1785,7 @@ void GenWriter::allocateGlobalVariableRegister(Function &F) {
       this->newRegister(const_cast<GlobalVariable *>(&v));
       ir::Register reg = regTranslator.getScalar(const_cast<GlobalVariable *>(&v), 0);
       ctx.LOADI(getType(ctx, v.getType()), reg, ctx.newIntegerImmediate(start, getType(ctx, v.getType())));
-    } else if (addrSpace == ir::MEM_CONSTANT || addrSpace == ir::MEM_GLOBAL || v.isConstant()) {
+    } else if (addrSpace == ir::MEM_CONSTANT || v.isConstant()) {
       this->newRegister(const_cast<GlobalVariable *>(&v));
       ir::Register reg = regTranslator.getScalar(const_cast<GlobalVariable *>(&v), 0);
       const ir::Constant &con = unit.getConstantSet().getConstant(v.getName().str());
@@ -1971,6 +1972,7 @@ void GenWriter::emitFunction(Function &F) {
 
   ctx.startFunction(F.getName().str());
   ctx.getFunction().setGlobalMemoryBti(globalMemoryBti);
+  ctx.getFunction().setVariablesBti(variablesBti);
 
   ir::Function &fn = ctx.getFunction();
   this->regTranslator.clear();
@@ -2573,6 +2575,7 @@ void GenWriter::regAllocateCallInst(CallInst &I) {
   case GEN_OCL_GET_GLOBAL_OFFSET2: regTranslator.newScalarProxy(ir::ocl::goffset2, dst); break;
   case GEN_OCL_GET_THREAD_NUM: regTranslator.newScalarProxy(ir::ocl::threadn, dst); break;
   case GEN_OCL_GET_THREAD_ID: regTranslator.newScalarProxy(ir::ocl::threadid, dst); break;
+  case GEN_OCL_VARIABLES: regTranslator.newScalarProxy(ir::ocl::variables, dst); break;
   case GEN_OCL_GET_WORK_DIM: regTranslator.newScalarProxy(ir::ocl::workdim, dst); break;
   case GEN_OCL_FBH:
   case GEN_OCL_FBL:

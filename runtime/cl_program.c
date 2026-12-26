@@ -25,6 +25,7 @@
 
 #include "CL/cl_ext.h"
 
+#include <i915_drm.h>
 #include <errno.h>
 #include <ftw.h>
 #include <stdio.h>
@@ -38,6 +39,8 @@ static void release_build(cl_program p, bool keep_ir) {
   free(p->ker);
   p->ker = NULL;
   p->ker_n = 0;
+  if (p->variables) drm_intel_bo_unreference(p->variables);
+  p->variables = NULL;
   free(p->binary);
   p->binary = NULL;
   free(p->build_log);
@@ -74,6 +77,33 @@ static cl_program cl_program_new(cl_context ctx) {
 
 void cl_program_add_ref(cl_program p) { CL_OBJECT_INC_REF(p); }
 
+cl_int cl_program_add_addresses(cl_program p, cl_buffer bo, const uint32_t *places, size_t n) {
+  if (n == 0) return CL_SUCCESS;
+  if (drm_intel_bo_map(bo, true) != 0) return CL_OUT_OF_RESOURCES;
+  int failed = 0;
+  for (size_t i = 0; i < n; ++i) {
+    uint32_t *value = (uint32_t *)((char *)bo->virtual + places[i]);
+    failed |= drm_intel_bo_emit_reloc(bo, places[i], p->variables, *value, I915_GEM_DOMAIN_RENDER, I915_GEM_DOMAIN_RENDER);
+    *value += p->variables->offset64;
+  }
+  drm_intel_bo_unmap(bo);
+  return failed ? CL_OUT_OF_RESOURCES : CL_SUCCESS;
+}
+
+/* The variables get their first values once, then they belong to the kernels */
+static cl_int load_variables(cl_program p) {
+  const size_t size = gbe_program_get_variables_size(p->opaque);
+  const uint32_t *places;
+
+  if (size == 0) return CL_SUCCESS;
+  p->variables = drm_intel_bo_alloc(p->ctx->drv->bufmgr, "variables", ALIGN(size, 4), 64);
+  if (p->variables == NULL || drm_intel_bo_map(p->variables, true) != 0) return CL_OUT_OF_RESOURCES;
+  gbe_program_get_variables_data(p->opaque, p->variables->virtual);
+  drm_intel_bo_unmap(p->variables);
+  const size_t n = gbe_program_get_variable_addresses(p->opaque, &places);
+  return cl_program_add_addresses(p, p->variables, places, n);
+}
+
 /* Upload the kernels. The program is ready then */
 static cl_int load_kernels(cl_program p) {
   const cl_uint n = gbe_program_get_kernel_num(p->opaque);
@@ -85,7 +115,7 @@ static cl_int load_kernels(cl_program p) {
     if (p->ker[p->ker_n] == NULL) return CL_OUT_OF_RESOURCES;
   }
   p->binary_type = CL_PROGRAM_BINARY_TYPE_EXECUTABLE;
-  return CL_SUCCESS;
+  return load_variables(p);
 }
 
 /* The first bytes of a binary. The number before "BC" is the gbe_binary_type */

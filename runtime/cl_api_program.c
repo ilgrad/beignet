@@ -99,6 +99,7 @@ cl_int clGetProgramBuildInfo(cl_program program, cl_device_id device, cl_program
   const void *src_ptr = NULL;
   size_t src_size = 0;
   const char *ret_str = "";
+  size_t variables_size;
 
   if (!CL_OBJECT_IS_PROGRAM(program)) {
     return CL_INVALID_PROGRAM;
@@ -121,9 +122,9 @@ cl_int clGetProgramBuildInfo(cl_program program, cl_device_id device, cl_program
     src_ptr = ret_str;
     src_size = strlen(ret_str) + 1;
   } else if (param_name == CL_PROGRAM_BUILD_GLOBAL_VARIABLE_TOTAL_SIZE) {
-    static const size_t none = 0;
-    src_ptr = &none;
-    src_size = sizeof(none);
+    variables_size = gbe_program_get_variables_size(program->opaque);
+    src_ptr = &variables_size;
+    src_size = sizeof(variables_size);
   } else if (param_name == CL_PROGRAM_BINARY_TYPE) {
     src_ptr = &program->binary_type;
     src_size = sizeof(cl_uint);

@@ -100,6 +100,7 @@ public:
   uint32_t scratchSize = 0;    //!< Scratch memory size (may be 0 if unused)
   bool useSLM = false;         //!< SLM requires a special HW config
   uint32_t globalMemoryBti = 0; //!< surface with all of the memory, 0 if not needed
+  uint32_t variablesBti = 0;    //!< surface with the variables of the program, 0 if not needed
   uint32_t slmSize = 0;        //!< slm size for kernel variable
   ir::SamplerSet samplerSet;
   ir::ImageSet imageSet;
@@ -132,6 +133,7 @@ public:
     return id < kernels.size() ? std::next(kernels.begin(), id)->second.get() : nullptr;
   }
   const ir::ConstantSet &getConstantSet(void) const { return constantSet; }
+  const ir::ConstantSet &getVariableSet(void) const { return variableSet; }
 
   std::string write() const;
   /*! False if the binary was made for another device or by another version */
@@ -152,6 +154,7 @@ private:
   std::unique_ptr<llvm::Module> module;
   std::map<std::string, std::unique_ptr<Kernel>> kernels;
   ir::ConstantSet constantSet;
+  ir::ConstantSet variableSet;
 };
 
 } /* namespace gbe */

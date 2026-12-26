@@ -209,6 +209,20 @@ size_t gbe_program_get_global_constant_size(gbe_program program) {
 void gbe_program_get_global_constant_data(gbe_program program, char *mem) {
   unwrap(program)->getConstantSet().getData(mem);
 }
+size_t gbe_program_get_variables_size(gbe_program program) {
+  return program ? unwrap(program)->getVariableSet().getDataSize() : 0;
+}
+void gbe_program_get_variables_data(gbe_program program, char *mem) { unwrap(program)->getVariableSet().getData(mem); }
+static size_t getAddresses(const ir::ConstantSet &set, const uint32_t **places) {
+  *places = set.getAddresses().data();
+  return set.getAddresses().size();
+}
+size_t gbe_program_get_constant_addresses(gbe_program program, const uint32_t **places) {
+  return getAddresses(unwrap(program)->getConstantSet(), places);
+}
+size_t gbe_program_get_variable_addresses(gbe_program program, const uint32_t **places) {
+  return getAddresses(unwrap(program)->getVariableSet(), places);
+}
 uint32_t gbe_program_get_kernel_num(gbe_program program) { return program ? unwrap(program)->getKernelNum() : 0; }
 gbe_kernel gbe_program_get_kernel(gbe_program program, uint32_t id) {
   return reinterpret_cast<gbe_kernel>(const_cast<Kernel *>(unwrap(program)->getKernel(id)));
@@ -255,6 +269,7 @@ int32_t gbe_kernel_get_curbe_offset(gbe_kernel kernel, enum gbe_curbe_type type,
 int32_t gbe_kernel_get_stack_size(gbe_kernel kernel) { return unwrap(kernel)->stackSize; }
 int32_t gbe_kernel_get_scratch_size(gbe_kernel kernel) { return unwrap(kernel)->scratchSize; }
 uint32_t gbe_kernel_get_global_memory_bti(gbe_kernel kernel) { return unwrap(kernel)->globalMemoryBti; }
+uint32_t gbe_kernel_get_variables_bti(gbe_kernel kernel) { return unwrap(kernel)->variablesBti; }
 bool gbe_kernel_use_slm(gbe_kernel kernel) { return unwrap(kernel)->useSLM; }
 int32_t gbe_kernel_get_slm_size(gbe_kernel kernel) { return unwrap(kernel)->slmSize; }
 void gbe_kernel_get_compile_wg_size(gbe_kernel kernel, size_t wg_size[3]) {

@@ -42,12 +42,18 @@ const Constant &ConstantSet::getConstant(const std::string &name) const {
 }
 
 /* The machine code addresses the data by offset, names are not needed */
-void ConstantSet::write(BinaryWriter &out) const { out.write(std::string_view(data.data(), data.size())); }
+void ConstantSet::write(BinaryWriter &out) const {
+  out.write(std::string_view(data.data(), data.size()));
+  out.write(uint32_t(addresses.size()));
+  for (const uint32_t place : addresses) out.write(place);
+}
 
 void ConstantSet::read(BinaryReader &in) {
   std::string bytes;
   in.read(bytes);
   data.assign(bytes.begin(), bytes.end());
+  addresses.resize(in.count());
+  for (uint32_t &place : addresses) in.read(place);
 }
 
 } /* namespace ir */

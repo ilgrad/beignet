@@ -67,6 +67,7 @@ class Function;
   X(barrierid, "barrier_id", FAMILY_DWORD, true, GBE_GEN_REG)                                \
   X(threadn, "thread_number", FAMILY_DWORD, true, GBE_CURBE_THREAD_NUM)                      \
   X(workdim, "work_dimension", FAMILY_DWORD, true, GBE_CURBE_WORK_DIM)                       \
+  X(variables, "variables", FAMILY_DWORD, true, GBE_CURBE_VARIABLES)                         \
   X(zero, "zero", FAMILY_DWORD, true, GBE_GEN_REG)                                           \
   X(one, "one", FAMILY_DWORD, true, GBE_GEN_REG)                                             \
   X(retVal, "retVal", FAMILY_WORD, true, GBE_GEN_REG)                                        \

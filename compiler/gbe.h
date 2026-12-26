@@ -97,6 +97,7 @@ enum gbe_curbe_type {
   GBE_CURBE_GROUP_NUM_Y,
   GBE_CURBE_GROUP_NUM_Z,
   GBE_CURBE_WORK_DIM,
+  GBE_CURBE_VARIABLES,
   GBE_CURBE_IMAGE_INFO,
   GBE_CURBE_KERNEL_ARGUMENT,
   GBE_CURBE_BLOCK_IP,
@@ -161,6 +162,13 @@ void gbe_program_delete(gbe_program program);
 /*! The __constant data of the whole program */
 size_t gbe_program_get_global_constant_size(gbe_program program);
 void gbe_program_get_global_constant_data(gbe_program program, char *mem);
+/*! The variables of the program in global memory with their first values */
+size_t gbe_program_get_variables_size(gbe_program program);
+void gbe_program_get_variables_data(gbe_program program, char *mem);
+/*! Places in the __constant data and in the variables that point to variables. Each one has the offset in the data of
+ *  the variables and needs their address. Returns the number of places */
+size_t gbe_program_get_constant_addresses(gbe_program program, const uint32_t **places);
+size_t gbe_program_get_variable_addresses(gbe_program program, const uint32_t **places);
 uint32_t gbe_program_get_kernel_num(gbe_program program);
 gbe_kernel gbe_program_get_kernel(gbe_program program, uint32_t id);
 
@@ -190,6 +198,8 @@ int32_t gbe_kernel_get_stack_size(gbe_kernel kernel);
 int32_t gbe_kernel_get_scratch_size(gbe_kernel kernel);
 /*! The surface for pointers without a known buffer, it covers all of the memory. 0 if not needed */
 uint32_t gbe_kernel_get_global_memory_bti(gbe_kernel kernel);
+/*! The surface for the variables of the program. 0 if not needed */
+uint32_t gbe_kernel_get_variables_bti(gbe_kernel kernel);
 /*! __local memory */
 bool gbe_kernel_use_slm(gbe_kernel kernel);
 int32_t gbe_kernel_get_slm_size(gbe_kernel kernel);

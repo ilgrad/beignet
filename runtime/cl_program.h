@@ -21,6 +21,7 @@
 #define __CL_PROGRAM_H__
 
 #include "cl_base_object.h"
+#include "cl_driver.h"
 #include "gbe.h"
 #include "internal_kernels.h"
 #include "CL/cl.h"
@@ -42,6 +43,7 @@ struct _cl_program {
   bool has_ir;                        /* opaque can be built again */
   cl_kernel *ker;                     /* the kernels are copied for the user */
   cl_uint ker_n;
+  cl_buffer variables; /* the variables in global memory, NULL if there are none */
   char *binary; /* what clGetProgramInfo() returned the last time */
   size_t binary_sz;
   cl_build_status build_status;
@@ -55,6 +57,8 @@ struct _cl_program {
 
 extern void cl_program_delete(cl_program);
 extern void cl_program_add_ref(cl_program);
+/* The numbers at these places of bo are offsets in the variables, they become addresses */
+extern cl_int cl_program_add_addresses(cl_program, cl_buffer bo, const uint32_t *places, size_t n);
 
 extern cl_program cl_program_create_from_source(cl_context, cl_uint count, const char **strings, const size_t *lengths,
                                                 cl_int *err);
