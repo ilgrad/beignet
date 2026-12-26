@@ -52,7 +52,7 @@ if(BEIGNET_SANITIZE)
 endif()
 
 # The driver finds its files next to itself, so the build folder looks like the
-# installed one: libbeignet.so, beignet.bc, beignet.pch, include/
+# installed one: libbeignet.so, beignet.bc, beignet-*.pch, include/
 set(BEIGNET_OUT "${PROJECT_BINARY_DIR}/beignet")
 set(BEIGNET_DIR "${CMAKE_INSTALL_LIBDIR}/beignet" CACHE STRING "Where to install the driver")
 set(BEIGNET_ICD_DIR "${CMAKE_INSTALL_SYSCONFDIR}/OpenCL/vendors" CACHE STRING "Where the OpenCL loader looks for drivers, may be empty")

@@ -112,8 +112,8 @@ bool parseBuildOptions(std::string_view text, BuildOptions &options, std::string
   out.push_back("-cl-std=" + standard);
 
   out.push_back("-I" + dataFile("OCL_HEADER_FILE_DIR", "include"));
-  const std::string header = dataFile("OCL_PCH_PATH", "beignet.pch");
-  if (precompiledHeader && standard == "CL1.2" && std::filesystem::exists(header))
+  const std::string header = dataFile("OCL_PCH_PATH", ("beignet-" + standard + ".pch").c_str());
+  if (precompiledHeader && std::filesystem::exists(header))
     out.insert(out.end(), {"-fno-validate-pch", "-include-pch", header, "-isysroot",
                            std::filesystem::path(header).parent_path().string()});
   else

@@ -1,5 +1,5 @@
 # The functions of OpenCL C: beignet.bc with their code, the headers and their
-# precompiled version beignet.pch
+# precompiled versions beignet-*.pch
 
 set(clang "${LLVM_TOOLS_BINARY_DIR}/clang")
 set(llvm_link "${LLVM_TOOLS_BINARY_DIR}/llvm-link")
@@ -90,11 +90,16 @@ list(APPEND bitcode "${CMAKE_CURRENT_SOURCE_DIR}/src/ocl_sampler.ll") # not poss
 
 add_custom_command(OUTPUT "${BEIGNET_OUT}/beignet.bc" COMMAND "${llvm_link}" ${bitcode} -o "${BEIGNET_OUT}/beignet.bc"
                    DEPENDS ${bitcode} COMMENT "Linking beignet.bc" VERBATIM)
-add_custom_command(OUTPUT "${BEIGNET_OUT}/beignet.pch"
-                   COMMAND ${cc1} -cl-std=CL1.2 -emit-pch --relocatable-pch -isysroot "${BEIGNET_OUT}" -fno-pch-timestamp
-                           -x cl "${include}/ocl.h" -o "${BEIGNET_OUT}/beignet.pch"
-                   DEPENDS ${headers} COMMENT "Compiling beignet.pch" VERBATIM)
-add_custom_target(beignet_library ALL DEPENDS "${BEIGNET_OUT}/beignet.bc" "${BEIGNET_OUT}/beignet.pch")
+# One for each version that programs ask for. The others read the headers
+foreach(standard IN ITEMS CL1.2 CL3.0 CL3.1)
+  set(pch "${BEIGNET_OUT}/beignet-${standard}.pch")
+  list(APPEND precompiled "${pch}")
+  add_custom_command(OUTPUT "${pch}"
+                     COMMAND ${cc1} -cl-std=${standard} -emit-pch --relocatable-pch -isysroot "${BEIGNET_OUT}" -fno-pch-timestamp
+                             -x cl "${include}/ocl.h" -o "${pch}"
+                     DEPENDS ${headers} COMMENT "Compiling the headers for ${standard}" VERBATIM)
+endforeach()
+add_custom_target(beignet_library ALL DEPENDS "${BEIGNET_OUT}/beignet.bc" ${precompiled})
 
 install(FILES ${headers} DESTINATION "${BEIGNET_DIR}/include")
-install(FILES "${BEIGNET_OUT}/beignet.bc" "${BEIGNET_OUT}/beignet.pch" DESTINATION "${BEIGNET_DIR}")
+install(FILES "${BEIGNET_OUT}/beignet.bc" ${precompiled} DESTINATION "${BEIGNET_DIR}")
