@@ -15,7 +15,8 @@ maintained any more. Intel stopped [beignet](https://gitlab.freedesktop.org/beig
 | | LLVM 14 version | this version |
 |---|---|---|
 | Fixed bugs | | **63**, most of them gave wrong results without a message |
-| 64-bit division, `rotate` | 1x | **8 to 11 times faster** |
+| 64-bit division, `rotate` | 1x | **7 to 11 times faster** |
+| Matrices 2048 x 2048 | 69 GFLOPS | **151 GFLOPS** |
 | 100,003 work items without a group size | 1x | **46 times faster** |
 | Source code | 155,000 lines | **85,000 lines**, C++23 |
 | Installation | build it with LLVM 14 | **unpack one folder**, LLVM is inside |
@@ -58,7 +59,7 @@ To build it yourself: `scripts/build.sh`, more in [docs/development.md](docs/dev
   <img alt="Graphics unit compared with the processor" src="docs/images/processor-light.svg" width="820">
 </picture>
 
-Yes for functions, fractals, filters and float math. No for work that mostly moves memory: the processor and the
+Yes for functions, fractals, filters, matrices and float math. No for work that mostly moves memory: the processor and the
 graphics unit share the same memory. All numbers: [docs/performance.md](docs/performance.md).
 
 ## Good to know

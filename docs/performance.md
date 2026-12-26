@@ -17,13 +17,13 @@ this version comes from, plus one fix for registers.
 
 | Operation | LLVM 14 version | this version | faster |
 |---|---|---|---|
-| `rotate` of `uint` | 1.2 G/s | 13.6 G/s | 10.9x |
-| `ulong / ulong` | 43 M/s | 358 M/s | 8.3x |
-| `long / long` | 44 M/s | 312 M/s | 7.1x |
-| `uint * uint` to `ulong` | 1.7 G/s | 5.2 G/s | 3.0x |
-| `ulong` shift by a constant | 4.3 G/s | 12.3 G/s | 2.9x |
-| `ulong` add, subtract | 6.5 G/s | 12.2 G/s | 1.9x |
-| `ulong * ulong` | 2.9 G/s | 4.2 G/s | 1.5x |
+| `rotate` of `uint` | 1.2 G/s | 13.6 G/s | 11.2x |
+| `ulong / ulong` | 42 M/s | 328 M/s | 7.7x |
+| `long / long` | 44 M/s | 296 M/s | 6.8x |
+| `uint * uint` to `ulong` | 1.7 G/s | 5.0 G/s | 2.9x |
+| `ulong` shift by a constant | 4.0 G/s | 11.7 G/s | 2.9x |
+| `ulong` add, subtract | 6.3 G/s | 12.0 G/s | 1.9x |
+| `ulong * ulong` | 2.7 G/s | 4.0 G/s | 1.5x |
 
 <!-- /operations -->
 
@@ -39,12 +39,12 @@ through memory, shifts and additions need fewer instructions.
 
 | Work items | LLVM 14 version | this version | faster |
 |---|---|---|---|
-| 262,144 | 2.81 G/s | 3.33 G/s | 1.2x |
-| 100,000 | 2.17 G/s | 3.40 G/s | 1.6x |
+| 262,144 | 2.43 G/s | 3.12 G/s | 1.3x |
+| 100,000 | 1.65 G/s | 3.38 G/s | 2.0x |
 | 100,003 (prime) | 0.07 G/s | 3.39 G/s | 46x |
-| 1,021 x 257 | 0.07 G/s | 1.76 G/s | 24x |
-| 640 x 480 | 2.80 G/s | 3.19 G/s | 1.1x |
-| 1,366 x 768 | 2.83 G/s | 3.43 G/s | 1.2x |
+| 1,021 x 257 | 0.07 G/s | 1.65 G/s | 22x |
+| 640 x 480 | 2.48 G/s | 2.98 G/s | 1.2x |
+| 1,366 x 768 | 2.73 G/s | 3.44 G/s | 1.3x |
 
 <!-- /groups -->
 
@@ -64,19 +64,25 @@ Kernels with very many instructions compile in linear time: 384 divisions took m
 
 | Task | LLVM 14 version | this version | processor | against the processor |
 |---|---|---|---|---|
-| Mandelbrot 1024 x 1024 | 8.3 ms | 8 ms | 53.3 ms | 6.7x |
-| sin, cos, exp, log, sqrt | 824 M values/s | 859 M values/s | 204 M values/s | 4.2x |
-| Float multiply and add | 234 GFLOPS | 237 GFLOPS | 99 GFLOPS | 2.4x |
-| Matrices 2048 x 2048 | 69 GFLOPS | 82 GFLOPS | 68 GFLOPS | 1.2x |
-| 32-bit integers | 40.2 G ops/s | 42 G ops/s | 41.9 G ops/s | 1.0x |
-| a*x + y, limited by memory | 20 GB/s | 17.5 GB/s | 17.6 GB/s | 1.0x |
-| n-body, 8192 points | 1,516 M pairs/s | 1,425 M pairs/s | 1,766 M pairs/s | 0.8x |
+| Mandelbrot 1024 x 1024 | 8.3 ms | 8 ms | 53.4 ms | 6.7x |
+| sin, cos, exp, log, sqrt | 824 M values/s | 878 M values/s | 203 M values/s | 4.3x |
+| Float multiply and add | 233 GFLOPS | 237 GFLOPS | 99.5 GFLOPS | 2.4x |
+| Matrices 2048 x 2048 | 68.7 GFLOPS | 151 GFLOPS | 67.9 GFLOPS | 2.2x |
+| 32-bit integers | 38.9 G ops/s | 41.8 G ops/s | 41.8 G ops/s | 1.0x |
+| a*x + y, limited by memory | 16.1 GB/s | 14.6 GB/s | 17.5 GB/s | 0.8x |
+| n-body, 8192 points | 1,419 M pairs/s | 1,126 M pairs/s | 1,762 M pairs/s | 0.6x |
 
 <!-- /tasks -->
 
-The processor uses all its cores and AVX: C code (`cpu.c`), NumPy with OpenBLAS for matrices. General float math was
-already fast and stayed the same. Differences below 10%, memory and n-body change from run to run. The matrices use
-`gpu_matmul.py`, a simple kernel with three loops reaches 2 GFLOPS.
+The processor uses all its cores and AVX: C code (`cpu.c`), NumPy with OpenBLAS for matrices. The matrices use
+`gpu_matmul.py`, a simple kernel with three loops reaches 2 GFLOPS. Work limited by memory changes by 20% from run to
+run.
+
+**Tip:** the compiler normally puts 16 work items into one thread. Kernels in which all work items read the same
+memory can be much faster with 8. The n-body kernel reaches 3,200 instead of 1,126 M pairs/s, 1.8 times the speed of
+the processor. Try it with the environment variable `OCL_SIMD_WIDTH=8`, then write it into the kernel:
+
+    __attribute__((intel_reqd_sub_group_size(8))) kernel void nbody(...)
 
 ## Accuracy
 

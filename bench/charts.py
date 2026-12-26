@@ -11,17 +11,17 @@ from html import escape
 DOCS = pathlib.Path(__file__).resolve().parent.parent / "docs"
 
 # speed.py, G operations/s, best of three runs: LLVM 14 version, this version
-OPS = [("rotate", "`rotate` of `uint`", 1.244, 13.61), ("ulong / ulong", "`ulong / ulong`", .0431, .358), ("long / long", "`long / long`", .0440, .3125),
-       ("uint * uint → ulong", "`uint * uint` to `ulong`", 1.743, 5.218), ("ulong shift by a constant", "`ulong` shift by a constant", 4.292, 12.30),
-       ("ulong add, subtract", "`ulong` add, subtract", 6.522, 12.16), ("ulong * ulong", "`ulong * ulong`", 2.902, 4.250)]
+OPS = [("rotate", "`rotate` of `uint`", 1.221, 13.62), ("ulong / ulong", "`ulong / ulong`", .0425, .3284), ("long / long", "`long / long`", .0437, .2962),
+       ("uint * uint → ulong", "`uint * uint` to `ulong`", 1.727, 4.968), ("ulong shift by a constant", "`ulong` shift by a constant", 4.046, 11.65),
+       ("ulong add, subtract", "`ulong` add, subtract", 6.261, 12.00), ("ulong * ulong", "`ulong * ulong`", 2.738, 3.983)]
 # speed.py, G sin/s without a local size
-GROUPS = [("262,144", 2.808, 3.331), ("100,000", 2.171, 3.398), ("100,003 (prime)", .0738, 3.392), ("1,021 x 257", .0738, 1.762), ("640 x 480", 2.798, 3.192), ("1,366 x 768", 2.835, 3.434)]
+GROUPS = [("262,144", 2.430, 3.122), ("100,000", 1.652, 3.383), ("100,003 (prime)", .0731, 3.386), ("1,021 x 257", .0736, 1.646), ("640 x 480", 2.482, 2.984), ("1,366 x 768", 2.729, 3.435)]
 # checks that failed before: name, failed, all; then all checks of this version (none fails)
-WRONG = [("Random programs, all types", "`fuzz-types.py`", 58, 190, 1331), ("Random programs, uint and ulong", "`fuzz.py`", 22, 141, 1221), ("Images", "`check-images.py`", 206, 4052, 4494),
+WRONG = [("Random programs, all types", "`fuzz-types.py`", 58, 190, 1042), ("Random programs, uint and ulong", "`fuzz.py`", 22, 141, 987), ("Images", "`check-images.py`", 206, 4052, 4494),
          ("Integer operations", "`check-single-ops.py`", 17, 451, 451), ("Math functions", "`check-math.py`", 3, 168, 168)]
 # bench.py, gpu_matmul.py and cpu.c: LLVM 14 version, this version, processor, unit, more is better
-TASKS = [("Mandelbrot 1024 x 1024", 8.3, 8.0, 53.3, "ms", 0), ("sin, cos, exp, log, sqrt", 824, 859, 204, "M values/s", 1), ("Float multiply and add", 234, 237, 99, "GFLOPS", 1),
-         ("Matrices 2048 x 2048", 69, 82, 68, "GFLOPS", 1), ("32-bit integers", 40.2, 42.0, 41.9, "G ops/s", 1), ("a*x + y, limited by memory", 20.0, 17.5, 17.6, "GB/s", 1), ("n-body, 8192 points", 1516, 1425, 1766, "M pairs/s", 1)]
+TASKS = [("Mandelbrot 1024 x 1024", 8.3, 8.0, 53.4, "ms", 0), ("sin, cos, exp, log, sqrt", 824, 878, 203, "M values/s", 1), ("Float multiply and add", 233, 237, 99.5, "GFLOPS", 1),
+         ("Matrices 2048 x 2048", 68.7, 151, 67.9, "GFLOPS", 1), ("32-bit integers", 38.9, 41.8, 41.8, "G ops/s", 1), ("a*x + y, limited by memory", 16.1, 14.6, 17.5, "GB/s", 1), ("n-body, 8192 points", 1419, 1126, 1762, "M pairs/s", 1)]
 
 THEMES = {"light": dict(surface="#ffffff", ink="#191919", soft="#666666", grid="#e7e7e7", axis="#c2c2c2", now="#257de0", before="#a3a3a3", edge="#e1e1e1"),
           "dark": dict(surface="#191919", ink="#efefef", soft="#9c9c9c", grid="#303030", axis="#474747", now="#338ced", before="#777777", edge="#333333")}

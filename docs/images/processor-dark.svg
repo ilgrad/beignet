@@ -14,26 +14,26 @@
 <path d="M750.0 84V322" stroke="#303030"/>
 <text x="750.0" y="342.0" fill="#9c9c9c" text-anchor="middle">8x</text>
 <text x="238.0" y="105.5" fill="#efefef" text-anchor="end">Mandelbrot 1024 x 1024</text>
-<path d="M250 92.0h412.4a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-412.4z" fill="#338ced"/>
-<text x="673.4" y="105.5" fill="#efefef" >6.7x</text>
+<path d="M250 92.0h413.2a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-413.2z" fill="#338ced"/>
+<text x="674.2" y="105.5" fill="#efefef" >6.7x</text>
 <text x="238.0" y="139.5" fill="#efefef" text-anchor="end">sin, cos, exp, log, sqrt</text>
-<path d="M250 126.0h259.2a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-259.2z" fill="#338ced"/>
-<text x="520.2" y="139.5" fill="#efefef" >4.2x</text>
+<path d="M250 126.0h266.3a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-266.3z" fill="#338ced"/>
+<text x="527.3" y="139.5" fill="#efefef" >4.3x</text>
 <text x="238.0" y="173.5" fill="#efefef" text-anchor="end">Float multiply and add</text>
-<path d="M250 160.0h145.6a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-145.6z" fill="#338ced"/>
-<text x="406.6" y="173.5" fill="#efefef" >2.4x</text>
+<path d="M250 160.0h144.9a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-144.9z" fill="#338ced"/>
+<text x="405.9" y="173.5" fill="#efefef" >2.4x</text>
 <text x="238.0" y="207.5" fill="#efefef" text-anchor="end">Matrices 2048 x 2048</text>
-<path d="M250 194.0h71.4a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-71.4z" fill="#338ced"/>
-<text x="332.4" y="207.5" fill="#efefef" >1.2x</text>
+<path d="M250 194.0h135.0a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-135.0z" fill="#338ced"/>
+<text x="396.0" y="207.5" fill="#efefef" >2.2x</text>
 <text x="238.0" y="241.5" fill="#efefef" text-anchor="end">32-bit integers</text>
-<path d="M250 228.0h58.6a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-58.6z" fill="#338ced"/>
+<path d="M250 228.0h58.5a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-58.5z" fill="#338ced"/>
 <text x="320.5" y="241.5" fill="#efefef" >1.0x</text>
 <text x="238.0" y="275.5" fill="#efefef" text-anchor="end">a*x + y, limited by memory</text>
-<path d="M250 262.0h58.1a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-58.1z" fill="#338ced"/>
-<text x="320.5" y="275.5" fill="#efefef" >1.0x</text>
+<path d="M250 262.0h48.1a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-48.1z" fill="#338ced"/>
+<text x="320.5" y="275.5" fill="#efefef" >0.8x</text>
 <text x="238.0" y="309.5" fill="#efefef" text-anchor="end">n-body, 8192 points</text>
-<path d="M250 296.0h46.4a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-46.4z" fill="#338ced"/>
-<text x="320.5" y="309.5" fill="#efefef" >0.8x</text>
+<path d="M250 296.0h35.9a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-35.9z" fill="#338ced"/>
+<text x="320.5" y="309.5" fill="#efefef" >0.6x</text>
 <path d="M312.5 78V322" stroke="#9c9c9c" stroke-width="1.5" stroke-dasharray="6 4"/>
 <text x="318.5" y="80.0" fill="#9c9c9c" >1x: processor</text>
 </svg>
