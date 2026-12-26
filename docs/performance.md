@@ -84,6 +84,18 @@ the processor. Try it with the environment variable `OCL_SIMD_WIDTH=8`, then wri
 
     __attribute__((intel_reqd_sub_group_size(8))) kernel void nbody(...)
 
+## Double
+
+| Task | `double` | `float` | processor, `double` |
+|---|---|---|---|
+| Multiply and add | 51 GFLOPS | 237 GFLOPS | 42.5 GFLOPS |
+| sin, cos, exp, log, sqrt | 53 M values/s | 878 M values/s | 97 M values/s |
+| n-body, 2048 points | 214 M pairs/s | 1,126 M pairs/s | 472 M pairs/s |
+
+The hardware only adds, multiplies and compares numbers of type `double` and calculates `fma` exactly. Division, `sqrt`
+and all functions are made from these steps. So `double` on the graphics unit is good for sums and products and for
+taking work off the processor, not for speed with functions.
+
 ## Accuracy
 
 Largest error of `check-math.py`, in units of the last digit (ulp):
@@ -93,6 +105,13 @@ Largest error of `check-math.py`, in units of the last digit (ulp):
 | this version | 2.5 | 2.5 | 2.7 | 2.5 | 0.9 | 4 | 13 |
 | allowed by OpenCL | 4 | 4 | 3 | 3 | 3 | 16 | 16 |
 
+The same for `double`, largest error of `check-double.py`:
+
+| | `sin` | `cos` | `exp` | `log` | `sqrt` | `rootn` | `pow` |
+|---|---|---|---|---|---|---|---|
+| this version | 0.76 | 0.75 | 0.79 | 0.51 | 0.5 | 0.79 | 0.80 |
+| allowed by OpenCL | 4 | 4 | 3 | 3 | 0.5 | 16 | 16 |
+
 `-cl-fast-relaxed-math` uses the short instructions of the hardware instead. `sin` and `cos` are only good for small
 arguments there, `fmod` and `remainder` for small quotients.
 
@@ -101,6 +120,6 @@ arguments there, `fmod` and `remainder` for small quotients.
     python bench/speed.py          # single operations, work-group sizes
     python bench/bench.py HD       # whole tasks
     python bench/gpu_matmul.py     # matrices, against NumPy
-    gcc -O3 -march=native -ffast-math -fopenmp bench/cpu.c -o cpu -lm && ./cpu
+    gcc -O3 -march=native -ffast-math -fopenmp bench/cpu.c -o cpu -lm && ./cpu     # -DDOUBLE: with double
 
 `bench/charts.py` holds the numbers, draws the charts and writes the tables of this page.

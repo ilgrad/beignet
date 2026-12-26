@@ -14,14 +14,15 @@ maintained any more. Intel stopped [beignet](https://gitlab.freedesktop.org/beig
 
 | | LLVM 14 version | this version |
 |---|---|---|
-| Fixed bugs | | **63**, most of them gave wrong results without a message |
+| `double` | wrong results | **works**, all functions, 51 GFLOPS |
+| Fixed bugs | | **64**, most of them gave wrong results without a message |
 | 64-bit division, `rotate` | 1x | **7 to 11 times faster** |
 | Matrices 2048 x 2048 | 69 GFLOPS | **151 GFLOPS** |
 | 100,003 work items without a group size | 1x | **46 times faster** |
 | Source code | 155,000 lines | **85,000 lines**, C++23 |
 | Installation | build it with LLVM 14 | **unpack one folder**, LLVM is inside |
 | Next LLVM | | **already works with LLVM 24**, built again every week |
-| Checks after every change | | build, 402 kernels, memory errors, format |
+| Checks after every change | | build, 609 kernels, memory errors, format |
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/wrong-results-dark.svg">
@@ -39,8 +40,8 @@ The package works on 64-bit x86 systems with glibc 2.39 or newer: Ubuntu 24.04, 
 No root is needed.
 
     mkdir -p ~/.local/lib ~/.config/OpenCL/vendors
-    curl -L https://github.com/ilgrad/beignet/releases/download/v1.5.0/beignet-1.5.0-Linux-x86_64.tar.xz | tar -xJ -C ~/.local/lib
-    echo ~/.local/lib/beignet-1.5.0-Linux-x86_64/libbeignet.so > ~/.config/OpenCL/vendors/beignet.icd
+    curl -L https://github.com/ilgrad/beignet/releases/download/v1.6.0/beignet-1.6.0-Linux-x86_64.tar.xz | tar -xJ -C ~/.local/lib
+    echo ~/.local/lib/beignet-1.6.0-Linux-x86_64/libbeignet.so > ~/.config/OpenCL/vendors/beignet.icd
     export OCL_ICD_VENDORS=~/.config/OpenCL/vendors     # also put this line into ~/.bashrc
 
 `clinfo -l` now shows the graphics unit. For all users put `beignet.icd` into `/etc/OpenCL/vendors` instead, then the
@@ -66,10 +67,13 @@ graphics unit share the same memory. All numbers: [docs/performance.md](docs/per
 
 - Tested on Ivy Bridge GT2 (HD Graphics 4000). Bay Trail and Haswell are built and their kernels compile, but nobody
   has run this version on them yet. Reports are welcome.
-- OpenCL 1.2. The graphics unit can calculate with `double`, but beignet does not support it yet. Programs that use
-  `double` or `half` numbers get a build error.
+- OpenCL 1.2 with `double` (`cl_khr_fp64`): correctly rounded, 4 to 5 times slower than `float`. Calculations with
+  `half` are not possible.
+- Write `0.5f`, not `0.5`: without the `f` it is a `double`, as in C, and so is everything calculated with it. If you can
+  not change a program, build it with `-cl-single-precision-constant`. That also helps if a call like `max(x, 0.0)`
+  is "ambiguous".
 - The same chip draws the desktop. Linux stops kernels that run for many seconds, so split long work.
-- Denormal floats are flushed to zero, as the specification allows.
+- Denormal floats are flushed to zero, as the specification allows. Denormal doubles are kept.
 
 ## More
 

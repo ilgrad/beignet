@@ -48,12 +48,13 @@ The checks in `tests/python` need `pyopencl` and `numpy`, the random programs al
 
 | Check | What it does |
 |---|---|
-| `utest` | 663 tests of the API and of single features |
-| `kernels-*` | compiles all test kernels for Ivy Bridge and Haswell, twice, the code must be the same |
+| `utest` | 666 tests of the API and of single features |
+| `kernels-*` | compiles all test kernels for Ivy Bridge, Bay Trail and Haswell, twice, the code must be the same |
 | `check-api` | buffers, queues, events, threads, binaries, error codes |
 | `check-images` | 25 formats, 6 image types, all samplers, copies, fills, maps |
 | `check-single-ops`, `check-integer-*`, `check-int64-div` | every integer operation with every type and difficult numbers |
 | `check-math`, `check-pown` | accuracy of all math functions and conversions (`check-math.py -s 1`: every float) |
+| `check-double` | operators, conversions and functions of `double`: exact, or within the limits of the specification |
 | `fuzz`, `fuzz-types` | random programs against gcc, also with relaxed math; `fuzz.py SECONDS SEED` |
 
 GitHub has no old Intel graphics, so its workflow builds the package, compiles all kernels, looks for memory errors

@@ -66,7 +66,7 @@ rows compare the LLVM 14 version. Its image checks are fewer because a failed co
 | Vectors and compiler | Vectors of 32 bytes and more at an address without alignment had wrong elements | The step from one message to the next was added up twice |
 | Vectors and compiler | Vectors of `char` and `short` were stored wrongly at such an address, `long16` crashed the compiler | The message needs a multiple of 4, one instruction can not take 128 values |
 | Vectors and compiler | Partly filled vectors could lose elements | The test for an empty element looked at the wrong one |
-| Vectors and compiler | Programs with `double`, `half` or 64-bit group functions gave garbage | Beignet does not support them (the graphics unit itself knows `double`), now the build log says so |
+| Vectors and compiler | Programs with `double`, `half` or 64-bit group functions gave garbage | They were not supported. Now `double` works, for the others the build log says so |
 | Vectors and compiler | Members of packed structs were read from the wrong place | Their distances were computed instead of taken from LLVM |
 | Vectors and compiler | The same program could give different code each time | The order of some steps depended on memory addresses |
 | Vectors and compiler | The short names of `intel_sub_group_*` functions did not exist | A misspelled word |
@@ -77,6 +77,7 @@ rows compare the LLVM 14 version. Its image checks are fewer because a failed co
 | Math | `rootn` was up to 15 ulp off, now 4 | `1/n` was rounded before the power, now the difference is corrected |
 | Math | `cbrt(-8)` was +2, `logb`, `tanh`, `asinh` failed for negative numbers | The short formulas of `-cl-fast-relaxed-math` only worked for positive numbers |
 | Math | `remainder` with a tiny divisor was wrong | Its steps were flushed to zero |
+| Math | `normalize` and `fast_normalize` of a zero or infinite vector gave NaN | Division by the length 0 |
 | Math | Zeros of `pow`, `sinpi`, `modf` and others had the wrong sign | The sign was left out |
 | Images | Wrong pixels with a constant `CLK_ADDRESS_CLAMP` sampler | A rounding flag was inverted |
 | Images | Coordinates just below 0 read a pixel instead of the border | The sampler rounds to 1/256 of a pixel |
