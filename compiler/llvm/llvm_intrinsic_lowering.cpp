@@ -55,7 +55,7 @@ public:
     for (Value **I = ArgBegin; I != ArgEnd; ++I) ParamTys.push_back((*I)->getType());
     FunctionCallee FCache = M->getOrInsertFunction(NewFn, FunctionType::get(RetTy, ParamTys, false));
 
-    IRBuilder<> Builder(CI->getParent(), BasicBlock::iterator(CI));
+    IRBuilder<> Builder(CI);
     SmallVector<Value *, 8> Args(ArgBegin, ArgEnd);
     CallInst *NewCI = Builder.CreateCall(FCache, Args);
     NewCI->setName(CI->getName());
@@ -74,7 +74,7 @@ public:
         CallInst *CI = dyn_cast<CallInst>(Inst);
         if (CI == NULL) continue;
 
-        IRBuilder<> Builder(&BB, BasicBlock::iterator(CI));
+        IRBuilder<> Builder(CI);
         // only support memcpy and memset
         if (Function *F = CI->getCalledFunction()) {
           const Intrinsic::ID intrinsicID = (Intrinsic::ID)F->getIntrinsicID();

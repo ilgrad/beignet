@@ -21,6 +21,7 @@
 #include "llvm_includes.hpp"
 
 #include "llvm/llvm_gen_backend.hpp"
+#include "llvm/llvm_compat.hpp"
 
 using namespace llvm;
 
@@ -28,7 +29,7 @@ namespace gbe {
 /* Decides which loops the following LoopUnroll pass must unroll: small ones
      * that access private memory, because private memory is slow on Gen and
      * unrolling often lets SROA turn it into registers. */
-struct CustomLoopUnroll : public PassInfoMixin<CustomLoopUnroll> {
+struct CustomLoopUnroll : public OptionalPassInfoMixin<CustomLoopUnroll> {
   // Returns the value associated with the given metadata node name (for
   // example, "llvm.loop.unroll.count").  If no such named metadata node
   // exists, then nullptr is returned.

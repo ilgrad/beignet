@@ -33,6 +33,7 @@
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm_gen_backend.hpp"
 #include "sys/cvar.hpp"
+#include "llvm/llvm_compat.hpp"
 
 using namespace llvm;
 
@@ -82,7 +83,7 @@ private:
     Type *I32 = B.getInt32Ty(), *I64 = B.getInt64Ty();
     if (isSigned) {
       // -2^31 / -1 does not fit into 32 bits
-      if (ComputeNumSignBits(a, DL) > 33 && ComputeNumSignBits(b, DL) > 32) {
+      if (computeNumSignBits(a, DL) > 33 && computeNumSignBits(b, DL) > 32) {
         Value *x = B.CreateTrunc(a, I32), *y = B.CreateTrunc(b, I32);
         return {B.CreateSExt(B.CreateSDiv(x, y), I64), B.CreateSExt(B.CreateSRem(x, y), I64)};
       }

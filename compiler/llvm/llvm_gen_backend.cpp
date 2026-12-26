@@ -1975,13 +1975,12 @@ void GenWriter::gatherLoopInfo(ir::Function &fn) {
       preheaderBB = labelMap[preheader];
     }
 
-    SmallVector<Loop::Edge, 8> exitBBs;
-    loop.first->getExitEdges(exitBBs);
-    for (auto b : exitBBs) {
-      GBE_ASSERT(labelMap.find(b.first) != labelMap.end());
-      GBE_ASSERT(labelMap.find(b.second) != labelMap.end());
-      loopExits.push_back(std::make_pair(labelMap[b.first], labelMap[b.second]));
-    }
+    for (BasicBlock *block : loop.first->blocks())
+      for (BasicBlock *next : successors(block))
+        if (!loop.first->contains(next)) {
+          GBE_ASSERT(labelMap.contains(block) && labelMap.contains(next));
+          loopExits.push_back(std::make_pair(labelMap[block], labelMap[next]));
+        }
     fn.addLoop(preheaderBB, loop.second, loopBBs, loopExits);
   }
 }

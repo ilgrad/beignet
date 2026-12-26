@@ -1,5 +1,7 @@
 #include "utest.hpp"
 
+#include <limits>
+
 namespace {
 
 typedef struct {

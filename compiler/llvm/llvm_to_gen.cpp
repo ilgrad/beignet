@@ -42,6 +42,7 @@
 #include "ir/structurizer.hpp"
 
 #include <memory>
+#include "llvm/llvm_compat.hpp"
 
 namespace gbe {
 BVAR(OCL_OUTPUT_CFG, false);
@@ -69,7 +70,7 @@ public:
     FunctionAnalysisManager FAM;
     CGSCCAnalysisManager CGAM;
     ModuleAnalysisManager MAM;
-    PassBuilder PB;
+    PassBuilder PB = makePassBuilder(mod.getContext());
     FAM.registerPass([&] { return TargetLibraryAnalysis(libraryInfo); });
     PB.registerModuleAnalyses(MAM);
     PB.registerCGSCCAnalyses(CGAM);
@@ -89,7 +90,9 @@ public:
     if (Error err = PB.parsePassPipeline(MPM, pipeline)) report_fatal_error(std::move(err));
   }
   void inlineAll(void) {
-    run([](PassBuilder &, ModulePassManager &MPM) { MPM.addPass(ModuleInlinerWrapperPass(getInlineParams(20000))); });
+    run([&](PassBuilder &, ModulePassManager &MPM) {
+      MPM.addPass(ModuleInlinerWrapperPass(getInlineParams(mod.getContext(), 20000)));
+    });
   }
   void legacy(std::initializer_list<Pass *> passes) {
     legacy::PassManager PM;

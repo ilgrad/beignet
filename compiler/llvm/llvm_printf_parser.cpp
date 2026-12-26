@@ -351,7 +351,7 @@ bool PrintfParser::runOnFunction(llvm::Function &F) {
   bool bKernel = isKernelFunction(F);
   if (!bKernel) return false;
 
-  builder = new IRBuilder<>(module->getContext());
+  builder = new IRBuilder<>(&F.getEntryBlock());
 
   llvm::GlobalValue *gFun = module->getNamedValue("printf");
   if (gFun) {

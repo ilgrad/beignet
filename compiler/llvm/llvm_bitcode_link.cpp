@@ -30,6 +30,7 @@
 #include "llvm/Transforms/IPO/ExtractGV.h"
 #include "llvm/Transforms/IPO/GlobalDCE.h"
 #include "llvm/Transforms/IPO/Internalize.h"
+#include "llvm/llvm_compat.hpp"
 
 using namespace llvm;
 
@@ -39,7 +40,7 @@ template <typename PassT> static void runModulePass(Module &mod, PassT &&pass) {
   FunctionAnalysisManager FAM;
   CGSCCAnalysisManager CGAM;
   ModuleAnalysisManager MAM;
-  PassBuilder PB;
+  PassBuilder PB = makePassBuilder(mod.getContext());
   PB.registerModuleAnalyses(MAM);
   PB.registerCGSCCAnalyses(CGAM);
   PB.registerFunctionAnalyses(FAM);

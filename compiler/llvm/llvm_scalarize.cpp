@@ -767,7 +767,7 @@ bool Scalarize::runOnFunction(Function &F) {
   module = F.getParent();
   intTy = IntegerType::get(module->getContext(), 32);
   floatTy = Type::getFloatTy(module->getContext());
-  builder = new IRBuilder<>(module->getContext());
+  builder = new IRBuilder<>(&F.getEntryBlock());
 
   scalarizeArgs(F);
   typedef ReversePostOrderTraversal<Function *> RPOTType;

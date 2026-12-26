@@ -66,7 +66,7 @@ its release. To try it in a container, without installing anything:
 
     LLVM=24 scripts/build.sh
 
-1. Fix what does not compile in `compiler/llvm`. Most changes are renamed headers and functions.
+1. Fix what does not compile in `compiler/llvm`. Most changes are renamed functions, `llvm_compat.hpp` hides them.
 2. Look at the kernels that fail: a new kind of instruction or intrinsic is reported by name.
    `compiler/llvm/llvm_gen_backend.cpp` translates them.
 3. Run all tests on the graphics unit, above all `fuzz-types.py` for some minutes. LLVM may produce correct code that
