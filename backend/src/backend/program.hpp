@@ -45,19 +45,19 @@ namespace gbe {
 
   /*! Info for the kernel argument */
   struct KernelArgument {
-    gbe_arg_type type; //!< Pointer, structure, image, regular value?
-    uint32_t size;     //!< Size of the argument
-    uint32_t align;    //!< addr alignment of the argument
-    uint8_t bti;      //!< binding table index for __global buffer
+    gbe_arg_type type = GBE_ARG_VALUE; //!< Pointer, structure, image, regular value?
+    uint32_t size = 0; //!< Size of the argument
+    uint32_t align = 0; //!< addr alignment of the argument
+    uint8_t bti = 0;   //!< binding table index for __global buffer
 
     // Strings for arg info.
     struct ArgInfo {
-      uint32_t addrSpace;
+      uint32_t addrSpace = 0;
       std::string typeName;
       std::string accessQual;
       std::string typeQual;
       std::string argName;
-      uint32_t typeSize;
+      uint32_t typeSize = 0;
     };
     ArgInfo info;
   };
