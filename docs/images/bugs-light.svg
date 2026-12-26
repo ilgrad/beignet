@@ -1,39 +1,45 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="820" height="362" viewBox="0 0 820 362" role="img" font-family="system-ui, -apple-system, 'Segoe UI', 'Liberation Sans', sans-serif" font-size="13">
-<title>Fixed bugs by part: 46</title><desc>Rows of the table of fixed bugs</desc>
+<title>Fixed bugs by part: 63</title><desc>Rows of the table of fixed bugs</desc>
 <rect x=".5" y=".5" width="819" height="361" rx="8" fill="#ffffff" stroke="#e1e1e1"/>
-<text x="24.0" y="34.0" fill="#191919" font-size="17" font-weight="600">Fixed bugs by part: 46</text>
+<text x="24.0" y="34.0" fill="#191919" font-size="17" font-weight="600">Fixed bugs by part: 63</text>
 <text x="24.0" y="56.0" fill="#666666" >Rows of the table of fixed bugs</text>
 <path d="M250.0 84V322" stroke="#c2c2c2"/>
 <text x="250.0" y="342.0" fill="#666666" text-anchor="middle">0</text>
-<path d="M350.0 84V322" stroke="#e7e7e7"/>
-<text x="350.0" y="342.0" fill="#666666" text-anchor="middle">2</text>
-<path d="M450.0 84V322" stroke="#e7e7e7"/>
-<text x="450.0" y="342.0" fill="#666666" text-anchor="middle">4</text>
-<path d="M550.0 84V322" stroke="#e7e7e7"/>
-<text x="550.0" y="342.0" fill="#666666" text-anchor="middle">6</text>
-<path d="M650.0 84V322" stroke="#e7e7e7"/>
-<text x="650.0" y="342.0" fill="#666666" text-anchor="middle">8</text>
+<path d="M312.5 84V322" stroke="#e7e7e7"/>
+<text x="312.5" y="342.0" fill="#666666" text-anchor="middle">2</text>
+<path d="M375.0 84V322" stroke="#e7e7e7"/>
+<text x="375.0" y="342.0" fill="#666666" text-anchor="middle">4</text>
+<path d="M437.5 84V322" stroke="#e7e7e7"/>
+<text x="437.5" y="342.0" fill="#666666" text-anchor="middle">6</text>
+<path d="M500.0 84V322" stroke="#e7e7e7"/>
+<text x="500.0" y="342.0" fill="#666666" text-anchor="middle">8</text>
+<path d="M562.5 84V322" stroke="#e7e7e7"/>
+<text x="562.5" y="342.0" fill="#666666" text-anchor="middle">10</text>
+<path d="M625.0 84V322" stroke="#e7e7e7"/>
+<text x="625.0" y="342.0" fill="#666666" text-anchor="middle">12</text>
+<path d="M687.5 84V322" stroke="#e7e7e7"/>
+<text x="687.5" y="342.0" fill="#666666" text-anchor="middle">14</text>
 <path d="M750.0 84V322" stroke="#e7e7e7"/>
-<text x="750.0" y="342.0" fill="#666666" text-anchor="middle">10</text>
-<text x="238.0" y="105.5" fill="#191919" text-anchor="end">Vectors and compiler</text>
-<path d="M250 92.0h446.0a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-446.0z" fill="#257de0"/>
-<text x="707.0" y="105.5" fill="#191919" >9</text>
-<text x="238.0" y="139.5" fill="#191919" text-anchor="end">Math</text>
-<path d="M250 126.0h396.0a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-396.0z" fill="#257de0"/>
-<text x="657.0" y="139.5" fill="#191919" >8</text>
-<text x="238.0" y="173.5" fill="#191919" text-anchor="end">Runtime</text>
-<path d="M250 160.0h396.0a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-396.0z" fill="#257de0"/>
-<text x="657.0" y="173.5" fill="#191919" >8</text>
-<text x="238.0" y="207.5" fill="#191919" text-anchor="end">Registers and branches</text>
-<path d="M250 194.0h346.0a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-346.0z" fill="#257de0"/>
-<text x="607.0" y="207.5" fill="#191919" >7</text>
-<text x="238.0" y="241.5" fill="#191919" text-anchor="end">Integers</text>
-<path d="M250 228.0h296.0a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-296.0z" fill="#257de0"/>
-<text x="557.0" y="241.5" fill="#191919" >6</text>
-<text x="238.0" y="275.5" fill="#191919" text-anchor="end">Memory and work-groups</text>
-<path d="M250 262.0h196.0a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-196.0z" fill="#257de0"/>
-<text x="457.0" y="275.5" fill="#191919" >4</text>
+<text x="750.0" y="342.0" fill="#666666" text-anchor="middle">16</text>
+<text x="238.0" y="105.5" fill="#191919" text-anchor="end">Runtime</text>
+<path d="M250 92.0h433.5a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-433.5z" fill="#257de0"/>
+<text x="694.5" y="105.5" fill="#191919" >14</text>
+<text x="238.0" y="139.5" fill="#191919" text-anchor="end">Vectors and compiler</text>
+<path d="M250 126.0h371.0a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-371.0z" fill="#257de0"/>
+<text x="632.0" y="139.5" fill="#191919" >12</text>
+<text x="238.0" y="173.5" fill="#191919" text-anchor="end">Memory and work-groups</text>
+<path d="M250 160.0h308.5a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-308.5z" fill="#257de0"/>
+<text x="569.5" y="173.5" fill="#191919" >10</text>
+<text x="238.0" y="207.5" fill="#191919" text-anchor="end">Math</text>
+<path d="M250 194.0h246.0a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-246.0z" fill="#257de0"/>
+<text x="507.0" y="207.5" fill="#191919" >8</text>
+<text x="238.0" y="241.5" fill="#191919" text-anchor="end">Registers and branches</text>
+<path d="M250 228.0h214.8a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-214.8z" fill="#257de0"/>
+<text x="475.8" y="241.5" fill="#191919" >7</text>
+<text x="238.0" y="275.5" fill="#191919" text-anchor="end">Integers</text>
+<path d="M250 262.0h214.8a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-214.8z" fill="#257de0"/>
+<text x="475.8" y="275.5" fill="#191919" >7</text>
 <text x="238.0" y="309.5" fill="#191919" text-anchor="end">Images</text>
-<path d="M250 296.0h196.0a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-196.0z" fill="#257de0"/>
-<text x="457.0" y="309.5" fill="#191919" >4</text>
+<path d="M250 296.0h152.2a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-152.2z" fill="#257de0"/>
+<text x="413.2" y="309.5" fill="#191919" >5</text>
 </svg>

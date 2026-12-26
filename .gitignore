@@ -1,8 +1,4 @@
-*.o
-CMakeCache.txt
-CMakeFiles/
-Makefile
-cmake_install.cmake
-src/git_sha1.h
-kernels/.gitignore
+/build*/
 __pycache__/
+.cache/
+compile_commands.json

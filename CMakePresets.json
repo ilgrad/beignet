@@ -1,0 +1,52 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "release",
+      "displayName": "Optimised, with the LLVM libraries of the system",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+    },
+    {
+      "name": "debug",
+      "displayName": "With assertions and debug information",
+      "inherits": "release",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+    },
+    {
+      "name": "sanitize",
+      "displayName": "Looks for memory errors and undefined behaviour",
+      "inherits": "release",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo", "BEIGNET_SANITIZE": "ON" }
+    },
+    {
+      "name": "package",
+      "displayName": "One folder that works everywhere, LLVM is inside",
+      "inherits": "release",
+      "cacheVariables": {
+        "BEIGNET_STATIC_LLVM": "ON",
+        "BEIGNET_WERROR": "ON",
+        "BEIGNET_DIR": ".",
+        "BEIGNET_ICD_DIR": ""
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "release", "configurePreset": "release" },
+    { "name": "debug", "configurePreset": "debug" },
+    { "name": "sanitize", "configurePreset": "sanitize" },
+    { "name": "package", "configurePreset": "package" }
+  ],
+  "testPresets": [
+    {
+      "name": "release",
+      "configurePreset": "release",
+      "output": { "outputOnFailure": true },
+      "execution": { "jobs": 4 }
+    }
+  ],
+  "packagePresets": [
+    { "name": "package", "configurePreset": "package" }
+  ]
+}

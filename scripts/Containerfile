@@ -1,0 +1,6 @@
+# The build environment, see build.sh
+FROM docker.io/library/ubuntu:24.04
+ARG LLVM=23
+COPY setup-ubuntu.sh /
+RUN /setup-ubuntu.sh $LLVM && rm -rf /var/lib/apt/lists
+ENV CC=clang-$LLVM CXX=clang++-$LLVM CMAKE_PREFIX_PATH=/usr/lib/llvm-$LLVM

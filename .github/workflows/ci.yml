@@ -1,0 +1,90 @@
+name: CI
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  schedule:
+    - cron: "0 5 * * 1" # LLVM changes also without commits here
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+jobs:
+  # GitHub has no Intel graphics: the tests compile all kernels, tests of the GPU run at home
+  build:
+    name: LLVM ${{ matrix.llvm }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    continue-on-error: ${{ matrix.next == true }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - llvm: 23
+          - llvm: 24 # under development, may fail
+            next: true
+    env:
+      CC: clang-${{ matrix.llvm }}
+      CXX: clang++-${{ matrix.llvm }}
+      CMAKE_PREFIX_PATH: /usr/lib/llvm-${{ matrix.llvm }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo scripts/setup-ubuntu.sh ${{ matrix.llvm }}
+      - run: cmake --preset package
+      - run: cmake --build --preset package
+      - run: ctest --test-dir build/package -L compiler --output-on-failure
+      - run: cpack --preset package
+      - uses: actions/upload-artifact@v7
+        if: ${{ !matrix.next }}
+        with:
+          name: package
+          path: build/package/beignet-*.tar.xz
+          if-no-files-found: error
+
+  sanitize:
+    name: Memory errors and undefined behaviour
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CC: clang-23
+      CXX: clang++-23
+      CMAKE_PREFIX_PATH: /usr/lib/llvm-23
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo scripts/setup-ubuntu.sh 23
+      - run: cmake --preset sanitize
+      - run: cmake --build --preset sanitize
+      - run: ctest --test-dir build/sanitize -L compiler --output-on-failure
+
+  format:
+    name: Format
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo scripts/setup-ubuntu.sh 23
+      - run: CLANG_FORMAT=clang-format-23 scripts/format.sh --check
+
+  release:
+    name: Release
+    if: github.ref_type == 'tag'
+    needs: [build, sanitize, format]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+      - run: gh release create "$TAG" beignet-*.tar.xz --verify-tag --title "beignet ${TAG#v}" --notes-file "docs/releases/$TAG.md"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}

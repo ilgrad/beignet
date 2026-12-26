@@ -1,76 +1,78 @@
-# beignet: OpenCL for old Intel graphics
+<h1 align="center">beignet</h1>
+<p align="center"><b>OpenCL for the Intel HD Graphics 4000 and its relatives, with today's LLVM</b></p>
+<p align="center">
+  <a href="https://github.com/ilgrad/beignet/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/ilgrad/beignet/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/ilgrad/beignet/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/ilgrad/beignet"></a>
+  <img alt="LLVM 23" src="https://img.shields.io/badge/LLVM-23-257de0">
+  <img alt="C++23" src="https://img.shields.io/badge/C%2B%2B-23-257de0">
+  <a href="COPYING"><img alt="License: LGPL 2.1 or later" src="https://img.shields.io/badge/license-LGPL--2.1--or--later-257de0"></a>
+</p>
 
-OpenCL 1.2 driver for the **Intel HD Graphics 4000** and its relatives (Ivy Bridge, 2012),
-built with today's **LLVM/Clang 23**. No other maintained driver supports this hardware.
+Laptops of 2012 with an Ivy Bridge processor have a graphics unit that computes, but no OpenCL driver for it is
+maintained any more. Intel stopped [beignet](https://gitlab.freedesktop.org/beignet/beignet) in 2018,
+[seantrue](https://github.com/seantrue/beignet) brought it to LLVM 14. This version continues from there.
 
-Intel wrote [beignet](https://gitlab.freedesktop.org/beignet/beignet) and stopped in 2018.
-[seantrue](https://github.com/seantrue/beignet) brought it to LLVM 14. This repository continues from there:
-
-- works with LLVM 23 and a current Linux (tested with Fedora 45, kernel 7.3)
-- 46 bugs fixed, most of them gave **wrong results** without any message
-- 64-bit integers up to 11 times faster
+| | LLVM 14 version | this version |
+|---|---|---|
+| Fixed bugs | | **63**, most of them gave wrong results without a message |
+| 64-bit division, `rotate` | 1x | **8 to 11 times faster** |
+| 100,003 work items without a group size | 1x | **46 times faster** |
+| Source code | 155,000 lines | **85,000 lines**, C++23 |
+| Installation | build it with LLVM 14 | **unpack one folder**, LLVM is inside |
+| Checks after every change | | build, 402 kernels, memory errors, the next LLVM |
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ilgrad/beignet/llvm23/docs/images/wrong-results-dark.svg">
-  <img alt="Share of checks with a wrong result, before and now" src="https://raw.githubusercontent.com/ilgrad/beignet/llvm23/docs/images/wrong-results-light.svg" width="820">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/wrong-results-dark.svg">
+  <img alt="Share of checks with a wrong result, before and now" src="docs/images/wrong-results-light.svg" width="820">
 </picture>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ilgrad/beignet/llvm23/docs/images/speedup-dark.svg">
-  <img alt="Single operations: how many times faster" src="https://raw.githubusercontent.com/ilgrad/beignet/llvm23/docs/images/speedup-light.svg" width="820">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/speedup-dark.svg">
+  <img alt="Single operations: how many times faster" src="docs/images/speedup-light.svg" width="820">
 </picture>
-
-All fixed bugs, tables and measurements: [docs/llvm23.md](docs/llvm23.md).
 
 ## Install
 
-You need `podman` and `git`, but no root. The script builds in a container and installs only for you.
+The package works on 64-bit x86 systems with glibc 2.39 or newer: Ubuntu 24.04, Debian 13, Fedora 40 and later.
+No root is needed.
 
-    git clone https://github.com/ilgrad/beignet && cd beignet
-    contrib/llvm23/build.sh
-    mkdir -p ~/.config/OpenCL/vendors
-    echo ~/.local/lib/beignet-llvm23/libcl.so > ~/.config/OpenCL/vendors/beignet.icd
+    mkdir -p ~/.local/lib ~/.config/OpenCL/vendors
+    curl -L https://github.com/ilgrad/beignet/releases/download/v1.5.0/beignet-1.5.0-Linux-x86_64.tar.xz | tar -xJ -C ~/.local/lib
+    echo ~/.local/lib/beignet-1.5.0-Linux-x86_64/libbeignet.so > ~/.config/OpenCL/vendors/beignet.icd
     export OCL_ICD_VENDORS=~/.config/OpenCL/vendors     # also put this line into ~/.bashrc
 
-`clinfo -l` now shows "Intel Gen OCL Driver". To remove it, delete `~/.local/lib/beignet-llvm23` and `beignet.icd`.
+`clinfo -l` now shows the graphics unit. For all users put `beignet.icd` into `/etc/OpenCL/vendors` instead, then the
+last line is not needed. If nothing is shown:
 
-Without a container, on a system with LLVM 23 (packages: [Containerfile](contrib/llvm23/Containerfile)):
+- the loader and the library of the kernel driver are missing: `sudo apt install ocl-icd-libopencl1 libdrm-intel1`
+  or `sudo dnf install ocl-icd libdrm`
+- you may not use the graphics unit: `sudo usermod -aG render $USER`, then log in again
 
-    cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DENABLE_OPENCL_20=OFF -DLLVM_INSTALL_DIR=/usr/bin
-    ninja -C build
+To build it yourself: `scripts/build.sh`, more in [docs/development.md](docs/development.md).
 
 ## Is it worth it?
 
-The graphics unit against all cores of the Core i7-3520M in the same laptop:
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/processor-dark.svg">
+  <img alt="Graphics unit compared with the processor" src="docs/images/processor-light.svg" width="820">
+</picture>
 
-| Task | graphics unit |
-|---|---|
-| Fractals | 6.7 times faster |
-| `sin`, `cos`, `exp`, `log`, `sqrt` | 4.2 times faster |
-| Float multiply and add | 2.4 times faster |
-| Matrix multiplication | 1.2 times faster |
-| 32-bit integers, long arrays with little math | the same |
+Yes for functions, fractals, filters and float math. No for work that mostly moves memory: the processor and the
+graphics unit share the same memory. All numbers: [docs/performance.md](docs/performance.md).
 
-## Limits
+## Good to know
 
-- Tested on Ivy Bridge GT2 only. For Haswell, seantrue's branch `port/debian-llvm14` is the tested one.
-- OpenCL 1.2, no `double`: the hardware has none. Programs that use it get a build error.
+- Tested on Ivy Bridge GT2 (HD Graphics 4000). Bay Trail and Haswell are built and their kernels compile, but nobody
+  has run this version on them yet. Reports are welcome.
+- OpenCL 1.2. No `double` and `half`: the hardware has none, programs that need them get a build error.
 - The same chip draws the desktop. Linux stops kernels that run for many seconds, so split long work.
-
-## Check it
-
-    python contrib/llvm23/check-api.py       # buffers, queues, events, errors: half a minute
-    python contrib/llvm23/check-math.py      # accuracy of all math functions
-    python contrib/llvm23/fuzz-types.py 60 1 # 60 seconds of random programs against gcc
-    python contrib/llvm23/bench.py HD        # speed
-
-They need `pyopencl` and `numpy`. All checks are listed in [docs/llvm23.md](docs/llvm23.md#checks).
+- Denormal floats are flushed to zero, as the specification allows.
 
 ## More
 
-- [What was fixed and measured](docs/llvm23.md)
-- [Notes about the LLVM 14 port for Haswell](docs/llvm14-port.md)
-- [Intel's original README](docs/Beignet.mdwn), [news](docs/NEWS.mdwn)
+- [Fixed bugs](docs/fixed-bugs.md): what went wrong, and why
+- [Performance](docs/performance.md): all measurements, accuracy of the math functions
+- [Development](docs/development.md): folders, build, tests, how to move to the next LLVM
 
-License: LGPL 2.1 or later, see [COPYING](COPYING). This port was written with the help of Claude, an AI model,
-and tested on real hardware.
+License: LGPL 2.1 or later, see [COPYING](COPYING). The port was written with the help of Claude, an AI model, and
+tested on real hardware.

@@ -1,0 +1,4 @@
+{
+  global: cl[A-Z]*;
+  local: *;
+};

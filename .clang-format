@@ -1,0 +1,11 @@
+BasedOnStyle: LLVM
+ColumnLimit: 120
+SortIncludes: Never
+AllowShortFunctionsOnASingleLine: All
+AllowShortCaseLabelsOnASingleLine: true
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLoopsOnASingleLine: true
+AlignEscapedNewlines: Left
+IndentPPDirectives: None
+ReflowComments: Never
+ForEachMacros: [list_for_each, list_for_each_safe]

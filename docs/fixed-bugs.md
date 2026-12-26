@@ -1,0 +1,101 @@
+# Fixed bugs
+
+[Back to the README](../README.md)
+
+The old tests of beignet passed, but random programs did not: one of six to one of three gave a wrong result,
+compared bit by bit with the same code compiled by gcc. Most of these bugs are as old as beignet itself.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/wrong-results-dark.svg">
+  <img alt="Share of checks with a wrong result, before and now" src="images/wrong-results-light.svg" width="820">
+</picture>
+
+<!-- wrong -->
+
+| Check | failed before | fails now |
+|---|---|---|
+| Random programs, all types (`fuzz-types.py`) | 58 of 190 | 0 of 1,331 |
+| Random programs, uint and ulong (`fuzz.py`) | 22 of 141 | 0 of 1,221 |
+| Images (`check-images.py`) | 206 of 4,052 | 0 of 4,494 |
+| Integer operations (`check-single-ops.py`) | 17 of 451 | 0 of 451 |
+| Math functions (`check-math.py`) | 3 of 168 | 0 of 168 |
+
+<!-- /wrong -->
+
+The random programs were counted when each generator ran for the first time, on the first port to LLVM 23. The other
+rows compare the LLVM 14 version. Its image checks are fewer because a failed copy ends a test early.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/bugs-dark.svg">
+  <img alt="Fixed bugs by part" src="images/bugs-light.svg" width="820">
+</picture>
+
+<!-- bugs -->
+
+| Part | What went wrong | Reason |
+|---|---|---|
+| Registers and branches | A value was overwritten by another one | Values alive at the same time shared a register (PHI copies) |
+| Registers and branches | Values were lost in SIMD lanes that wait | Registers were reused in blocks that some lanes skip or repeat |
+| Registers and branches | Loops with a 32-bit multiplication returned 0 | The same free gap of a register was recorded twice |
+| Registers and branches | Lanes that had skipped a load got its value | The copy after a predicated load was not predicated |
+| Registers and branches | A 64-bit `select` lost half of its lanes | The spill used the predicate of the `select` |
+| Registers and branches | A comparison was ignored after a 64-bit operation | The scheduler did not know that the operation writes the flag |
+| Registers and branches | Branches longer than about 256 KB did not compile | Their distances have 16 bits, now jumps are used |
+| Memory and work-groups | The last, smaller work-group overwrote group 0 | Its group number started at 0 |
+| Memory and work-groups | A buffer was not there for the kernel | It was not bound if the kernel did not use its address directly |
+| Memory and work-groups | Loads and stores happened in the wrong order | Merged accesses passed others to the same memory |
+| Memory and work-groups | A choice between buffers hung the graphics unit | A uniform buffer index was read as one value per lane |
+| Memory and work-groups | `__constant` arguments that start inside a buffer read from its beginning | The offset of a sub-buffer and of the memory of the program was ignored |
+| Memory and work-groups | A `__constant` buffer written shortly before a kernel had its old content | It was copied when the kernel entered the queue, not when it started |
+| Memory and work-groups | Tables of `__constant` pointers read the wrong memory | The pointers were taken for addresses of private memory |
+| Memory and work-groups | Constants of large kernels were cut off, kernels with many buffers could not start | Limits of the driver were not checked |
+| Memory and work-groups | `work_group_reduce_*`, `work_group_scan_*` and `sub_group_*` destroyed their argument | It shared a register with the messages between the threads |
+| Memory and work-groups | Atomics failed if the buffer is chosen at run time | This was not implemented |
+| Integers | Arithmetic with overflow flags gave no code | It was not implemented |
+| Integers | `sub_sat(x, constant)` saturated at the wrong place | The negated constant wrapped around |
+| Integers | `hadd`, `rhadd`, `abs`, `abs_diff`, `mad_hi`, `mul_hi`, `clz`, `ctz` failed at the edges of their range | Overflow in their own steps, undefined upper halves |
+| Integers | `mul_hi`, `mad_hi`, `convert_float` of `long` were wrong inside branches | Only half of the lanes were computed |
+| Integers | `mul24`, `mad24` were wrong if the product overflows | They were computed as signed numbers, which must not overflow in C |
+| Integers | `0x80000000` was taken for zero, signs were lost | Negations moved into operations that read them differently |
+| Integers | A 64-bit product with a constant like `0x500000004` was wrong | Only its low half was tested for a power of two |
+| Vectors and compiler | `char3`, `<256 x i1>` and similar types stopped the compiler or gave wrong results | LLVM makes odd types, they were not split |
+| Vectors and compiler | Vector components with a computed number failed | They were not implemented |
+| Vectors and compiler | `int3` conditions such as `v.x & 1` could be ignored | Casts to 96 bits were left alone |
+| Vectors and compiler | `restrict` pointers could crash the compiler | Hints for the optimizer were not removed |
+| Vectors and compiler | Unknown instructions were ignored or stopped the application | Now they are a build error of that program |
+| Vectors and compiler | Vectors of 32 bytes and more at an address without alignment had wrong elements | The step from one message to the next was added up twice |
+| Vectors and compiler | Vectors of `char` and `short` were stored wrongly at such an address, `long16` crashed the compiler | The message needs a multiple of 4, one instruction can not take 128 values |
+| Vectors and compiler | Partly filled vectors could lose elements | The test for an empty element looked at the wrong one |
+| Vectors and compiler | Programs with `double`, `half` or 64-bit group functions gave garbage | The device can not do this, now the build log says so |
+| Vectors and compiler | Members of packed structs were read from the wrong place | Their distances were computed instead of taken from LLVM |
+| Vectors and compiler | The same program could give different code each time | The order of some steps depended on memory addresses |
+| Vectors and compiler | The short names of `intel_sub_group_*` functions did not exist | A misspelled word |
+| Math | Comparisons with NaN were wrong, seen in `frexp` | `FCMP_UEQ` was lowered incorrectly |
+| Math | `frexp`, `cbrt`, `pow`, `nextafter` failed for denormal numbers | LLVM did not know that the hardware flushes them to zero |
+| Math | `clamp` with a NaN was wrong | Minimum and maximum were taken in the wrong order |
+| Math | `lgamma` of tiny negative numbers was infinite | The formula for tiny numbers was used too late |
+| Math | `rootn` was up to 15 ulp off, now 4 | `1/n` was rounded before the power, now the difference is corrected |
+| Math | `cbrt(-8)` was +2, `logb`, `tanh`, `asinh` failed for negative numbers | The short formulas of `-cl-fast-relaxed-math` only worked for positive numbers |
+| Math | `remainder` with a tiny divisor was wrong | Its steps were flushed to zero |
+| Math | Zeros of `pow`, `sinpi`, `modf` and others had the wrong sign | The sign was left out |
+| Images | Wrong pixels with a constant `CLK_ADDRESS_CLAMP` sampler | A rounding flag was inverted |
+| Images | Coordinates just below 0 read a pixel instead of the border | The sampler rounds to 1/256 of a pixel |
+| Images | `image1d_buffer_t` had a wrong width, and failed on a part of a large buffer | The width of the whole buffer, rounded up, was used |
+| Images | 1D images and arrays could not be copied to and from buffers | There were only kernels for 2D and 3D images |
+| Images | `clCreateImage2D` and `clCreateImage3D` crashed without a format, images from buffers ignored its access flags | They were not checked |
+| Runtime | `clFlush` never returned | It waited for commands that wait for an event of the program itself |
+| Runtime | A kernel in a queue without order was complete too early | Its event covered only the last part if the size is no multiple of the group size |
+| Runtime | Overlapping copies inside a buffer were accepted | Only copies with equal offsets were compared |
+| Runtime | A group size of 0 crashed the application, other wrong sizes gave a wrong error code | They were not checked |
+| Runtime | A kernel that could not start returned an unknown error and lost memory | A missing pair of brackets, no cleanup |
+| Runtime | Headers with long names overwrote memory, temporary folders stayed behind | Names were copied without a limit, folders were removed only if all went well |
+| Runtime | Linking worked although a function was missing | The compiler reported the failure, the driver did not look at it |
+| Runtime | A broken program binary crashed the application | The result of loading it was not checked |
+| Runtime | A program that was built again kept its old binary | The stored copy was not deleted |
+| Runtime | `clBuildProgram` with a wrong option or a missing function said nothing | The messages of the compiler were lost |
+| Runtime | The callback of a failed build was never called, options of a linked program were not reported | They were left out |
+| Runtime | `printf` lost memory and blocked the queue | Its memory was not released, and the call waited for the end of the kernel |
+| Runtime | Sharing with OpenGL stopped the application for buffers and 3D textures | `abort()` instead of an error code |
+| Runtime | Signals could stay blocked in an application with threads | Two threads saved and restored them at the same time |
+
+<!-- /bugs -->

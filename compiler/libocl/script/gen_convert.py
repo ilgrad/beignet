@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+# Writes the convert_* functions of OpenCL C:
+#   gen_convert.py h             the declarations
+#   gen_convert.py cl TEMPLATE   the functions, after the helpers in TEMPLATE
+import sys
+
+BITS = {"long": 64, "ulong": 64, "int": 32, "uint": 32, "short": 16, "ushort": 16, "char": 8, "uchar": 8}
+TYPES = [*BITS, "float"]
+ROUND = {"_rte": "__gen_ocl_rnde", "_rtz": "__gen_ocl_rndz", "_rtp": "__gen_ocl_rndu", "_rtn": "__gen_ocl_rndd"}
+
+
+def limits(type):
+    bits = BITS[type]
+    return (0, 2**bits - 1) if type[0] == "u" else (-(2 ** (bits - 1)), 2 ** (bits - 1) - 1)
+
+
+def literal(value):
+    if value == -(2**63):
+        return "LONG_MIN"
+    return f"{value}UL" if value >= 2**63 else f"{value}L"
+
+
+def saturate(to, source):
+    """The code of convert_TO_sat(SOURCE x), None: an instruction of the GPU does it."""
+    low, high = limits(to)
+    if source == "float":
+        if BITS[to] < 64:
+            return None
+        # high + 1 is the first float that does not fit, NaN gives 0
+        inside = f"x > {'-0x1p63f' if low else '0'} ? ({to})x : {'x == x ? LONG_MIN : 0' if low else '0'}"
+        return f"return x >= {float(high + 1).hex()}f ? {literal(high)} : {inside};"
+    source_low, source_high = limits(source)
+    if low <= source_low and source_high <= high:
+        return "return x;"
+    if BITS[source] < 64 and BITS[to] <= BITS[source]:
+        return None
+    x = "x"
+    if source_low < low:
+        x = f"x < {literal(low)} ? {literal(low)} : {x}"
+    if source_high > high:
+        x = f"x > {literal(high)} ? {literal(high)} : {x}"
+    return f"return {x};"
+
+
+def scalar(to, source, mode):
+    """The code of convert_TO MODE (SOURCE x)"""
+    if mode == "_sat":
+        return saturate(to, source)
+    saturated = mode.startswith("_sat")
+    rounding = mode.removeprefix("_sat")
+    function = f"convert_{to}_sat" if saturated else f"({to})"
+    if rounding and source == "float" and to != "float":
+        return f"return {function}({ROUND[rounding]}(x));"
+    if rounding in ("_rtz", "_rtp", "_rtn") and to == "float" and BITS.get(source, 0) >= 32:
+        return f"return __convert_float{rounding}(x);"
+    return f"return {function}(x);"
+
+
+header = sys.argv[1] == "h"
+if header:
+    print('#ifndef __OCL_CONVERT_H__\n#define __OCL_CONVERT_H__\n#include "ocl_types.h"\n')
+else:
+    print(open(sys.argv[2]).read())
+
+for mode in ["", "_sat", *ROUND, *("_sat" + rounding for rounding in ROUND)]:
+    for size in ["", 2, 3, 4, 8, 16]:
+        for source in TYPES:
+            for to in TYPES:
+                if to == "float" and mode.startswith("_sat"):
+                    continue
+                prototype = f"OVERLOADABLE {to}{size} convert_{to}{size}{mode}({source}{size} x)"
+                if header:
+                    code = None
+                elif not size:
+                    code = scalar(to, source, mode)
+                elif to == source:
+                    code = "return x;"
+                else:
+                    parts = ", ".join(f"convert_{to}{mode}(x.s{i:X})" for i in range(size))
+                    code = f"return ({to}{size})({parts});"
+                print(prototype + (f" {{ {code} }}" if code else ";"))
+
+if header:
+    print("#endif")

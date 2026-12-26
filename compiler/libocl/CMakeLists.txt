@@ -1,0 +1,84 @@
+# The functions of OpenCL C: beignet.bc with their code, the headers and their
+# precompiled version beignet.pch
+
+set(clang "${LLVM_TOOLS_BINARY_DIR}/clang")
+set(llvm_link "${LLVM_TOOLS_BINARY_DIR}/llvm-link")
+set(include "${BEIGNET_OUT}/include")
+set(work "${CMAKE_CURRENT_BINARY_DIR}")
+file(MAKE_DIRECTORY "${include}")
+
+# output(FILE COMMENT DEPENDS... COMMAND...): a rule that writes FILE from stdout
+function(output file)
+  cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "COMMAND;DEPENDS")
+  cmake_path(GET file FILENAME name)
+  add_custom_command(OUTPUT "${file}" COMMAND ${arg_COMMAND} > "${file}" DEPENDS ${arg_DEPENDS}
+                     COMMENT "Generating ${name}" VERBATIM)
+endfunction()
+
+# Written by hand
+foreach(name IN ITEMS ocl ocl_types ocl_as ocl_float ocl_printf)
+  list(APPEND headers ${name})
+  output("${include}/${name}.h" COMMAND cat "${CMAKE_CURRENT_SOURCE_DIR}/include/${name}.h"
+         DEPENDS include/${name}.h)
+endforeach()
+foreach(name IN ITEMS ocl_workitem ocl_async ocl_sync ocl_memcpy ocl_memset ocl_misc ocl_geometric ocl_image
+                      ocl_work_group ocl_vload ocl_atom)
+  list(APPEND headers ${name})
+  list(APPEND sources "${CMAKE_CURRENT_SOURCE_DIR}/src/${name}.cl")
+  output("${include}/${name}.h" COMMAND cat "${CMAKE_CURRENT_SOURCE_DIR}/include/${name}.h"
+         DEPENDS include/${name}.h)
+endforeach()
+
+# The scalar functions, the script adds the ones for vectors
+set(gen_vector "${CMAKE_CURRENT_SOURCE_DIR}/script/gen_vector.py")
+foreach(name IN ITEMS ocl_common ocl_math_common ocl_relational ocl_integer ocl_simd ocl_math)
+  list(APPEND headers ${name})
+  list(APPEND sources "${work}/${name}.cl")
+  set(def "${CMAKE_CURRENT_SOURCE_DIR}/script/${name}.def")
+  foreach(result IN ITEMS "${include}/${name}.h" "${work}/${name}.cl")
+    cmake_path(GET result EXTENSION kind)
+    set(template "${CMAKE_CURRENT_SOURCE_DIR}/tmpl/${name}.tmpl${kind}")
+    output("${result}" COMMAND Python3::Interpreter "${gen_vector}" "${template}" "${def}"
+           DEPENDS "${gen_vector}" "${template}" "${def}")
+  endforeach()
+endforeach()
+
+# Conversions between all types
+set(gen_convert "${CMAKE_CURRENT_SOURCE_DIR}/script/gen_convert.py")
+set(template "${CMAKE_CURRENT_SOURCE_DIR}/src/ocl_convert.cl")
+list(APPEND headers ocl_convert)
+list(APPEND sources "${work}/ocl_convert.cl")
+output("${include}/ocl_convert.h" COMMAND Python3::Interpreter "${gen_convert}" h DEPENDS "${gen_convert}")
+output("${work}/ocl_convert.cl" COMMAND Python3::Interpreter "${gen_convert}" cl "${template}"
+       DEPENDS "${gen_convert}" "${template}")
+
+# These constants are shared with the compiler
+list(APPEND headers ocl_defines)
+set(defines "${CMAKE_CURRENT_SOURCE_DIR}/tmpl/ocl_defines.tmpl.h" "${CMAKE_CURRENT_SOURCE_DIR}/../ocl_common_defines.h")
+output("${include}/ocl_defines.h" COMMAND cat ${defines} DEPENDS ${defines})
+
+list(TRANSFORM headers PREPEND "${include}/")
+list(TRANSFORM headers APPEND ".h")
+
+set(cc1 "${clang}" -cc1 -triple spir -fno-builtin -ffp-contract=off -cl-kernel-arg-info
+        -cl-std=CL1.2 -cl-single-precision-constant -D__OPENCL_C_VERSION__=120 -DGEN7_SAMPLER_CLAMP_BORDER_WORKAROUND
+        -cl-ext=-cl_khr_fp64,-cl_khr_fp16,-cl_intel_device_side_avc_motion_estimation "-I${include}")
+
+foreach(source IN LISTS sources)
+  cmake_path(GET source STEM name)
+  list(APPEND bitcode "${work}/${name}.bc")
+  add_custom_command(OUTPUT "${work}/${name}.bc" COMMAND ${cc1} -emit-llvm-bc -x cl "${source}" -o "${work}/${name}.bc"
+                     DEPENDS "${source}" ${headers} COMMENT "Compiling ${name}.cl" VERBATIM)
+endforeach()
+list(APPEND bitcode "${CMAKE_CURRENT_SOURCE_DIR}/src/ocl_sampler.ll") # not possible in OpenCL C
+
+add_custom_command(OUTPUT "${BEIGNET_OUT}/beignet.bc" COMMAND "${llvm_link}" ${bitcode} -o "${BEIGNET_OUT}/beignet.bc"
+                   DEPENDS ${bitcode} COMMENT "Linking beignet.bc" VERBATIM)
+add_custom_command(OUTPUT "${BEIGNET_OUT}/beignet.pch"
+                   COMMAND ${cc1} -emit-pch --relocatable-pch -isysroot "${BEIGNET_OUT}" -fno-pch-timestamp
+                           -x cl "${include}/ocl.h" -o "${BEIGNET_OUT}/beignet.pch"
+                   DEPENDS ${headers} COMMENT "Compiling beignet.pch" VERBATIM)
+add_custom_target(beignet_library ALL DEPENDS "${BEIGNET_OUT}/beignet.bc" "${BEIGNET_OUT}/beignet.pch")
+
+install(FILES ${headers} DESTINATION "${BEIGNET_DIR}/include")
+install(FILES "${BEIGNET_OUT}/beignet.bc" "${BEIGNET_OUT}/beignet.pch" DESTINATION "${BEIGNET_DIR}")
