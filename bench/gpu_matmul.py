@@ -78,7 +78,7 @@ if __name__ == "__main__":
     sizes = [(1, 1, 1), (8, 16, 32), (7, 15, 31), (9, 17, 33), (100, 300, 50), (257, 511, 1023), (640, 1, 640), (1, 700, 1)] + [tuple(map(int, r.integers(1, 600, 3))) for _ in range(40)]
     for m, k, n in sizes:
         a, b = r.standard_normal((m, k), "f4"), r.standard_normal((k, n), "f4"); w = a.astype("f8") @ b
-        worst = max(worst, np.max(abs(mul(a, b) - w) / (abs(a.astype("f8")) @ abs(b) + 1e-30)))
+        worst = np.maximum(worst, np.max(abs(mul(a, b) - w) / (abs(a.astype("f8")) @ abs(b) + 1e-30)))
     print(f"{len(sizes)} sizes, largest error {worst:.1e} of the sum of |a||b|", "ok" if worst < 1e-6 else "WRONG")
     for n in map(int, sys.argv[1:] or (256, 512, 1024, 1536, 2048, 3072)):
         a, b = r.random((2, n, n), "f4"); g = 2*n**3/1e9; F = cl.mem_flags
@@ -89,3 +89,4 @@ if __name__ == "__main__":
         time.sleep(1)
         for _ in range(5): s = time.perf_counter(); w = a @ b; t[2] = min(t[2], time.perf_counter()-s)
         print(f"{n:5}: {g/t[0]:6.1f} GFLOPS on the graphics unit, {g/t[1]:6.1f} with copies from and to NumPy, {g/t[2]:6.1f} NumPy on the processor, error {np.max(abs(c/w-1)):.0e}", flush=True)
+    sys.exit(not worst < 1e-6)

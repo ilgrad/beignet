@@ -36,6 +36,7 @@ __kernel void intmix(__global uint *o) { uint x = get_global_id(0);
 # The same kernels with double
 DOUBLE = re.sub(r"(\d)f\b", r"\1", SRC).replace("float", "double")
 F, rng = cl.mem_flags, np.random.default_rng(1)
+wrong = []
 
 
 def best(f, n=5):
@@ -54,7 +55,9 @@ def run(dev):
         def f(): K[name](q, shape, None, out, *args); q.finish()
         return best(f)
     def get(buf, like): r = np.empty_like(like); cl.enqueue_copy(q, r, buf); return r
-    def show(name, value, unit, err, limit): print(f"  {name:20} {value:8.1f} {unit:12} {'correct' if err <= limit else 'WRONG'} (largest error {err:.1e})")
+    def show(name, value, unit, err, limit):
+        print(f"  {name:20} {value:8.1f} {unit:12} {'correct' if err <= limit else 'WRONG'} (largest error {err:.1e})")
+        if not err <= limit: wrong.append(name)
     n = 1 << 20; o = cl.Buffer(ctx, F.READ_WRITE, 4 * n); t = job("flops", (n,), o, np.float32(1))
     a = (np.arange(4)[None] + 1 + np.arange(n)[:, None] * 1e-6).astype("f8")
     for _ in range(128): a = a * np.float32(.999).astype("f8") + np.float32(.001).astype("f8")
@@ -80,9 +83,9 @@ def run(dev):
     show("double: pure math", n * 128 * 8 / t / 1e9, "GFLOPS", np.max(abs(get(o, a[:, 0]) / a.sum(1) - 1)), 1e-13)
     n = 1 << 20; x = rng.random(n) * 10; o = cl.Buffer(ctx, F.READ_WRITE, 8 * n); t = job("trig", (n,), o, rd(x))
     show("  sin cos exp log sqrt", n / t / 1e6, "M values/s", np.max(abs(get(o, x) - (np.sin(x) * np.cos(x) + np.exp(-x) + np.sqrt(x) + np.log(x + 1)))), 1e-14)
-    n = 2048; a = rng.random((n, 4)); o = cl.Buffer(ctx, F.READ_WRITE, 32 * n); t = job("nbody", (n,), o, rd(a), np.int32(n)); r = get(o, a)[:, :3]
-    d = a[None, :, :3] - a[:, None, :3]; w = (d * (a[None, :, 3:] * ((d ** 2).sum(2, keepdims=True) + .01) ** -1.5)).sum(1)
-    show("  n-body, 2048 points", n * n / t / 1e6, "M pairs/s", np.max(abs(r - w)) / np.max(abs(w)), 1e-13)
+    n = 8192; a = rng.random((n, 4)); o = cl.Buffer(ctx, F.READ_WRITE, 32 * n); t = job("nbody", (n,), o, rd(a), np.int32(n)); r = get(o, a)[:64, :3]
+    d = a[None, :, :3] - a[:64, None, :3]; w = (d * (a[None, :, 3:] * ((d ** 2).sum(2, keepdims=True) + .01) ** -1.5)).sum(1)
+    show("  n-body, 8192 points", n * n / t / 1e6, "M pairs/s", np.max(abs(r - w)) / np.max(abs(w)), 1e-13)
 
 
 for plat in cl.get_platforms():
@@ -91,3 +94,4 @@ for plat in cl.get_platforms():
             print(f"{dev.name} | {plat.name} | {dev.version.strip()} | {dev.max_compute_units} units, {dev.max_clock_frequency} MHz, "
                   f"{dev.global_mem_size >> 20} MB, double: {'yes' if 'fp64' in dev.extensions else 'no'}")
             run(dev)
+sys.exit(bool(wrong))
