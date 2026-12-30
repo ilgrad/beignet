@@ -236,6 +236,7 @@ bool SelBasicBlockOptimizer::CanBeReplaced(const ReplaceInfo *info, const Select
 }
 
 void SelBasicBlockOptimizer::changeInsideReplaceInfoMap(const SelectionInstruction &insn, GenRegister &var) {
+  if (var.file != GEN_GENERAL_REGISTER_FILE) return; // the number of an immediate is no register
   ReplaceInfoMap::iterator it = replaceInfoMap.find(var.reg());
   if (it != replaceInfoMap.end()) { //same ir register
     ReplaceInfo *info = it->second.get();
@@ -398,8 +399,6 @@ void SelGlobalImmMovOpt::addToReplaceInfoMap(SelectionInstruction &insn) {
 }
 
 bool SelGlobalImmMovOpt::CanBeReplaced(const ReplaceInfo *info, SelectionInstruction &insn, const GenRegister &var) {
-  if (var.file == GEN_IMMEDIATE_VALUE) return false;
-
   // immediates have no source modifiers, "-reg" would become "+value"
   if (var.negation || var.absolute) return false;
 
@@ -437,6 +436,7 @@ void SelGlobalImmMovOpt::doGlobalCopyPropagation() {
   for (SelectionBlock &block : *mblockList) {
     for (SelectionInstruction &insn : block.insnList) {
       for (uint8_t i = 0; i < insn.srcNum; ++i) {
+        if (insn.src(i).file != GEN_GENERAL_REGISTER_FILE) continue;
         ReplaceInfoMap::iterator it = replaceInfoMap.find(insn.src(i).reg());
         if (it != replaceInfoMap.end()) {
           ReplaceInfo *info = it->second.get();
