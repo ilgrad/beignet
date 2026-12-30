@@ -318,6 +318,8 @@ if not a.names:           # the forms for vectors must give the same as the one 
             geometric("dot", "dot(x, y)", (d * m).sum(1), np.full(n, 8 * e))
             if w > 2:
                 c = np.zeros((n, w), np.longdouble); c[:, :3] = np.cross(d[:, :3], m[:, :3]); geometric("cross", "cross(x, y)", c, np.full(n, 4 * e), w)
+            u = v = (rng.random((n, w)) * 2 - 1) * np.exp2(rng.integers(-1070, 1020, (n, w)).astype(float)); d = u.astype(np.longdouble); unit = d / np.sqrt((d * d).sum(1))[:, None]
+            geometric("normalize, small and large parts,", "normalize(x)", unit, np.abs(unit) * 6 * e + small, w)
     print(f"{forms} forms for vectors checked")
 print(f"{len(names)} functions, {worse} worse than allowed, {skipped} too large for this width, {time.time() - start:.0f} s")
 sys.exit(bool(worse))

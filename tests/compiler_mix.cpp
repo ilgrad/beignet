@@ -1,7 +1,8 @@
 #include "utest.hpp"
 #include <cmath>
+
+/* x + (y - x) * a, with one rounding for the last two operations or with two */
 void compiler_mix(void) {
-  const float MAXERR = 1e-3f;
   const int n = 1024;
   float src1[n], src2[n], src3[n];
 
@@ -33,16 +34,11 @@ void compiler_mix(void) {
   OCL_NDRANGE(1);
 
   OCL_MAP_BUFFER(3);
-  float res, err;
-  float max_err = 0.0f;
   for (int i = 0; i < n; ++i) {
-    res = src1[i] + ((src2[i] - src1[i]) * src3[i]);
-    err = fabsf((((float *)buf_data[3])[i] - res) / res);
-    max_err = err > max_err ? err : max_err;
+    const float difference = src2[i] - src1[i], product = difference * src3[i], got = ((float *)buf_data[3])[i];
+    OCL_ASSERT(got == src1[i] + product || got == std::fma(difference, src3[i], src1[i]));
   }
   OCL_UNMAP_BUFFER(3);
-  printf("\tmix max err is %g\n", max_err);
-  OCL_ASSERT(max_err < MAXERR);
 }
 
 MAKE_UTEST_FROM_FUNCTION(compiler_mix)

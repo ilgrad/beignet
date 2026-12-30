@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Compiles all test kernels, no GPU is needed. A kernel must give the same code twice.
 
-    compile_kernels.py BEIGNET-CC DEVICE [KERNEL.cl ...]
+compile_kernels.py BEIGNET-CC DEVICE [KERNEL.cl ...]
 """
+
 import os
 import pathlib
 import subprocess
@@ -13,7 +14,10 @@ from concurrent.futures import ThreadPoolExecutor
 compiler, device, *kernels = sys.argv[1:]
 folder = pathlib.Path(__file__).parent / "kernels"
 kernels = sorted(map(pathlib.Path, kernels)) or sorted(folder.glob("*.cl"))
-OPTIONS = {"compiler_reqd_sub_group_size": ["-DSIMD_SIZE=16"]}
+OPTIONS = {
+    "compiler_generic_compare": ["-cl-std=CL3.0"],
+    "compiler_reqd_sub_group_size": ["-DSIMD_SIZE=16"],
+}
 REJECTED = {"runtime_compile_link_b"}  # calls functions of another file
 
 

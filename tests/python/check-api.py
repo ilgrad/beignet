@@ -142,7 +142,9 @@ def test_programs():
         open(d + "/inc.h", "w").write("#define V 42\n"); build('#include "inc.h"\nkernel void f(global int *o) { o[0] = V; }', f"-I {d}").f(q, (1,), None, o); check("programs: include folder", read(o, 1, "i4"), [42])
     e = cl.Program(ctx, "kernel void f(global int *o) { o[0] = unknown_name; }")
     raises("programs: a wrong program is not built", "BUILD_PROGRAM_FAILURE", lambda: e.build(cache_dir=False)); check("programs: the message names the mistake", "unknown_name" in e.get_build_info(dev, cl.program_build_info.LOG), True)
-    k = p.f; check("programs: number of arguments", k.num_args, 2)
+    k = p.f; check("programs: number of arguments", k.num_args, 2); u = cl.Program(ctx, "kernel void f() {}")
+    for what in "NUM_KERNELS", "KERNEL_NAMES": raises("programs: kernels before the build", "INVALID_PROGRAM_EXECUTABLE", lambda: u._get_prg().get_info(getattr(cl.program_info, what)))
+    build("#ifndef cl_khr_subgroups\n#error\n#endif\nkernel void f(global int *o) { o[0] = 1; }").f(q, (1,), None, o); check("programs: extensions have macros", read(o, 1, "i4"), [1])
 
 def test_events():
     """states, times, user events, markers, waiting"""

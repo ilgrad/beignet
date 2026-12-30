@@ -17,6 +17,7 @@
  */
 #include "ocl_common.h"
 #include "ocl_float.h"
+#include "ocl_math_common.h"
 #include "ocl_relational.h"
 
 /////////////////////////////////////////////////////////////////////////////
@@ -24,7 +25,6 @@
 /////////////////////////////////////////////////////////////////////////////
 CONST OVERLOADABLE float __gen_ocl_fmax(float a, float b);
 CONST OVERLOADABLE float __gen_ocl_fmin(float a, float b);
-CONST OVERLOADABLE float __gen_ocl_lrp(float a, float b, float c);
 
 OVERLOADABLE float step(float edge, float x) {
   return x < edge ? 0.0 : 1.0;
@@ -37,7 +37,7 @@ OVERLOADABLE float min(float a, float b) {
   return __gen_ocl_fmin(a, b);
 }
 OVERLOADABLE float mix(float x, float y, float a) {
-  return __gen_ocl_lrp(a,y,x); //The lrp using a different order with mix
+  return mad(y - x, a, x); // the instruction lrp is less exact
 }
 OVERLOADABLE float clamp(float v, float l, float u) {
   return min(max(v, l), u); // in this order for a NaN

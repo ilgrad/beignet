@@ -48,6 +48,7 @@ cl_int clGetProgramInfo(cl_program program, cl_program_info param_name, size_t p
     src_ptr = &program->ctx->device;
     src_size = sizeof(cl_device_id);
   } else if (param_name == CL_PROGRAM_NUM_KERNELS) {
+    if (program->ker == NULL) return CL_INVALID_PROGRAM_EXECUTABLE;
     kernels_num = program->ker_n;
     src_ptr = &kernels_num;
     src_size = sizeof(cl_uint);
@@ -68,6 +69,7 @@ cl_int clGetProgramInfo(cl_program program, cl_program_info param_name, size_t p
     src_ptr = &no;
     src_size = sizeof(no);
   } else if (param_name == CL_PROGRAM_KERNEL_NAMES) {
+    if (program->ker == NULL) return CL_INVALID_PROGRAM_EXECUTABLE;
     char *names = cl_program_get_kernel_names(program);
     if (names == NULL) return CL_OUT_OF_HOST_MEMORY;
     const cl_int err =

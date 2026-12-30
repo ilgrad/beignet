@@ -768,8 +768,9 @@ void GenWriter::findPointerEscape(Value *ptr, SetVector<Value *> &mixedPtr, bool
           GBE_ASSERT(0 && "Unknown instruction operating on pointers\n");
         }
 
-        // the pointer operand is same as pointer origin, don't add to pointerOrigMap
-        if (ptr == pointer) continue;
+        // the pointer operand is same as pointer origin, don't add to pointerOrigMap.
+        // A pointer can also be the value that is written
+        if (ptr == pointer || work != pointer) continue;
 
         // load/store/atomic instruction, we have reached the end, stop further traversing
         PtrOrigMapIter ptrIter = pointerOrigMap.find(pointer);
@@ -2738,7 +2739,6 @@ void GenWriter::regAllocateCallInst(CallInst &I) {
   case GEN_OCL_SUB_GROUP_SCAN_INCLUSIVE_ADD:
   case GEN_OCL_SUB_GROUP_SCAN_INCLUSIVE_MAX:
   case GEN_OCL_SUB_GROUP_SCAN_INCLUSIVE_MIN:
-  case GEN_OCL_LRP:
   case GEN_OCL_SUB_GROUP_BLOCK_READ_UI_MEM:
   case GEN_OCL_SUB_GROUP_BLOCK_READ_UI_MEM2:
   case GEN_OCL_SUB_GROUP_BLOCK_READ_UI_MEM4:
@@ -3854,6 +3854,7 @@ void GenWriter::emitCallInst(CallInst &I) {
 
       case GEN_OCL_PRINTF: {
         ir::PrintfSet::PrintfFmt *fmt = getPrintfInfo(&I);
+        ctx.LOADI(ir::TYPE_U32, getRegister(&I), ctx.newImmediate(ir::Immediate(fmt ? 0u : ~0u)));
         if (fmt == NULL) break;
 
         ctx.getFunction().getPrintfSet()->append(printfNum, *fmt);
@@ -3898,7 +3899,7 @@ void GenWriter::emitCallInst(CallInst &I) {
           tuple = ctx.arrayTuple(&tupleData[0], realArgNum);
           typeTuple = ctx.arrayTypeTuple(&tupleTypeData[0], realArgNum);
         }
-        ctx.PRINTF(getRegister(&I), tuple, typeTuple, realArgNum, printfBti, printfNum);
+        ctx.PRINTF(ctx.reg(ir::FAMILY_DWORD), tuple, typeTuple, realArgNum, printfBti, printfNum);
         printfNum++;
         break;
       }
@@ -3945,17 +3946,6 @@ void GenWriter::emitCallInst(CallInst &I) {
       case GEN_OCL_SUB_GROUP_SCAN_INCLUSIVE_ADD: this->emitSubGroupInst(I, ir::WORKGROUP_OP_INCLUSIVE_ADD); break;
       case GEN_OCL_SUB_GROUP_SCAN_INCLUSIVE_MAX: this->emitSubGroupInst(I, ir::WORKGROUP_OP_INCLUSIVE_MAX); break;
       case GEN_OCL_SUB_GROUP_SCAN_INCLUSIVE_MIN: this->emitSubGroupInst(I, ir::WORKGROUP_OP_INCLUSIVE_MIN); break;
-      case GEN_OCL_LRP: {
-        const ir::Register dst = this->getRegister(&I);
-
-        const ir::Register src0 = this->getRegister(*(AI++));
-
-        const ir::Register src1 = this->getRegister(*(AI++));
-
-        const ir::Register src2 = this->getRegister(*(AI++));
-        ctx.LRP(ir::TYPE_FLOAT, dst, src0, src1, src2);
-        break;
-      }
       case GEN_OCL_SUB_GROUP_BLOCK_READ_UI_MEM: this->emitBlockReadWriteMemInst(I, false, 1); break;
       case GEN_OCL_SUB_GROUP_BLOCK_READ_UI_MEM2: this->emitBlockReadWriteMemInst(I, false, 2); break;
       case GEN_OCL_SUB_GROUP_BLOCK_READ_UI_MEM4: this->emitBlockReadWriteMemInst(I, false, 4); break;

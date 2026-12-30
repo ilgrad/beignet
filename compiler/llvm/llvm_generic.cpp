@@ -159,7 +159,8 @@ static bool findSpaces(Module &module) {
       const unsigned space = getUnderlyingObject(pointer)->getType()->getPointerAddressSpace();
       Value *result = B.getInt32(space);
       if (space == GENERIC) {
-        Value *bits = B.CreatePtrToInt(pointer, B.getInt32Ty());
+        // LLVM would compare pointers instead of numbers and then forget their kind
+        Value *bits = pointerBits(B, pointer);
         result = B.CreateSelect(B.CreateICmpUGE(bits, B.getInt32(localTag)), B.getInt32(LOCAL),
                                 B.CreateZExt(B.CreateICmpSGE(bits, B.getInt32(0)), B.getInt32Ty()));
       }
@@ -254,6 +255,31 @@ void replaceVariables(Module &module, const ir::Unit &unit) {
   }
 }
 
+/* Clang copies volatile arguments to private memory, twice in kernels. Nobody else can change this memory, so as long
+ * as the kernel only reads them they are like other arguments. Large lists of them need too many registers. */
+static bool simplifyVolatileArguments(Function &function) {
+  bool changed = false;
+  for (Instruction &inst : function.getEntryBlock()) {
+    if (!isa<AllocaInst>(inst)) continue;
+    int stores = 0;
+    const bool simple = all_of(inst.users(), [&](User *user) {
+      if (isa<LoadInst>(user)) return true;
+      const auto *store = dyn_cast<StoreInst>(user);
+      if (!store || store->getPointerOperand() != &inst) return false;
+      const Value *value = store->getValueOperand();
+      while (isa<CastInst, ShuffleVectorInst>(value)) value = cast<Instruction>(value)->getOperand(0);
+      return isa<Argument>(value) && ++stores == 1;
+    });
+    if (!simple || stores == 0) continue;
+    for (User *user : inst.users()) {
+      if (auto *load = dyn_cast<LoadInst>(user)) load->setVolatile(false);
+      if (auto *store = dyn_cast<StoreInst>(user)) store->setVolatile(false);
+    }
+    changed = true;
+  }
+  return changed;
+}
+
 /*! Before the optimizations */
 class PreparePass : public ModulePass {
 public:
@@ -263,8 +289,11 @@ public:
   bool runOnModule(Module &module) override {
     bool changed = findSpaces(module);
     changed |= expandGenericCopies(module);
-    for (Function &function : module)
-      if (!function.isDeclaration()) changed |= splitAggregates(function);
+    for (Function &function : module) {
+      if (function.isDeclaration()) continue;
+      changed |= simplifyVolatileArguments(function);
+      changed |= splitAggregates(function);
+    }
     return changed;
   }
 };
@@ -300,6 +329,13 @@ public:
           store->setOperand(0, pointerBits(B, store->getValueOperand()));
           changed = true;
         }
+      } else if (auto *call = dyn_cast<CallInst>(insn);
+                 call && call->arg_size() == 1 && isGeneric(call->getArgOperand(0)->getType())) {
+        // pointerBits() of findSpaces(). The number is known now
+        IRBuilder<> B(call);
+        call->replaceAllUsesWith(B.CreatePtrToInt(call->getArgOperand(0), call->getType()));
+        call->eraseFromParent();
+        changed = true;
       } else if (insn->getType()->isPointerTy() && insn->getType()->getPointerAddressSpace() == GLOBAL)
         changed |= findBuffer(*insn);
     }

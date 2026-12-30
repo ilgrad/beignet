@@ -777,8 +777,11 @@ OVERLOADABLE double normalize(double x) { return sign(x); }
   OVERLOADABLE TYPE normalize(TYPE x) { \
     const double m = largest(x); \
     if (m == 0) return x; \
-    x = m == INFINITE ? select(0 * x, copysign((TYPE)1, x), isinf(x)) : x * range_factor(m); \
-    return x * rsqrt(dot(x, x)); \
+    if (m == INFINITE) x = select(0 * x, copysign((TYPE)1, x), isinf(x)); \
+    const double factor = m == INFINITE ? 1 : range_factor(m); \
+    const TYPE y = x * factor; \
+    const double r = rsqrt(dot(y, y)); \
+    return factor < 1 ? x * r * factor : y * r; /* x * factor loses the bits of small parts */ \
   }
 DEF(double2)
 DEF(double3)

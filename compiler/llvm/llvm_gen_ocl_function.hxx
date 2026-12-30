@@ -267,7 +267,6 @@ DECL_LLVM_GEN_FUNCTION(SUB_GROUP_BLOCK_WRITE_UC_IMAGE8, __gen_ocl_sub_group_bloc
 DECL_LLVM_GEN_FUNCTION(SUB_GROUP_BLOCK_WRITE_UC_IMAGE16, __gen_ocl_sub_group_block_write_uc_image16)
 // common function
 // common function
-DECL_LLVM_GEN_FUNCTION(LRP, __gen_ocl_lrp)
 
 // sampler helper functions
 DECL_LLVM_GEN_FUNCTION(SAMPLER_TO_INT, __gen_ocl_sampler_to_int)

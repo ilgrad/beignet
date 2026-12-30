@@ -48,7 +48,7 @@ void Gen75Encoder::setHeader(GenNativeInstruction *insn) {
   gen7_insn->header.quarter_control = this->curr.quarterControl;
   gen7_insn->bits1.ia1.nib_ctrl = this->curr.nibControl;
   gen7_insn->header.mask_control = this->curr.noMask;
-  if (insn->header.opcode == GEN_OPCODE_MAD || insn->header.opcode == GEN_OPCODE_LRP) {
+  if (insn->header.opcode == GEN_OPCODE_MAD) {
     gen7_insn->bits1.da3src.flag_reg_nr = this->curr.flag;
     gen7_insn->bits1.da3src.flag_sub_reg_nr = this->curr.subFlag;
   } else {

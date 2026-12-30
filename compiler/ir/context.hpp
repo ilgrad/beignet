@@ -112,7 +112,6 @@ public:
   DECL_THREE_SRC_INSN(SEL);
   DECL_THREE_SRC_INSN(I64MADSAT);
   DECL_THREE_SRC_INSN(MAD);
-  DECL_THREE_SRC_INSN(LRP);
 #undef DECL_THREE_SRC_INSN
 
   /*! For all nullary functions */

@@ -65,3 +65,17 @@ void test_printf_4(void) {
 }
 
 MAKE_UTEST_FROM_FUNCTION(test_printf_4)
+
+static void test_printf_result(void) {
+  cl_int result = 1;
+  OCL_CALL(cl_kernel_from_source,
+           "kernel void f(global int *o) { *o = printf(\"%d items\\n\", (int)get_global_size(0)); }", "f");
+  OCL_CREATE_BUFFER(buf[0], CL_MEM_COPY_HOST_PTR, sizeof(result), &result);
+  OCL_SET_ARG(0, sizeof(cl_mem), &buf[0]);
+  globals[0] = locals[0] = 1;
+  OCL_NDRANGE(1);
+  OCL_CALL(clEnqueueReadBuffer, queue, buf[0], CL_TRUE, 0, sizeof(result), &result, 0, NULL, NULL);
+  OCL_ASSERT(result == 0);
+}
+
+MAKE_UTEST_FROM_FUNCTION(test_printf_result)

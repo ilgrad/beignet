@@ -38,6 +38,7 @@
 #include "llvm/ADT/StringMap.h"
 #include "llvm/Demangle/Demangle.h"
 #include "llvm/IR/NoFolder.h"
+#include "llvm/Transforms/Utils/LoopUtils.h"
 
 using namespace llvm;
 using namespace llvm::PatternMatch;
@@ -428,6 +429,17 @@ class LowerUnaryOps : public FunctionPass {
       }
       return a;
     }
+    case Intrinsic::vector_reduce_add:
+    case Intrinsic::vector_reduce_mul:
+    case Intrinsic::vector_reduce_and:
+    case Intrinsic::vector_reduce_or:
+    case Intrinsic::vector_reduce_xor: { // clang forms them in our library
+      const auto opcode = Instruction::BinaryOps(getArithmeticReductionInstruction(II->getIntrinsicID()));
+      Value *r = B.CreateExtractElement(a, uint64_t(0));
+      for (unsigned i = 1; i < cast<FixedVectorType>(a->getType())->getNumElements(); ++i)
+        r = B.CreateBinOp(opcode, r, B.CreateExtractElement(a, i));
+      return r;
+    }
     case Intrinsic::nearbyint:
     case Intrinsic::roundeven: return B.CreateUnaryIntrinsic(Intrinsic::rint, a);
     case Intrinsic::is_fpclass: return lowerFPClass(B, a, (FPClassTest)cast<ConstantInt>(b)->getZExtValue());
@@ -508,6 +520,11 @@ public:
           case Intrinsic::ucmp:
           case Intrinsic::bitreverse:
           case Intrinsic::is_fpclass:
+          case Intrinsic::vector_reduce_add:
+          case Intrinsic::vector_reduce_mul:
+          case Intrinsic::vector_reduce_and:
+          case Intrinsic::vector_reduce_or:
+          case Intrinsic::vector_reduce_xor:
           case Intrinsic::nearbyint:
           case Intrinsic::roundeven: worklist.push_back(&I); break;
           case Intrinsic::ctpop:

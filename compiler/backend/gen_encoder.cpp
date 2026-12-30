@@ -693,7 +693,6 @@ ALU2(ASR)
 ALU1(LZD)
 ALU2(MACH)
 ALU3(MAD)
-ALU3(LRP)
 ALU1(BFREV)
 
 void GenEncoder::SUBB(GenRegister dest, GenRegister src0, GenRegister src1) {

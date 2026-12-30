@@ -46,6 +46,7 @@
 
 /* Clang does not know these. It defines the others from the list in compiler/CMakeLists.txt */
 #define cl_khr_icd 1
+#define cl_khr_subgroups 1
 #define cl_khr_gl_sharing 1
 #define cl_khr_spir 1
 #define cl_intel_planar_yuv 1

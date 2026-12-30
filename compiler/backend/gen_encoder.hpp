@@ -119,7 +119,6 @@ public:
   ALU2(MACH)
   ALU1(LZD)
   ALU3(MAD)
-  ALU3(LRP)
   ALU1(BFREV)
 #undef ALU1
 #undef ALU2

@@ -146,15 +146,15 @@ ir::Type getIRType(uint32_t genType) {
   }
 }
 
-uint32_t getGenCompare(ir::Opcode opcode, bool inverse = false) {
+uint32_t getGenCompare(ir::Opcode opcode, bool swapped = false) {
   using namespace ir;
   switch (opcode) {
-  case OP_LE: return (!inverse) ? GEN_CONDITIONAL_LE : GEN_CONDITIONAL_G;
-  case OP_LT: return (!inverse) ? GEN_CONDITIONAL_L : GEN_CONDITIONAL_GE;
-  case OP_GE: return (!inverse) ? GEN_CONDITIONAL_GE : GEN_CONDITIONAL_L;
-  case OP_GT: return (!inverse) ? GEN_CONDITIONAL_G : GEN_CONDITIONAL_LE;
-  case OP_EQ: return (!inverse) ? GEN_CONDITIONAL_EQ : GEN_CONDITIONAL_NEQ;
-  case OP_NE: return (!inverse) ? GEN_CONDITIONAL_NEQ : GEN_CONDITIONAL_EQ;
+  case OP_LE: return (!swapped) ? GEN_CONDITIONAL_LE : GEN_CONDITIONAL_GE;
+  case OP_LT: return (!swapped) ? GEN_CONDITIONAL_L : GEN_CONDITIONAL_G;
+  case OP_GE: return (!swapped) ? GEN_CONDITIONAL_GE : GEN_CONDITIONAL_LE;
+  case OP_GT: return (!swapped) ? GEN_CONDITIONAL_G : GEN_CONDITIONAL_L;
+  case OP_EQ: return GEN_CONDITIONAL_EQ;
+  case OP_NE: return GEN_CONDITIONAL_NEQ;
   default: NOT_SUPPORTED; return 0u;
   };
 }
@@ -223,7 +223,7 @@ bool SelectionInstruction::isNative(void) const {
          this->opcode == SEL_OP_SHR || this->opcode == SEL_OP_SHL || this->opcode == SEL_OP_ASR ||
          this->opcode == SEL_OP_SEL || this->opcode == SEL_OP_ADD || this->opcode == SEL_OP_MUL ||
          this->opcode == SEL_OP_FBH || this->opcode == SEL_OP_FBL || this->opcode == SEL_OP_MACH ||
-         this->opcode == SEL_OP_MATH || this->opcode == SEL_OP_LRP || /* ALU3 */
+         this->opcode == SEL_OP_MATH || /* ALU3 */
          this->opcode == SEL_OP_MAD;
 }
 
@@ -502,8 +502,8 @@ public:
   ALU1(F32TO16)
   ALU1WithTemp(BSWAP) ALU2(SEL) ALU2(SEL_INT64) ALU1(NOT) ALU2(AND) ALU2(OR) ALU2(XOR) ALU2(I64AND) ALU2(I64OR)
       ALU2(I64XOR) ALU2(SHR) ALU2(SHL) ALU2(ASR) ALU2(ADD) ALU2WithTemp(I64ADD) ALU2WithTemp(I64SUB) ALU2(MUL)
-          ALU1(RNDD) ALU1(RNDU) ALU2(MACH) ALU1(LZD) ALU3(MAD) ALU3(LRP) ALU2WithTemp(MUL_HI) ALU1(FBH) ALU1(FBL)
-              ALU1(CBIT) ALU2WithTemp(HADD) ALU2WithTemp(RHADD) ALU2(UPSAMPLE_LONG) ALU1WithTemp(CONVI_TO_I64)
+          ALU1(RNDD) ALU1(RNDU) ALU2(MACH) ALU1(LZD) ALU3(MAD) ALU2WithTemp(MUL_HI) ALU1(FBH) ALU1(FBL) ALU1(CBIT)
+              ALU2WithTemp(HADD) ALU2WithTemp(RHADD) ALU2(UPSAMPLE_LONG) ALU1WithTemp(CONVI_TO_I64)
                   ALU1WithTemp(CONVF_TO_I64) ALU1(CONVI64_TO_I) I64Shift(I64SHL) I64Shift(I64SHR) I64Shift(I64ASR)
                       ALU1(BFREV)
 #undef ALU1
@@ -2984,13 +2984,13 @@ public:
     // OK, we merge the instructions
     const ir::CompareInstruction &cmpInsn = cast<CompareInstruction>(cmp->insn);
     const ir::Opcode opcode = cmpInsn.getOpcode();
-    if (opcode == OP_ORD) return false;
+    if (opcode == OP_ORD || opcode == OP_EQ || opcode == OP_NE) return false;
     GenRegister src0, src1;
     const ir::Type type = cmpInsn.getType();
-    bool inverse = false;
-    sel.getSrcGenRegImm(*cmp, src0, src1, type, inverse);
+    bool swapped = false;
+    sel.getSrcGenRegImm(*cmp, src0, src1, type, swapped);
 
-    const uint32_t genCmp = getGenCompare(opcode, inverse);
+    const uint32_t genCmp = getGenCompare(opcode, false); // a minimum stays a minimum if its sources change places
     sel.push();
     if (sel.isScalarReg(insn.getDst(0)) == true) {
       sel.curr.execWidth = 1;
@@ -3945,7 +3945,7 @@ public:
 
     // Look for immediate values for the right source
     GenRegister src0, src1;
-    bool inverseCmp = false;
+    bool swapped = false;
     if (type == TYPE_DOUBLE) {
       // The result of the hardware is all ones or zero in place of a double.
       src0 = sel.selReg(insn.getSrc(0), type);
@@ -3964,7 +3964,7 @@ public:
       tmpDst = GenRegister::retype(GenRegister::null(), GEN_TYPE_F);
       markAllChildren(dag);
     } else
-      sel.getSrcGenRegImm(dag, src0, src1, type, inverseCmp);
+      sel.getSrcGenRegImm(dag, src0, src1, type, swapped);
     sel.push();
     if (sel.isScalarReg(dst)) sel.curr.noMask = 1;
     sel.curr.physicalFlag = 0;
@@ -3978,7 +3978,7 @@ public:
       GenRegister tmp[3];
       for (int i = 0; i < 3; i++) tmp[i] = sel.selReg(sel.reg(FAMILY_DWORD));
       sel.curr.flagGen = 1;
-      sel.I64CMP(getGenCompare(opcode, inverseCmp), src0, src1, tmp);
+      sel.I64CMP(getGenCompare(opcode, swapped), src0, src1, tmp);
     } else if (opcode == OP_ORD) {
       sel.push();
       sel.CMP(GEN_CONDITIONAL_EQ, src0, src0, tmpDst);
@@ -3998,7 +3998,7 @@ public:
         sel.curr.flagGen = needStoreBool;
         tmpDst = GenRegister::retype(GenRegister::null(), GEN_TYPE_UW);
       }
-      sel.CMP(getGenCompare(opcode, inverseCmp), src0, src1, tmpDst);
+      sel.CMP(getGenCompare(opcode, swapped), src0, src1, tmpDst);
     }
     sel.pop();
     return true;
@@ -4547,10 +4547,6 @@ DECL_PATTERN(TernaryInstruction) {
       else
         sel.MAD(dst, src2, src0, src1);
       sel.pop();
-      break;
-    }
-    case OP_LRP: {
-      sel.LRP(dst, src0, src1, src2);
       break;
     }
     default: NOT_IMPLEMENTED;
