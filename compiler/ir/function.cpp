@@ -257,6 +257,16 @@ void Function::computeCFG(void) {
   });
 }
 
+void Function::recordFlow(void) {
+  this->foreachBlock([](BasicBlock &bb) {
+    bb.flow.assign(bb.successors.begin(), bb.successors.end());
+    bb.foreach([&bb](const Instruction &insn) {
+      if (insn.getOpcode() == OP_BRA && cast<BranchInstruction>(insn).isPredicated())
+        bb.flowCondition = cast<BranchInstruction>(insn).getPredicateIndex();
+    });
+  });
+}
+
 void Function::outputCFG(void) {
   std::string fileName = getName() + std::string(".dot");
   ::FILE *fp = fopen(fileName.c_str(), "w");

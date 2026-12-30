@@ -22,6 +22,7 @@
  * \author Benjamin Segovia <benjamin.segovia@intel.com>
  */
 #include "ir/liveness.hpp"
+#include "ir/uniform.hpp"
 #include <sstream>
 
 namespace gbe {
@@ -50,51 +51,12 @@ Liveness::Liveness(Function &fn, bool isInGenBackend) : fn(fn) {
   // Only in Gen backend we need to take care of extra live out analysis.
   if (isInGenBackend) {
     this->computeExtraLiveInOut(extentRegs);
-    // analyze uniform values. The extentRegs contains all the values which is
-    // defined in a loop and use out-of-loop which could not be a uniform. The reason
-    // is that when it reenter the second time, it may active different lanes. So
-    // reenter many times may cause it has different values in different lanes.
-    this->analyzeUniform(&extentRegs);
+    findUniformRegisters(fn, extentRegs);
   }
 }
 
 Liveness::~Liveness(void) {
   for (auto &pair : liveness) delete pair.second;
-}
-
-void Liveness::analyzeUniform(set<Register> *extentRegs) {
-  fn.foreachBlock([this, extentRegs](const BasicBlock &bb) {
-    const_cast<BasicBlock &>(bb).foreach([this, extentRegs](const Instruction &insn) {
-      const uint32_t srcNum = insn.getSrcNum();
-      const uint32_t dstNum = insn.getDstNum();
-      bool uniform = true;
-
-      //do not change dst uniform for simd id
-      if (insn.getOpcode() == ir::OP_SIMD_ID) uniform = false;
-
-      // do not change dst uniform for block read
-      if ((insn.getOpcode() == ir::OP_LOAD && ir::cast<ir::LoadInstruction>(insn).isBlock()) ||
-          insn.getOpcode() == ir::OP_MBREAD)
-        uniform = false;
-
-      for (uint32_t srcID = 0; srcID < srcNum; ++srcID) {
-        const Register reg = insn.getSrc(srcID);
-        if (!fn.isUniformRegister(reg)) uniform = false;
-      }
-
-      // A destination is a killed value
-      for (uint32_t dstID = 0; dstID < dstNum; ++dstID) {
-        const Register reg = insn.getDst(dstID);
-        int opCode = insn.getOpcode();
-        // FIXME, ADDSAT and uniform vector should be supported.
-        if (uniform && fn.getRegisterFamily(reg) != ir::FAMILY_QWORD &&
-            !insn.getParent()->definedPhiRegs.contains(reg) && opCode != ir::OP_ATOMIC && opCode != ir::OP_MUL_HI &&
-            opCode != ir::OP_HADD && opCode != ir::OP_RHADD && opCode != ir::OP_READ_ARF && opCode != ir::OP_ADDSAT &&
-            (dstNum == 1 || insn.getOpcode() != ir::OP_LOAD) && !extentRegs->contains(reg))
-          fn.setRegisterUniform(reg, true);
-      }
-    });
-  });
 }
 
 void Liveness::initBlock(const BasicBlock &bb) {

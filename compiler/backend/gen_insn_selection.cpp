@@ -3277,12 +3277,26 @@ public:
        * property should only need be taken care when the value is UNIFORM, if the
        * value is not uniform, just do things under predication or mask */
     bool isUniform = sel.isScalarReg(dst[0].reg());
+    const GenRegister bti = sel.surfaceOf(insn);
     sel.push();
     if (isUniform) {
       sel.curr.noMask = 1;
       sel.curr.predicate = GEN_PREDICATE_NONE;
     }
-    sel.UNTYPED_READ(addr, dst.data(), valueNum, sel.surfaceOf(insn), sel.getBTITemps(insn.getAddressMode()));
+    if (isUniform && bti.file == GEN_IMMEDIATE_VALUE) {
+      // The smallest message has 8 lanes, all read the same
+      sel.curr.execWidth = 8;
+      const GenRegister addr8 = GenRegister::ud8grf(sel.reg(FAMILY_REG));
+      vector<GenRegister> tmp;
+      for (uint32_t i = 0; i < valueNum; ++i) tmp.push_back(GenRegister::ud8grf(sel.reg(FAMILY_REG)));
+      sel.MOV(addr8, GenRegister::retype(addr, GEN_TYPE_UD));
+      sel.UNTYPED_READ(addr8, tmp.data(), valueNum, bti, vector<GenRegister>());
+      sel.curr.execWidth = 1;
+      for (uint32_t i = 0; i < valueNum; ++i) sel.MOV(dst[i], GenRegister::toUniform(tmp[i], GEN_TYPE_UD));
+      sel.pop();
+      return;
+    }
+    sel.UNTYPED_READ(addr, dst.data(), valueNum, bti, sel.getBTITemps(insn.getAddressMode()));
     sel.pop();
   }
 
@@ -5146,6 +5160,11 @@ public:
     }
   }
 
+  /*! Did this block write the condition for all lanes? A comparison does it also if the condition is scalar. */
+  static bool inFlag(const Selection::Opaque &sel, const SelectionDAG &dag, ir::Register pred) {
+    return dag.child[0] && (!sel.isScalarReg(pred) || dag.child[0]->insn.isMemberOf<ir::CompareInstruction>());
+  }
+
   INLINE bool emit(Selection::Opaque &sel, SelectionDAG &dag) const {
     using namespace ir;
     const ir::BranchInstruction &insn = cast<BranchInstruction>(dag.insn);
@@ -5179,7 +5198,7 @@ public:
       sel.curr.physicalFlag = 0;
       sel.curr.flagIndex = (uint64_t)pred;
       // a condition from this block may still be in its flag register
-      sel.curr.externFlag = !OCL_OPTIMIZE_BRANCH_FLAG || dag.child[0] == NULL || sel.isScalarReg(pred);
+      sel.curr.externFlag = !OCL_OPTIMIZE_BRANCH_FLAG || !this->inFlag(sel, dag, pred);
       sel.curr.inversePredicate = insn.getInversePredicated();
       sel.curr.predicate = GEN_PREDICATE_NORMAL;
       sel.IF(GenRegister::immd(0), jip, uip);
@@ -5202,7 +5221,7 @@ public:
       sel.curr.physicalFlag = 0;
       sel.curr.flagIndex = (uint64_t)pred;
       // a condition from this block may still be in its flag register
-      sel.curr.externFlag = !OCL_OPTIMIZE_BRANCH_FLAG || dag.child[0] == NULL || sel.isScalarReg(pred);
+      sel.curr.externFlag = !OCL_OPTIMIZE_BRANCH_FLAG || !this->inFlag(sel, dag, pred);
       sel.curr.inversePredicate = insn.getInversePredicated();
       sel.curr.predicate = GEN_PREDICATE_NORMAL;
       sel.WHILE(GenRegister::immd(0), jip);

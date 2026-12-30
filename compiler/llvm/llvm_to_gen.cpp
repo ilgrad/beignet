@@ -246,6 +246,7 @@ bool llvmToGen(ir::Unit &unit, Module &module, bool optimize, bool strictMath, s
   }
 
   for (const auto &[name, function] : unit.getFunctionSet()) {
+    function->recordFlow();
     if (unit.getStructurize()) ir::CFGStructurizer(function).StructurizeBlocks();
     if (OCL_OUTPUT_CFG_GEN_IR) function->outputCFG();
   }

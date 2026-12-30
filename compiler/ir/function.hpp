@@ -78,6 +78,10 @@ public:
   }
   set<Register> undefPhiRegs;
   set<Register> definedPhiRegs;
+  /* The successors and the condition of the branch to them before the
+     * structurizer adds jumps, see Function::recordFlow() */
+  vector<BasicBlock *> flow;
+  Register flowCondition;
   /* these three are used by structure transforming */
 public:
   /* if needEndif is true, it means that this bb is the exit of an
@@ -378,6 +382,8 @@ public:
   LabelIndex newLabel(void);
   /*! Create the control flow graph */
   void computeCFG(void);
+  /*! Keep the control flow graph for findUniformRegisters() */
+  void recordFlow(void);
   /*! Sort labels in increasing orders (top block has the smallest label) */
   void sortLabels(void);
   /*! Number of registers in the register file */

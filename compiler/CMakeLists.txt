@@ -108,6 +108,7 @@ add_library(beignet_compiler STATIC
   ir/sampler.cpp
   ir/structurizer.cpp
   ir/type.cpp
+  ir/uniform.cpp
   ir/unit.cpp
   ir/value.cpp
   sys/cvar.cpp
