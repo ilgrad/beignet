@@ -1455,7 +1455,8 @@ cl_int cl_mem_record_map_mem(cl_mem mem, void *ptr, void **mem_ptr, size_t offse
     sub_offset = buffer->sub_offset;
   }
 
-  ptr = (char *)ptr + offset + sub_offset;
+  /* The rows of an image are at other distances in the memory of the host, its offset is not for "ptr" */
+  if (!(origin && mem->flags & CL_MEM_USE_HOST_PTR)) ptr = (char *)ptr + offset + sub_offset;
   if (mem->flags & CL_MEM_USE_HOST_PTR) {
     assert(mem->host_ptr);
     //only calc ptr here, will do memcpy in enqueue

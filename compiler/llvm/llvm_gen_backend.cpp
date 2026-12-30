@@ -2384,7 +2384,7 @@ void GenWriter::emitCastInst(CastInst &I) {
       ctx.CVT(dstType, srcType, dst, src);
     }
   } break;
-  default: NOT_SUPPORTED;
+  default: reportUnsupported(I);
   }
 }
 

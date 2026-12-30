@@ -214,6 +214,9 @@ def test_map(t, f):
             host[:, :s[2] * f.bytes] = np.ascontiguousarray(a).view(np.uint8).reshape(s[1], -1)
             im = cl.Image(ctx, cl.mem_flags.READ_WRITE | flag, f.f, desc=desc(t, s, None, pitch if t == "2d" else 0), hostbuf=host)
             report("image from host memory" + name, *same(read_all(t, f, im, s), f.decode(a).astype(f.vec), 3e-7))
+            o, r, sl = box(s); m, _, row, _ = cl.enqueue_map_image(q, im, cl.map_flags.READ | cl.map_flags.WRITE, o[::-1], reg(t, r), (1,), np.uint8)
+            new, b = f.random(r), a.copy(); np.lib.stride_tricks.as_strided(m, r + (f.bytes,), (0, row, f.bytes, 1))[...] = np.ascontiguousarray(new).view(np.uint8).reshape(r + (f.bytes,))
+            m.base.release(q); b[sl] = new; report("map image from host memory" + name, *same(read_all(t, f, im, s), f.decode(b).astype(f.vec), 3e-7))
     # a 2d image on a buffer
     if t == "2d" and "cl_khr_image2d_from_buffer" in dev.extensions:   # any whole number of pixels is a pitch in beignet
         pitch = (s[2] + int(rng.integers(0, 3))) * f.bytes

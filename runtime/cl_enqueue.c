@@ -388,9 +388,8 @@ static cl_int cl_enqueue_unmap_mem_object(enqueue_data *data, cl_int status) {
       else
         row_pitch = image->row_pitch;
       if (!memobj->is_userptr)
-        //v_ptr have added offset, host_ptr have not added offset.
         cl_mem_copy_image_region(origin, region, v_ptr, row_pitch, image->slice_pitch, memobj->host_ptr,
-                                 image->host_row_pitch, image->host_slice_pitch, image, CL_FALSE, CL_TRUE);
+                                 image->host_row_pitch, image->host_slice_pitch, image, CL_TRUE, CL_TRUE);
     }
   } else {
     assert(v_ptr == mapped_ptr);

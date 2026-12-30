@@ -16,7 +16,7 @@ compared bit by bit with the same code compiled by gcc. Most of these bugs are a
 |---|---|---|
 | Random programs, all types (`fuzz-types.py`) | 58 of 190 | 0 of 1,042 |
 | Random programs, uint and ulong (`fuzz.py`) | 22 of 141 | 0 of 987 |
-| Images (`check-images.py`) | 206 of 4,052 | 0 of 4,494 |
+| Images (`check-images.py`) | 206 of 4,052 | 0 of 4,594 |
 | Integer operations (`check-single-ops.py`) | 17 of 451 | 0 of 451 |
 | Math functions (`check-math.py`) | 3 of 168 | 0 of 168 |
 
@@ -73,6 +73,9 @@ rows compare the LLVM 14 version. Its image checks are fewer because a failed co
 | Vectors and compiler | Kernels with 50 or more `volatile` arguments did not compile | Each argument went through private memory twice, with all of the values in registers at the same time |
 | Vectors and compiler | `any()` and `all()` of vectors and `dot()` of integer vectors did not compile or crashed the compiler | Clang makes `llvm.vector.reduce` out of them in our library, nothing lowered it |
 | Vectors and compiler | Writing an address, `out[i] = (uint)&x`, could write to the wrong memory | The analysis of pointers took the value that is written for the place where it goes |
+| Vectors and compiler | Functions with `DontInline` in SPIR-V programs stopped the application | Calls can not stay in a kernel, the attribute was obeyed all the same |
+| Vectors and compiler | The difference of two pointers could be a value of another register | The new LLVM cast `ptrtoaddr` was not known and gave no message |
+| Vectors and compiler | `prefetch` of `double` and annotated members of structs did not compile | They were left out |
 | Vectors and compiler | Comparisons with the constant on the left could be wrong, `0 != x` became `x == 0` | The condition was negated instead of mirrored when the operands changed places |
 | Vectors and compiler | `to_global()`, `get_fence()` and comparisons of generic pointers could be wrong | LLVM moved the test for the kind of memory to a pointer that does not have this information |
 | Vectors and compiler | Reads and writes at constant offsets could go to a wrong place | The step that removes copies took the constant 48 for the register with the number 48 |
@@ -93,6 +96,7 @@ rows compare the LLVM 14 version. Its image checks are fewer because a failed co
 | Images | Coordinates just below 0 read a pixel instead of the border | The sampler rounds to 1/256 of a pixel |
 | Images | `image1d_buffer_t` had a wrong width, and failed on a part of a large buffer | The width of the whole buffer, rounded up, was used |
 | Images | 1D images and arrays could not be copied to and from buffers | There were only kernels for 2D and 3D images |
+| Images | Mapped images in memory of the application were written back to the wrong rows | The row length of the application was used for the graphics memory |
 | Images | `clCreateImage2D` and `clCreateImage3D` crashed without a format, images from buffers ignored its access flags | They were not checked |
 | Runtime | `clFlush` never returned | It waited for commands that wait for an event of the program itself |
 | Runtime | A kernel in a queue without order was complete too early | Its event covered only the last part if the size is no multiple of the group size |
@@ -107,6 +111,7 @@ rows compare the LLVM 14 version. Its image checks are fewer because a failed co
 | Runtime | `clBuildProgram` with a wrong option or a missing function said nothing | The messages of the compiler were lost |
 | Runtime | The callback of a failed build was never called, options of a linked program were not reported | They were left out |
 | Runtime | `printf` returned a random number | Its result was never written |
+| Runtime | `printf` in programs from SPIR-V printed nothing | The format string was not marked as constant |
 | Runtime | A program that was not built yet had 0 kernels instead of an error | Its state was not checked |
 | Runtime | `cl_khr_subgroups` was in the list of extensions, but had no macro | It was left out |
 | Runtime | `printf` lost memory and blocked the queue | Its memory was not released, and the call waited for the end of the kernel |

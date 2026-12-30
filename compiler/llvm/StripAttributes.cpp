@@ -100,6 +100,8 @@ bool StripAttributes::runOnFunction(Function &Func) {
   Denormals.addDenormalFPEnvAttr(DenormalFPEnv(DenormalMode::getIEEE(), DenormalMode::getPreserveSign()));
   Func.addFnAttrs(Denormals);
   if (!gbe::isKernelFunction(Func)) {
+    Func.removeFnAttr(Attribute::NoInline); // there are no calls
+    Func.removeFnAttr(Attribute::OptimizeNone);
     Func.addFnAttr(Attribute::AlwaysInline);
     if (lastTime || (Func.getName().find("__gen_mem") == std::string::npos))
       // Memcpy and memset functions could be deleted at last inline.
@@ -108,7 +110,10 @@ bool StripAttributes::runOnFunction(Function &Func) {
   }
 
   for (Instruction &I : instructions(Func))
-    if (auto *call = dyn_cast<CallBase>(&I)) call->setCallingConv(CallingConv::C);
+    if (auto *call = dyn_cast<CallBase>(&I)) {
+      call->setCallingConv(CallingConv::C);
+      call->removeFnAttr(Attribute::NoInline);
+    }
 
   return true;
 }

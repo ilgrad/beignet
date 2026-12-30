@@ -301,6 +301,9 @@ if not a.names:           # the forms for vectors must give the same as the one 
         got = run(f"""kernel void t(global const double *X, global double *R) {{ size_t i = get_global_id(0); double{w} v = vload{w}(i, X);
           vstore{w}(shuffle2(v, -v, (ulong{w})({", ".join(map(str, order))})), i, R); }}""", N // w, x, out=w)
         v = x.reshape(-1, w); report(f"shuffle2 double{w}", int((~same(got, np.concatenate([v, -v], 1)[:, order])).sum()))
+    calls = "".join(f"prefetch((global const double{w} *)X, 2); " for w in ("", 2, 3, 4, 8, 16))
+    got = run(f"kernel void t(global const double *X, global double *R) {{ {calls} size_t i = get_global_id(0); R[i] = X[i]; }}", N, x).ravel()
+    report("prefetch", int((~same(got, x)).sum()))
     # Geometric functions, also where the squares are too large or too small
     for w in (2, 3, 4):
         n = 1 << 14; size = np.exp2(rng.integers(-1070, 1020, (n, 1)) * rng.integers(0, 2, (n, 1)).astype(float))

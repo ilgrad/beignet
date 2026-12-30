@@ -353,6 +353,7 @@ class LowerUnaryOps : public FunctionPass {
     Value *a = II->getArgOperand(0);
     Value *b = II->arg_size() > 1 ? II->getArgOperand(1) : nullptr;
     switch (II->getIntrinsicID()) {
+    case Intrinsic::ptr_annotation: return a; // a hint
     case Intrinsic::abs:
       return B.CreateSelect(B.CreateICmpSLT(a, Constant::getNullValue(a->getType())), B.CreateNeg(a), a);
     case Intrinsic::smin: return B.CreateSelect(B.CreateICmpSLT(a, b), a, b);
@@ -498,8 +499,11 @@ public:
         // the whole value. InstCombine forms it from (x & 1) != 0.
         else if (isa<TruncInst>(I) && I.getType()->isIntOrIntVectorTy(1))
           worklist.push_back(&I);
+        else if (I.getOpcode() == Instruction::PtrToAddr)
+          worklist.push_back(&I);
         else if (IntrinsicInst *II = dyn_cast<IntrinsicInst>(&I)) {
           switch (II->getIntrinsicID()) {
+          case Intrinsic::ptr_annotation:
           case Intrinsic::abs:
           case Intrinsic::smin:
           case Intrinsic::smax:
@@ -555,6 +559,9 @@ public:
       Value *repl;
       if (IntrinsicInst *II = dyn_cast<IntrinsicInst>(I)) {
         repl = lowerIntrinsic(II);
+      } else if (I->getOpcode() == Instruction::PtrToAddr) {
+        IRBuilder<> B(I);
+        repl = B.CreatePtrToInt(I->getOperand(0), I->getType());
       } else if (isa<TruncInst>(I)) {
         IRBuilder<> B(I);
         Value *src = I->getOperand(0);
