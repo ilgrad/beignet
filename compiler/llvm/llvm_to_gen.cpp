@@ -117,6 +117,17 @@ private:
 
 static const char *instcombine = "instcombine<no-verify-fixpoint>";
 
+/*! A read of an image needs no test of a sampler that is a constant */
+static void foldConstantSamplers(Function &samplerToInt) {
+  for (User *user : make_early_inc_range(samplerToInt.users())) {
+    CallInst *toInt = cast<CallInst>(user);
+    CallInst *toSampler = dyn_cast<CallInst>(toInt->getArgOperand(0));
+    if (!toSampler || toSampler->getCalledFunction()->getName() != "__translate_sampler_initializer") continue;
+    toInt->replaceAllUsesWith(toSampler->getArgOperand(0));
+    toInt->eraseFromParent();
+  }
+}
+
 static void runModulePass(PassRunner &passes, Module &mod, bool optimize, bool strictMath) {
   const std::string IC = instcombine;
   passes.opt("function(verify,simplifycfg,sroa<modify-cfg>,early-cse,lower-expect)");
@@ -128,8 +139,8 @@ static void runModulePass(PassRunner &passes, Module &mod, bool optimize, bool s
   }
   passes.legacy({createPreparePass(), createIntrinsicLoweringPass()});
   passes.inlineAll();
-  passes.legacy({createStripAttributesPass(false), // Strip unsupported attributes and calling conventions.
-                 createSamplerFixPass()});
+  passes.legacy({createStripAttributesPass(false)}); // Strip unsupported attributes and calling conventions.
+  if (Function *samplerToInt = mod.getFunction("__gen_ocl_sampler_to_int")) foldConstantSamplers(*samplerToInt);
 
   const std::string sroa = optimize ? "sroa<modify-cfg>," : "";
   const std::string gvn = optimize ? "sroa<modify-cfg>,gvn" : "verify";

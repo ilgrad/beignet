@@ -195,17 +195,17 @@ GEN_VALIDATE_ARRAY_INDEX(int, write_only image1d_buffer_t)
 // The work around is to use a LD message instead of normal sample message.
 ///////////////////////////////////////////////////////////////////////////////
 
-bool __gen_ocl_sampler_need_fix(sampler_t);
-bool __gen_ocl_sampler_need_rounding_fix(sampler_t);
+// The compiler replaces it for a sampler that is a constant
+int __gen_ocl_sampler_to_int(sampler_t);
 
 bool __gen_sampler_need_fix(const sampler_t sampler)
 {
-  return __gen_ocl_sampler_need_fix(sampler);
+  return (__gen_ocl_sampler_to_int(sampler) & (__CLK_ADDRESS_MASK | __CLK_FILTER_MASK)) == (CLK_ADDRESS_CLAMP | CLK_FILTER_NEAREST);
 }
 
 bool __gen_sampler_need_rounding_fix(const sampler_t sampler)
 {
-  return __gen_ocl_sampler_need_rounding_fix(sampler);
+  return (__gen_ocl_sampler_to_int(sampler) & CLK_NORMALIZED_COORDS_TRUE) == 0;
 }
 
 // The sampler rounds to 1/256 of a pixel, so that a coordinate just below 0

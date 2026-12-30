@@ -131,7 +131,6 @@ llvm::FunctionPass *createPrintfParserPass(ir::Unit &unit);
 
 /* customized loop unrolling pass. */
 void addCustomLoopUnrollPass(llvm::FunctionPassManager &FPM);
-llvm::FunctionPass *createSamplerFixPass();
 
 /*! The kernels of a module together with all library functions they need.
    *  nullptr and a text in the log if a function does not exist */

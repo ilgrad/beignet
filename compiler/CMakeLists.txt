@@ -71,7 +71,6 @@ add_library(beignet_llvm OBJECT
   llvm/llvm_loadstore_optimization.cpp
   llvm/llvm_passes.cpp
   llvm/llvm_printf_parser.cpp
-  llvm/llvm_sampler_fix.cpp
   llvm/llvm_scalarize.cpp
   llvm/llvm_to_gen.cpp
   llvm/llvm_unroll.cpp)
