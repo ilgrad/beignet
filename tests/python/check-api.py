@@ -157,7 +157,7 @@ def test_events():
             if done: break
             time.sleep(.005)
         check("events: callback", done, [0])
-    oq = cl.CommandQueue(ctx, properties=cl.command_queue_properties.OUT_OF_ORDER_EXEC_MODE_ENABLE); slow = build("kernel void f(global uint *o) { uint i = get_global_id(0), v = i; for (int j = 0; j < 20000; j++) v = v * 3 + 1; o[i] = v ? i + 1 : 1; }").f; o = new(4 * 4099)
+    oq = cl.CommandQueue(ctx, properties=cl.command_queue_properties.OUT_OF_ORDER_EXEC_MODE_ENABLE); slow = build("kernel void f(global uint *o) { uint i = get_global_id(0), v = i; for (int j = 0; j < 20000; j++) v = v * 3 + 1; o[i] = v ? i + 1 : 1; }", "-cl-std=CL3.0" if dev.version >= "OpenCL 3" else "").f; o = new(4 * 4099)
     for n in range(5):
         cl.enqueue_fill_buffer(oq, o, np.uint32(0), 0, 4 * 4099).wait(); slow(oq, (4099,), (16,) if gpu else None, o).wait(); r = np.empty(4099, "u4"); cl.enqueue_copy(oq, r, o); check("events: a kernel with uneven groups is complete", r, np.arange(1, 4100))
     u = cl.UserEvent(ctx); e = p.add(q, (10,), None, b, np.uint8(1), wait_for=[u]); u.set_status(-5); raises("events: a failed event stops what waits for it", "EXEC_STATUS_ERROR_FOR_EVENTS_IN_WAIT_LIST", e.wait); check("events: status after a failed event", e.command_execution_status < 0, True)
@@ -229,12 +229,12 @@ def test_errors():
     raises("errors: kernel without arguments", "INVALID_KERNEL_ARGS", lambda: cl.enqueue_nd_range_kernel(q, cl.Kernel(p, "add"), (1,), None))
     raises("errors: read past the end", "INVALID_VALUE", lambda: cl.enqueue_copy(q, r, b)); raises("errors: copy past the end", "INVALID_VALUE", lambda: cl.enqueue_copy(q, new(100), b, byte_count=50, src_offset=80))
     raises("errors: fill with a wrong offset", "INVALID_VALUE", lambda: cl.enqueue_fill_buffer(q, b, np.uint32(1), 2, 8)); raises("errors: buffer of size 0", "INVALID_BUFFER_SIZE", lambda: new(0)); raises("errors: buffer too large", "INVALID_BUFFER_SIZE|MEM_OBJECT_ALLOCATION_FAILURE", lambda: new(1 << 45) if dev.max_mem_alloc_size < 1 << 45 else None)
-    big = 2 * dev.max_work_group_size; B = new(big); k.set_args(B, np.uint8(1)); raises("errors: group too large", "INVALID_WORK_GROUP_SIZE", lambda: cl.enqueue_nd_range_kernel(q, k, (big,), (big,)))
+    big = 2 * dev.max_work_group_size; B = new(big); k.set_args(B, np.uint8(1)); raises("errors: group too large", "INVALID_WORK_GROUP_SIZE|INVALID_WORK_ITEM_SIZE", lambda: cl.enqueue_nd_range_kernel(q, k, (big,), (big,)))
     raises("errors: group does not divide the size", "INVALID_WORK_GROUP_SIZE|no error", lambda: cl.enqueue_nd_range_kernel(q, k, (10,), (3,))); raises("errors: argument of a wrong size", "INVALID_ARG_SIZE", lambda: k.set_arg(1, np.uint32(1))); raises("errors: argument number", "INVALID_ARG_INDEX", lambda: k.set_arg(2, np.uint8(1)))
     raises("errors: unknown kernel", "INVALID_KERNEL_NAME", lambda: cl.Kernel(p, "nothing")); raises("errors: overlapping copy", "MEM_COPY_OVERLAP", lambda: cl.enqueue_copy(q, b, b, byte_count=50, src_offset=0, dst_offset=20))
     raises("errors: unknown option", "INVALID_BUILD_OPTIONS|BUILD_PROGRAM_FAILURE", lambda: cl.Program(ctx, ADD).build("-no-such-option", cache_dir=False))
     raises("errors: broken binary", "INVALID_BINARY", lambda: cl.Program(ctx, [dev], [b"not a program"]).build()); raises("errors: part of a part", "INVALID_MEM_OBJECT", lambda: b.get_sub_region(0, 50).get_sub_region(0, 10))
-    raises("errors: global size 0", "INVALID_GLOBAL_WORK_SIZE", lambda: cl.enqueue_nd_range_kernel(q, k, (0,), None)); raises("errors: group size 0", "INVALID_WORK_GROUP_SIZE|INVALID_WORK_ITEM_SIZE", lambda: cl.enqueue_nd_range_kernel(q, k, (8,), (0,)))
+    raises("errors: global size 0", "INVALID_GLOBAL_WORK_SIZE" if dev.version < "OpenCL 2.1" else "no error", lambda: cl.enqueue_nd_range_kernel(q, k, (0,), None).wait()); raises("errors: group size 0", "INVALID_WORK_GROUP_SIZE|INVALID_WORK_ITEM_SIZE", lambda: cl.enqueue_nd_range_kernel(q, k, (8,), (0,)))
     raises("errors: group size of the kernel", "INVALID_WORK_GROUP_SIZE", lambda: cl.enqueue_nd_range_kernel(q, build("__attribute__((reqd_work_group_size(8, 1, 1))) kernel void f() {}").f, (8,), (4,)))
     raises("errors: header with a very long name", "COMPILE_PROGRAM_FAILURE", lambda: cl.Program(ctx, "int x;").compile(headers=[("a" * 5000, cl.Program(ctx, "\n"))]))
     x = np.arange(100, dtype="u1"); cl.enqueue_copy(q, b, x); k(q, (100,), None, b, np.uint8(1)); check("errors: the driver still works", read(b, 100), x + 1)

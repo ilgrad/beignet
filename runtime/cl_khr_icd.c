@@ -43,6 +43,7 @@ struct _cl_icd_dispatch const cl_khr_icd_dispatch = {
     ENTRY(clRetainCommandQueue),
     ENTRY(clReleaseCommandQueue),
     ENTRY(clGetCommandQueueInfo),
+    ENTRY(clSetCommandQueueProperty),
     ENTRY(clCreateBuffer),
     ENTRY(clCreateImage2D),
     ENTRY(clCreateImage3D),

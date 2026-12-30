@@ -35,7 +35,7 @@ void image_1D_buffer(void) {
 
   // Create the destination image1d_buffer.
   image_desc.buffer = buf[1];
-  OCL_CREATE_IMAGE(buf[3], CL_MEM_READ_ONLY, &image_format, &image_desc, NULL);
+  OCL_CREATE_IMAGE(buf[3], CL_MEM_WRITE_ONLY, &image_format, &image_desc, NULL);
   error = clGetImageInfo(buf[3], CL_IMAGE_BUFFER, sizeof(ret_mem), &ret_mem, NULL);
   OCL_ASSERT(error == CL_SUCCESS);
   OCL_ASSERT(ret_mem == buf[1]);

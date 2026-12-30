@@ -524,7 +524,7 @@ void get_mem_info(void) {
   maps.insert(make_pair(CL_MEM_FLAGS, (void *)(new Info_Result<cl_mem_flags>(expect_ref))));
   expect_ref = 2048;
   maps.insert(make_pair(CL_MEM_SIZE, (void *)(new Info_Result<size_t>(((size_t)expect_ref)))));
-  expect_ref = 1024;
+  expect_ref = 0; // no CL_MEM_USE_HOST_PTR
   maps.insert(make_pair(CL_MEM_HOST_PTR, (void *)(new Info_Result<size_t>(((size_t)expect_ref)))));
   expect_ref = 1;
   maps.insert(make_pair(CL_MEM_MAP_COUNT, (void *)(new Info_Result<cl_uint>(((cl_uint)expect_ref)))));

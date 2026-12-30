@@ -131,7 +131,7 @@ def test_variables():
         for i in range(3): p.work(q, (N,), (G,), m)
         check("after three kernels", show(), [11, 3 * N, 1, 1 << 40, -2, 14, 11, 11, ord("b"), -1])
         check("static in a function", read(m, 1, "i4"), [103])
-        check("size of the variables", p.get_build_info(ctx.devices[0], 0x1185) >= 90, True)
+        check("size of the variables", p.get_build_info(ctx.devices[0], 0x1185) >= 84, True) # all but big, a constant that needs no memory
 
 for name, f in list(globals().items()):
     if name.startswith("test_") and (len(sys.argv) < 2 or any(w in name for w in sys.argv[1:])):

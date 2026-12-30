@@ -27,6 +27,7 @@
 #include <mutex>
 
 #include <clang/Basic/Diagnostic.h>
+#include <clang/Basic/Version.h>
 #include <clang/CodeGen/CodeGenAction.h>
 #include <clang/Frontend/CompilerInstance.h>
 #include <clang/Frontend/CompilerInvocation.h>
@@ -102,8 +103,8 @@ bool parseBuildOptions(std::string_view text, BuildOptions &options, std::string
       continue;
     // Allowed, but nothing to do. -emit-llvm is always on
     else if (!contains({"-cl-denorms-are-zero", "-cl-strict-aliasing", "-cl-opt-disable", "-cl-no-signed-zeros",
-                        "-cl-fp32-correctly-rounded-divide-sqrt", "-cl-uniform-work-group-size",
-                        "-cl-no-subgroup-ifp", "-emit-llvm", "-g"},
+                        "-cl-fp32-correctly-rounded-divide-sqrt", "-cl-uniform-work-group-size", "-cl-no-subgroup-ifp",
+                        "-emit-llvm", "-g"},
                        word))
       out.push_back(word);
     if (contains({"-cl-fast-relaxed-math", "-cl-finite-math-only", "-cl-unsafe-math-optimizations"}, word))
@@ -113,7 +114,8 @@ bool parseBuildOptions(std::string_view text, BuildOptions &options, std::string
 
   out.push_back("-I" + dataFile("OCL_HEADER_FILE_DIR", "include"));
   const std::string header = dataFile("OCL_PCH_PATH", ("beignet-" + standard + ".pch").c_str());
-  if (precompiledHeader && std::filesystem::exists(header))
+  // Clang does not check the file (-fno-validate-pch), its options differ. Another version of Clang cannot read it
+  if (precompiledHeader && clang::getClangFullVersion() == BEIGNET_PCH_CLANG && std::filesystem::exists(header))
     out.insert(out.end(), {"-fno-validate-pch", "-include-pch", header, "-isysroot",
                            std::filesystem::path(header).parent_path().string()});
   else

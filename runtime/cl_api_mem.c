@@ -62,12 +62,11 @@ cl_int clGetMemObjectInfo(cl_mem memobj, cl_mem_info param_name, size_t param_va
     src_size = sizeof(size_t);
     break;
   case CL_MEM_HOST_PTR: {
+    /* Without the flag host_ptr is memory of the driver, not of the user */
     ptr = 0;
-    if (memobj->type == CL_MEM_IMAGE_TYPE) {
+    if (memobj->flags & CL_MEM_USE_HOST_PTR) {
       ptr = (size_t)memobj->host_ptr;
-    } else {
-      struct _cl_mem_buffer *buf = (struct _cl_mem_buffer *)memobj;
-      ptr = (size_t)memobj->host_ptr + buf->sub_offset;
+      if (memobj->type != CL_MEM_IMAGE_TYPE) ptr += ((struct _cl_mem_buffer *)memobj)->sub_offset;
     }
     src_ptr = &ptr;
     src_size = sizeof(size_t);

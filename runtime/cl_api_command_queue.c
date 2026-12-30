@@ -33,6 +33,12 @@ cl_command_queue clCreateCommandQueue(cl_context context, cl_device_id device, c
   return queue;
 }
 
+/* Only for devices of OpenCL 1.0 */
+cl_int clSetCommandQueueProperty(cl_command_queue queue, cl_command_queue_properties properties, cl_bool enable,
+                                 cl_command_queue_properties *old_properties) {
+  return CL_OBJECT_IS_COMMAND_QUEUE(queue) ? CL_INVALID_OPERATION : CL_INVALID_COMMAND_QUEUE;
+}
+
 /* 2.0 new API for create command queue. */
 cl_command_queue clCreateCommandQueueWithProperties(cl_context context, cl_device_id device,
                                                     const cl_queue_properties *properties, cl_int *errcode_ret) {

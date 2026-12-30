@@ -512,6 +512,16 @@ cl_int clSetKernelArg(cl_kernel kernel, cl_uint arg_index, size_t arg_size, cons
   cl_int err = CL_SUCCESS;
   CHECK_KERNEL(kernel);
 
+  /* The driver itself may write to a read-only image, so the check is only here */
+  if (arg_index < kernel->arg_n && gbe_kernel_get_arg_type(kernel->opaque, arg_index) == GBE_ARG_IMAGE &&
+      arg_size == sizeof(cl_mem) && arg_value && CL_OBJECT_IS_MEM(*(const cl_mem *)arg_value)) {
+    const cl_mem_flags flags = (*(const cl_mem *)arg_value)->flags;
+    const char *access = gbe_kernel_get_arg_info(kernel->opaque, arg_index, GBE_GET_ARG_INFO_ACCESS);
+    if (!(flags & CL_MEM_ACCESS_FLAGS_UNRESTRICTED_INTEL) &&
+        ((flags & CL_MEM_READ_ONLY && strcmp(access, "write_only") == 0) ||
+         (flags & CL_MEM_WRITE_ONLY && strcmp(access, "read_only") == 0)))
+      return CL_INVALID_ARG_VALUE;
+  }
   err = cl_kernel_set_arg(kernel, arg_index, arg_size, arg_value);
 error:
   return err;
