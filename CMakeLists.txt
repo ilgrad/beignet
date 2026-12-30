@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(beignet VERSION 1.6.0 LANGUAGES C CXX
+project(beignet VERSION 2.0.0 LANGUAGES C CXX
         DESCRIPTION "OpenCL 1.2 for Intel Ivy Bridge, Bay Trail and Haswell graphics")
 
 # A newer LLVM is accepted. Older ones miss functions that the compiler uses.

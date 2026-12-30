@@ -70,6 +70,12 @@ rows compare the LLVM 14 version. Its image checks are fewer because a failed co
 | Vectors and compiler | Partly filled vectors could lose elements | The test for an empty element looked at the wrong one |
 | Vectors and compiler | Programs with `double`, `half` or 64-bit group functions gave garbage | They were not supported. Now `double` works, for the others the build log says so |
 | Vectors and compiler | Members of packed structs were read from the wrong place | Their distances were computed instead of taken from LLVM |
+| Vectors and compiler | Kernels with 50 or more `volatile` arguments did not compile | Each argument went through private memory twice, with all of the values in registers at the same time |
+| Vectors and compiler | `any()` and `all()` of vectors and `dot()` of integer vectors did not compile or crashed the compiler | Clang makes `llvm.vector.reduce` out of them in our library, nothing lowered it |
+| Vectors and compiler | Writing an address, `out[i] = (uint)&x`, could write to the wrong memory | The analysis of pointers took the value that is written for the place where it goes |
+| Vectors and compiler | Comparisons with the constant on the left could be wrong, `0 != x` became `x == 0` | The condition was negated instead of mirrored when the operands changed places |
+| Vectors and compiler | `to_global()`, `get_fence()` and comparisons of generic pointers could be wrong | LLVM moved the test for the kind of memory to a pointer that does not have this information |
+| Vectors and compiler | Reads and writes at constant offsets could go to a wrong place | The step that removes copies took the constant 48 for the register with the number 48 |
 | Vectors and compiler | The same program could give different code each time | The order of some steps depended on memory addresses |
 | Vectors and compiler | The short names of `intel_sub_group_*` functions did not exist | A misspelled word |
 | Math | Comparisons with NaN were wrong, seen in `frexp` | `FCMP_UEQ` was lowered incorrectly |
@@ -80,6 +86,8 @@ rows compare the LLVM 14 version. Its image checks are fewer because a failed co
 | Math | `cbrt(-8)` was +2, `logb`, `tanh`, `asinh` failed for negative numbers | The short formulas of `-cl-fast-relaxed-math` only worked for positive numbers |
 | Math | `remainder` with a tiny divisor was wrong | Its steps were flushed to zero |
 | Math | `normalize` and `fast_normalize` of a zero or infinite vector gave NaN | Division by the length 0 |
+| Math | `normalize` of `double` lost the small parts of vectors longer than 2^500 | They were scaled into the denormal numbers first |
+| Math | `mix` was less exact than its formula | The hardware instruction for it rounds more |
 | Math | Zeros of `pow`, `sinpi`, `modf` and others had the wrong sign | The sign was left out |
 | Images | Wrong pixels with a constant `CLK_ADDRESS_CLAMP` sampler | A rounding flag was inverted |
 | Images | Coordinates just below 0 read a pixel instead of the border | The sampler rounds to 1/256 of a pixel |
@@ -98,6 +106,9 @@ rows compare the LLVM 14 version. Its image checks are fewer because a failed co
 | Runtime | A program that was built again kept its old binary | The stored copy was not deleted |
 | Runtime | `clBuildProgram` with a wrong option or a missing function said nothing | The messages of the compiler were lost |
 | Runtime | The callback of a failed build was never called, options of a linked program were not reported | They were left out |
+| Runtime | `printf` returned a random number | Its result was never written |
+| Runtime | A program that was not built yet had 0 kernels instead of an error | Its state was not checked |
+| Runtime | `cl_khr_subgroups` was in the list of extensions, but had no macro | It was left out |
 | Runtime | `printf` lost memory and blocked the queue | Its memory was not released, and the call waited for the end of the kernel |
 | Runtime | Sharing with OpenGL stopped the application for buffers and 3D textures | `abort()` instead of an error code |
 | Runtime | Signals could stay blocked in an application with threads | Two threads saved and restored them at the same time |
