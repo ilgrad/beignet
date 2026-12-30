@@ -27,6 +27,7 @@
 #include "CL/cl_intel.h"
 
 #include <intel_bufmgr.h>
+#include <pthread.h>
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -52,6 +53,8 @@ typedef struct intel_driver {
   int device_id;      /* PCI id */
   bool gen75;         /* Haswell */
   bool atomics_in_l3; /* Haswell: let the L3 cache do the atomics */
+  pthread_mutex_t submit_lock;
+  drm_intel_bo *in_flight[2]; /* the last batches, the oldest one first */
 } *cl_driver;
 
 /* Open the first Intel GPU, NULL without one */

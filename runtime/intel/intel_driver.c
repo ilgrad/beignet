@@ -93,6 +93,8 @@ static bool is_i915(int fd) {
 
 void cl_driver_delete(cl_driver driver) {
   if (driver == NULL) return;
+  for (size_t i = 0; i < ELEMENTS(driver->in_flight); i++) drm_intel_bo_unreference(driver->in_flight[i]);
+  pthread_mutex_destroy(&driver->submit_lock);
   if (driver->ctx) drm_intel_gem_context_destroy(driver->ctx);
   if (driver->bufmgr) drm_intel_bufmgr_destroy(driver->bufmgr);
   if (driver->fd >= 0) close(driver->fd);
@@ -103,6 +105,7 @@ cl_driver cl_driver_new(void) {
   cl_driver driver = CALLOC(struct intel_driver);
   if (driver == NULL) return NULL;
   driver->fd = -1;
+  pthread_mutex_init(&driver->submit_lock, NULL);
 
   for (int minor = 128; minor < 192 && driver->fd < 0; minor++) {
     char name[32];

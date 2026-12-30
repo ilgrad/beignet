@@ -24,6 +24,16 @@
 #include <stdio.h>
 #include <assert.h>
 
+/* In order: submit, and only then let later commands bypass the worker */
+static void submit_in_order(cl_command_queue queue, cl_event e) {
+  if (cl_event_get_status(e) <= CL_SUBMITTED) return;
+  cl_event_exec(e, CL_SUBMITTED, CL_FALSE);
+  CL_OBJECT_LOCK(queue);
+  assert(queue->worker.unsubmitted > 0);
+  queue->worker.unsubmitted--;
+  CL_OBJECT_UNLOCK(queue);
+}
+
 static void *worker_thread_function(void *Arg) {
   cl_command_queue_enqueue_worker worker = (cl_command_queue_enqueue_worker)Arg;
   cl_command_queue queue = worker->queue;
@@ -99,15 +109,13 @@ static void *worker_thread_function(void *Arg) {
 
     list_for_each_safe (pos, n, &ready_list) {
       e = list_entry(pos, _cl_event, enqueue_node);
-      if (!(queue->props & CL_QUEUE_OUT_OF_ORDER_EXEC_MODE_ENABLE) && cl_event_get_status(e) > CL_SUBMITTED) {
-        /* In-order: submit, and only then let later commands bypass us,
-           before waiting for completion (exec to CL_COMPLETE passes
-           through CL_SUBMITTED anyway). */
-        cl_event_exec(e, CL_SUBMITTED, CL_FALSE);
-        CL_OBJECT_LOCK(queue);
-        assert(worker->unsubmitted > 0);
-        worker->unsubmitted--;
-        CL_OBJECT_UNLOCK(queue);
+      if (!(queue->props & CL_QUEUE_OUT_OF_ORDER_EXEC_MODE_ENABLE)) {
+        submit_in_order(queue, e);
+        /* The GPU keeps the order of launches, so give it the next one before this one ends: no pause between them */
+        if (n != &ready_list.head_node) {
+          cl_event next = list_entry(n, _cl_event, enqueue_node);
+          if (e->exec_data.gpgpu && next->exec_data.gpgpu) submit_in_order(queue, next);
+        }
       }
       cl_event_exec(e, CL_COMPLETE, CL_FALSE);
     }

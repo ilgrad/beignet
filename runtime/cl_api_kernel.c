@@ -306,8 +306,10 @@ cl_int clEnqueueNDRangeKernel(cl_command_queue command_queue, cl_kernel kernel, 
         launched = NULL;
         launched_n = 0;
       }
-      err = cl_event_exec(e, ((allow_immediate_submit && event_status == CL_COMPLETE) ? CL_SUBMITTED : CL_QUEUED),
-                          CL_FALSE);
+      /* Only a large range has more than 8 parts. To submit all of them here would mean to wait for most of them, so
+         the thread of the queue does it. */
+      const bool submit = allow_immediate_submit && event_status == CL_COMPLETE && (part_n <= 8 || launched_n == 0);
+      err = cl_event_exec(e, submit ? CL_SUBMITTED : CL_QUEUED, CL_FALSE);
       if (err != CL_SUCCESS) break;
 
       cl_command_queue_enqueue_event(command_queue, e);

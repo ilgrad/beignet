@@ -72,7 +72,8 @@ graphics unit share the same memory. All numbers: [docs/performance.md](docs/per
 - Write `0.5f`, not `0.5`: without the `f` it is a `double`, as in C, and so is everything calculated with it. If you can
   not change a program, build it with `-cl-single-precision-constant`. That also helps if a call like `max(x, 0.0)`
   is "ambiguous".
-- The same chip draws the desktop. Linux stops kernels that run for many seconds, so split long work.
+- The same chip draws the desktop. The driver runs large ranges in parts, but Linux resets the GPU if one part lasts
+  longer than about 2.5 seconds. Split work that is so heavy, a reset may freeze the computer.
 - Denormal floats are flushed to zero, as the specification allows. Denormal doubles are kept.
 
 ## More

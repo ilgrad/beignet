@@ -216,8 +216,8 @@ static int set_printf(cl_kernel k, cl_gpgpu gpgpu, const size_t global_sz[3]) {
                                       gbe_kernel_get_printf_bti(k->opaque));
 }
 
-/* Linux resets the GPU if one launch lasts longer than about 10 seconds, and nothing else can use the GPU until
- * it ends. So a launch has at most this many threads, empty ones need 12 ms. */
+/* Nothing else can use the GPU until a launch ends, and Linux resets the GPU if it lasts for seconds, see
+ * cl_gpgpu_flush(). So a launch has at most this many threads, empty ones need 12 ms. */
 #define MAX_LAUNCH_THREADS (1 << 20)
 #define MAX_LAUNCHES 64
 

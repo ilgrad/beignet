@@ -553,8 +553,22 @@ static uint32_t lost_batches(cl_driver drv) {
 
 int cl_gpgpu_flush(cl_gpgpu gpgpu) {
   if (copy_constants(gpgpu) != 0) return -1;
-  gpgpu->lost_batches = lost_batches(gpgpu->drv);
-  if (drm_intel_gem_bo_context_exec(gpgpu->batch, gpgpu->drv->ctx, gpgpu->batch_used, I915_EXEC_RENDER) == 0) return 0;
+
+  /* Linux resets the GPU, and this may freeze the computer, if all the work in its queue lasts longer than 2.5 to 5
+   * seconds. So wait until only one launch is left. The GPU stays busy: to prepare a launch takes less time. */
+  cl_driver drv = gpgpu->drv;
+  pthread_mutex_lock(&drv->submit_lock);
+  if (drv->in_flight[0]) drm_intel_bo_wait_rendering(drv->in_flight[0]);
+  gpgpu->lost_batches = lost_batches(drv);
+  const int err = drm_intel_gem_bo_context_exec(gpgpu->batch, drv->ctx, gpgpu->batch_used, I915_EXEC_RENDER);
+  if (err == 0) {
+    drm_intel_bo_unreference(drv->in_flight[0]);
+    drv->in_flight[0] = drv->in_flight[1];
+    drv->in_flight[1] = gpgpu->batch;
+    drm_intel_bo_reference(gpgpu->batch);
+  }
+  pthread_mutex_unlock(&drv->submit_lock);
+  if (err == 0) return 0;
   fprintf(stderr, "beignet: the kernel driver did not accept the commands: %s\n", strerror(errno));
   return -1;
 }
