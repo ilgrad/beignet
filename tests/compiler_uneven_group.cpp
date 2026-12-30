@@ -62,3 +62,64 @@ static void compiler_uneven_group_3d(void) {
 }
 
 MAKE_UTEST_FROM_FUNCTION(compiler_uneven_group_3d)
+
+/* So many groups are launched in several parts. The event of the last one stands for all of them */
+static void runtime_large_range(void) {
+  const size_t global[] = {1024, 1023, 3}, local[] = {1, 1, 1}, n = 1024 * 1023 * 3;
+  const cl_queue_properties orders[] = {0, CL_QUEUE_OUT_OF_ORDER_EXEC_MODE_ENABLE};
+  std::vector<cl_uint> count(n);
+  OCL_CALL(cl_kernel_from_source,
+           "kernel void f(global uint *o) { atomic_inc(&o[(get_global_id(2) * get_global_size(1) + get_global_id(1)) *"
+           " get_global_size(0) + get_global_id(0)]); }",
+           "f");
+  OCL_CREATE_BUFFER(buf[0], CL_MEM_COPY_HOST_PTR, n * sizeof(cl_uint), count.data());
+  OCL_SET_ARG(0, sizeof(cl_mem), &buf[0]);
+  for (cl_uint i = 0; i < 2; i++) {
+    const cl_queue_properties properties[] = {CL_QUEUE_PROPERTIES, orders[i] | CL_QUEUE_PROFILING_ENABLE, 0};
+    cl_command_queue q = clCreateCommandQueueWithProperties(ctx, device, properties, NULL);
+    cl_event start, event;
+    cl_ulong times[4];
+    start = clCreateUserEvent(ctx, NULL);
+    OCL_CALL(clEnqueueNDRangeKernel, q, kernel, 3, NULL, global, local, i, i ? &start : NULL, &event);
+    OCL_CALL(clSetUserEventStatus, start, CL_COMPLETE);
+    OCL_CALL(clEnqueueReadBuffer, q, buf[0], CL_TRUE, 0, n * sizeof(cl_uint), count.data(), 1, &event, NULL);
+    for (size_t j = 0; j < n; j++) OCL_ASSERT(count[j] == i + 1);
+    for (cl_uint j = 0; j < 4; j++)
+      OCL_CALL(clGetEventProfilingInfo, event, CL_PROFILING_COMMAND_QUEUED + j, sizeof(cl_ulong), &times[j], NULL);
+    for (cl_uint j = 0; j < 3; j++) OCL_ASSERT(times[j] <= times[j + 1]);
+    OCL_CALL(clReleaseEvent, start);
+    OCL_CALL(clReleaseEvent, event);
+    OCL_CALL(clReleaseCommandQueue, q);
+  }
+}
+
+MAKE_UTEST_FROM_FUNCTION(runtime_large_range)
+
+/* 17 more items make a second, short part. The time of the command must not be the one of this part only */
+static void runtime_time_of_parts(void) {
+  const cl_queue_properties properties[] = {CL_QUEUE_PROPERTIES, CL_QUEUE_PROFILING_ENABLE, 0};
+  const size_t local = 64;
+  cl_ulong times[2];
+  OCL_CALL(cl_kernel_from_source,
+           "kernel void f(global uint *o) { uint x = get_global_id(0); for (int i = 0; i < 2000; i++) x = x * 5 + 1;"
+           " o[get_global_id(0) & 1023] = x; }",
+           "f", "-cl-std=CL3.0");
+  OCL_CREATE_BUFFER(buf[0], 0, 4096, NULL);
+  OCL_SET_ARG(0, sizeof(cl_mem), &buf[0]);
+  cl_command_queue q = clCreateCommandQueueWithProperties(ctx, device, properties, NULL);
+  for (size_t i = 0; i < 2; i++) {
+    const size_t global = 64 * 5000 + i * 17;
+    cl_event event;
+    cl_ulong start, end;
+    OCL_CALL(clEnqueueNDRangeKernel, q, kernel, 1, NULL, &global, &local, 0, NULL, &event);
+    OCL_CALL(clWaitForEvents, 1, &event);
+    OCL_CALL(clGetEventProfilingInfo, event, CL_PROFILING_COMMAND_START, sizeof(start), &start, NULL);
+    OCL_CALL(clGetEventProfilingInfo, event, CL_PROFILING_COMMAND_END, sizeof(end), &end, NULL);
+    times[i] = end - start;
+    OCL_CALL(clReleaseEvent, event);
+  }
+  OCL_CALL(clReleaseCommandQueue, q);
+  OCL_ASSERT(times[1] > times[0] / 4);
+}
+
+MAKE_UTEST_FROM_FUNCTION(runtime_time_of_parts)

@@ -216,6 +216,67 @@ static int set_printf(cl_kernel k, cl_gpgpu gpgpu, const size_t global_sz[3]) {
                                       gbe_kernel_get_printf_bti(k->opaque));
 }
 
+/* Linux resets the GPU if one launch lasts longer than about 10 seconds, and nothing else can use the GPU until
+ * it ends. So a launch has at most this many threads, empty ones need 12 ms. */
+#define MAX_LAUNCH_THREADS (1 << 20)
+#define MAX_LAUNCHES 64
+
+/* Every launch has its own memory for the stack and for copies of the __constant arguments */
+static size_t max_launches(cl_kernel k, const cl_device_id device, uint32_t simd) {
+  size_t size =
+      (size_t)gbe_kernel_get_stack_size(k->opaque) * simd * device->max_compute_unit * device->max_thread_per_unit;
+  if (gbe_kernel_get_printf_num(k->opaque)) return 1;
+  for (cl_uint i = 0; i < k->arg_n; ++i)
+    if (k->args[i].mem && gbe_kernel_get_arg_type(k->opaque, i) == GBE_ARG_CONSTANT_PTR) size += k->args[i].mem->size;
+  return MIN(MAX(256 * MB / MAX(size, 1), 1), MAX_LAUNCHES);
+}
+
+size_t cl_ndrange_cut(cl_command_queue queue, cl_kernel k, const cl_ndrange *range, cl_ndrange **parts) {
+  const size_t *global = range->global_sz, *local = range->local_sz;
+  const uint32_t simd = gbe_kernel_get_simd_width(k->opaque);
+  double threads = (local[0] * local[1] * local[2] + simd - 1) / simd;
+  size_t n = 0;
+
+  for (int d = 0; d < 3; d++) threads *= (global[d] + local[d] - 1) / local[d];
+  const double max_threads = MAX(threads / max_launches(k, queue->ctx->device, simd), MAX_LAUNCH_THREADS);
+
+  *parts = NULL;
+  for (int kind = 0; kind < 8; kind++) { /* a set bit: the smaller groups at the end of this dimension */
+    size_t first[3], groups[3], size[3], step[3];
+    for (int d = 0; d < 3; d++) {
+      const bool rest = kind >> d & 1;
+      first[d] = rest ? global[d] / local[d] : 0;
+      size[d] = rest ? global[d] % local[d] : local[d];
+      step[d] = groups[d] = rest ? size[d] > 0 : global[d] / local[d];
+    }
+    const double max_groups = MAX(max_threads / ((size[0] * size[1] * size[2] + simd - 1) / simd), 1);
+    for (int d = 2; d >= 0; d--) {
+      const double pieces = (double)step[0] * step[1] * step[2] / max_groups;
+      if (pieces > 1) step[d] = MAX(step[d] / pieces, 1);
+    }
+    for (size_t z = 0; z < groups[2]; z += step[2])
+      for (size_t y = 0; y < groups[1]; y += step[1])
+        for (size_t x = 0; x < groups[0]; x += step[0]) {
+          const size_t at[3] = {x, y, z};
+          cl_ndrange *more = realloc(*parts, (n + 1) * sizeof(*more));
+          if (more == NULL) {
+            free(*parts);
+            *parts = NULL;
+            return 0;
+          }
+          *parts = more;
+          more[n] = *range;
+          for (int d = 0; d < 3; d++) {
+            more[n].part_group_off[d] = first[d] + at[d];
+            more[n].part_global_sz[d] = MIN(step[d], groups[d] - at[d]) * size[d];
+            more[n].part_local_sz[d] = size[d];
+          }
+          n++;
+        }
+  }
+  return n;
+}
+
 cl_gpgpu cl_ndrange_new(cl_command_queue queue, cl_kernel k, const cl_ndrange *range, cl_int *err) {
   const cl_device_id device = queue->ctx->device;
   const size_t *const local_sz = range->part_local_sz;

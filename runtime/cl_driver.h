@@ -131,9 +131,9 @@ extern void cl_gpgpu_print(cl_gpgpu);
 extern void cl_gpgpu_upload_curbes(cl_gpgpu, const void *data, uint32_t size);
 /* Write the commands */
 extern int cl_gpgpu_walker(cl_gpgpu, uint32_t simd_width, const size_t global_wk_sz[3], const size_t local_wk_sz[3]);
-/* Start them, wait for the end */
+/* Start them, wait for the end. 0 is success */
 extern int cl_gpgpu_flush(cl_gpgpu);
-extern void cl_gpgpu_finish(cl_gpgpu);
+extern int cl_gpgpu_finish(cl_gpgpu);
 
 /* Nanoseconds: now, and at the start (0) and the end (1) of a kernel */
 extern uint64_t cl_driver_get_timestamp(cl_driver);

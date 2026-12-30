@@ -73,6 +73,7 @@ struct intel_gpgpu {
   drm_intel_bo *state;
   drm_intel_bo *batch;
   uint32_t batch_used;
+  uint32_t lost_batches; /* of the whole context, when this one was submitted */
   drm_intel_bo *timestamps;
   drm_intel_bo *constants;
   drm_intel_bo *stack;
@@ -543,14 +544,27 @@ int cl_gpgpu_walker(cl_gpgpu gpgpu, uint32_t simd_width, const size_t global_wk_
   return 0;
 }
 
+/* How many batches did Linux drop, because it had to reset the GPU? */
+static uint32_t lost_batches(cl_driver drv) {
+  uint32_t resets, active = 0, pending = 0;
+  drm_intel_get_reset_stats(drv->ctx, &resets, &active, &pending);
+  return active + pending;
+}
+
 int cl_gpgpu_flush(cl_gpgpu gpgpu) {
   if (copy_constants(gpgpu) != 0) return -1;
+  gpgpu->lost_batches = lost_batches(gpgpu->drv);
   if (drm_intel_gem_bo_context_exec(gpgpu->batch, gpgpu->drv->ctx, gpgpu->batch_used, I915_EXEC_RENDER) == 0) return 0;
   fprintf(stderr, "beignet: the kernel driver did not accept the commands: %s\n", strerror(errno));
   return -1;
 }
 
-void cl_gpgpu_finish(cl_gpgpu gpgpu) { drm_intel_bo_wait_rendering(gpgpu->batch); }
+int cl_gpgpu_finish(cl_gpgpu gpgpu) {
+  drm_intel_bo_wait_rendering(gpgpu->batch);
+  if (lost_batches(gpgpu->drv) == gpgpu->lost_batches) return 0;
+  fprintf(stderr, "beignet: Linux has reset the GPU, the results of this kernel are lost. Did it run for too long?\n");
+  return -1;
+}
 
 /* The GPU counts with 32 bits, that is less than 6 minutes. The clock of the
  * processor tells the rest: which of the possible times is the nearest one. */

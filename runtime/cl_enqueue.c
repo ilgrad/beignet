@@ -454,7 +454,7 @@ static cl_int cl_enqueue_ndrange(enqueue_data *data, cl_int status) {
     return CL_SUCCESS;
   if (status == CL_SUBMITTED) return cl_gpgpu_flush(data->gpgpu) == 0 ? CL_SUCCESS : CL_OUT_OF_RESOURCES;
   if (status == CL_COMPLETE) {
-    cl_gpgpu_finish(data->gpgpu);
+    if (cl_gpgpu_finish(data->gpgpu) != 0) return CL_OUT_OF_RESOURCES;
     cl_gpgpu_print(data->gpgpu);
   }
   return CL_SUCCESS;
