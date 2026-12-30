@@ -42,6 +42,7 @@ rows compare the LLVM 14 version. Its image checks are fewer because a failed co
 | Registers and branches | A comparison was ignored after a 64-bit operation | The scheduler did not know that the operation writes the flag |
 | Registers and branches | Branches longer than about 256 KB did not compile | Their distances have 16 bits, now jumps are used |
 | Registers and branches | Loops with `continue` and a later `break` gave wrong results or never ended | A part of the loop was placed behind the code after it, there it destroyed the values of lanes that had left the loop |
+| Registers and branches | `isordered` of vectors gave 0 for ordinary numbers | The first of its two comparisons was read from memory before it was stored, when there were more conditions than flag registers |
 | Memory and work-groups | The last, smaller work-group overwrote group 0 | Its group number started at 0 |
 | Memory and work-groups | Work items ran twice in ranges with several rows and smaller groups at the end | The hardware uses the first group number only in the first row |
 | Memory and work-groups | A buffer was not there for the kernel | It was not bound if the kernel did not use its address directly |
@@ -92,6 +93,7 @@ rows compare the LLVM 14 version. Its image checks are fewer because a failed co
 | Math | `normalize` of `double` lost the small parts of vectors longer than 2^500 | They were scaled into the denormal numbers first |
 | Math | `mix` was less exact than its formula | The hardware instruction for it rounds more |
 | Math | Zeros of `pow`, `sinpi`, `modf` and others had the wrong sign | The sign was left out |
+| Math | `sin`, `tan`, `sincos`, `sinpi`, `tanpi`, `atan`, `atanpi`, `ldexp` and `remquo` made +0 of -0 | The sign came from `x < 0`, which is false for -0, or from a sum with +0 |
 | Images | Wrong pixels with a constant `CLK_ADDRESS_CLAMP` sampler | A rounding flag was inverted |
 | Images | Coordinates just below 0 read a pixel instead of the border | The sampler rounds to 1/256 of a pixel |
 | Images | `image1d_buffer_t` had a wrong width, and failed on a part of a large buffer | The width of the whole buffer, rounded up, was used |

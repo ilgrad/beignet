@@ -47,7 +47,7 @@ for n in "isnan isinf isfinite isnormal signbit".split():
     f(n, "f", 0, f"!!{n}(x)", f"(float){n}(x)")
 for t, lo, hi in (("int", -2**31, 2**31-1), ("uint", 0, 2**32-1), ("short", -2**15, 2**15-1), ("ushort", 0, 65535), ("char", -128, 127), ("uchar", 0, 255)):
     for m, r in (("", "trunc"), ("_rte", "rint"), ("_rtp", "ceil"), ("_rtn", "floor"), ("_rtz", "trunc")):
-        f(f"convert_{t}_sat{m}", "f", 0, f"isnan(x) ? 0 : fmin(fmax({r}(x), {lo}.), {hi}.)",
+        f(f"convert_{t}_sat{m}", "f", 0, f"isnan(x) ? 0 : fmin(fmax({r}(x), {lo}.), {hi}.) + 0.",
           f"convert_float(convert_{t}_sat{m}(x))")
 f("as int", "f", 0, "(float)as_int(x)", "convert_float(as_int(x))")
 f("as uint", "f", 0, "(float)(unsigned)as_int(x)", "convert_float(as_uint(x))")
@@ -147,7 +147,7 @@ void chk_##ID(const float *X, const float *Y, const float *Z, const float *G, lo
       double w = lim == -1 ? fmaf(a, b, c) : ref_##ID(a, b, c), d = error(w, g, lim); if (d >= 0 && (e < 0 || d < e)) { e = d; v = w; } } \
     if (lim == 0 && e > 0 && e < 1) e = 0; \
     if (e < 0) { if (!r.special++) { r.sx[0] = x; r.sx[1] = y; r.sx[2] = z; r.sx[3] = g; r.sref = v; } continue; } \
-    if (g == 0 && v == 0 && !signbit(g) != !signbit(v) && fabsf(x) >= FLT_MIN) { if (!r.sign++) { r.zx[0] = x; r.zx[1] = y; r.zx[2] = z; r.zx[3] = g; } } \
+    if (g == 0 && v == 0 && !signbit(g) != !signbit(v) && (x == 0 || fabsf(x) >= FLT_MIN)) { if (!r.sign++) { r.zx[0] = x; r.zx[1] = y; r.zx[2] = z; r.zx[3] = g; } } \
     if (e > l) r.bad++; \
     if (e > r.err) { r.err = e; r.x[0] = x; r.x[1] = y; r.x[2] = z; r.x[3] = g; r.ref = v; } } \
   _Pragma("omp critical") { \
@@ -231,6 +231,7 @@ def inputs(name, args):
 
 print(cl.get_platforms()[0].version, ctx.devices[0].name, "| options:", a.options or "none", "| step", a.step)
 t0 = time.time(); worse = 0
+EITHER_ZERO = {"clamp", "minmag"}  # functions that may return a zero of either sign
 for i, name in enumerate(names):
     args, expr, _, limit = F[name]
     body = "".join(f"float {c} = {c.upper()}[i]; " for c in "xyz"[:len(args)])
@@ -247,7 +248,7 @@ for i, name in enumerate(names):
         w = v + [v[0]] * (3 - len(v)) if len(v) > 2 else v + [np.zeros(n, np.float32)] * (3 - len(v))
         p = [x.ctypes.data_as(ctypes.c_void_p) for x in w + [got]]
         getattr(ref, f"chk_{i}")(*p, ctypes.c_long(n), ctypes.c_double(limit), 2 if "i" in args else 0, ctypes.byref(r))
-    bad = r.bad or r.special; worse += bool(bad)
+    bad = r.bad or r.special or (r.sign and name not in EITHER_ZERO); worse += bool(bad)
     if bad or a.all:
         m = len(args); show = lambda x: ", ".join(str(np.array(x[j:j+1], np.float32).view(np.int32)[0]) if args[j] == "i" else "%.9g" % x[j] for j in range(m))
         s = f"{name:20} {'BAD ' if bad else 'ok  '} error {r.err:10.4g} of {limit:g} ulp"
@@ -273,6 +274,17 @@ if not a.names:           # vector forms must give the same as the scalar ones
             n = N // w; got = run(f"kernel void t({par}, global float *R) {{ size_t i = get_global_id(0); float{w} v = {call(w)}; {fold(w)} }}", n, *v, out=w).ravel(); r = one.ravel()[:n * w]; forms += 1
             ne = (got.view(np.int32) != r.view(np.int32)) & ~(np.isnan(got) & np.isnan(r)) & ~((got == 0) & (r == 0))
             if ne.any(): j = np.nonzero(ne)[0][0]; worse += 1; print(f"{name}{w}: {ne.sum()} of {len(ne)} differ from the scalar form: ({', '.join(str(x[j]) for x in v)}) = {got[j]!r}, scalar {r[j]!r}")
+    # relational functions: all the results of a kernel are in use at the same time
+    x, y = (np.where(np.abs(v) < 2**-126, np.float32(0), v) for v in (floats(N, "f"), floats(N, "f"))); nan = np.isnan(x) | np.isnan(y)
+    with np.errstate(invalid="ignore"):
+        relational = dict(isequal=x == y, isnotequal=x != y, isgreater=x > y, isgreaterequal=x >= y, isless=x < y, islessequal=x <= y,
+                          islessgreater=(x < y) | (x > y), isordered=~nan, isunordered=nan)
+    for name, exact in relational.items():
+        for w in (2, 3, 4, 8, 16):
+            n = N // w; got = run(f"kernel void t(global const float *X, global const float *Y, global float *R) {{ size_t i = get_global_id(0); int{w} v = {name}(vload{w}(i, X), vload{w}(i, Y)); "
+                                  + "".join(f"R[i*{w}+{j}] = v.s{j:x};" for j in range(w)) + " }", n, x, y, out=w).ravel(); forms += 1
+            ne = got != -exact[:n * w].astype(np.float32)
+            if ne.any(): j = np.nonzero(ne)[0][0]; worse += 1; print(f"{name}{w}: {ne.sum()} of {len(ne)} wrong: ({x[j]}, {y[j]}) = {got[j]}")
     # geometric functions
     ulp = lambda x: np.exp2(np.maximum(np.floor(np.log2(np.maximum(np.abs(x), 1e-45))), -126) - 23)
     for w in (2, 3, 4):

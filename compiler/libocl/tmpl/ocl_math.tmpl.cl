@@ -384,7 +384,7 @@ OVERLOADABLE float lgamma_r(float x, private int *signgamp) { BODY; }
   int n,hx,hy,hz,ix,iy,sx,i,sy; \
   uint q,sxy; \
   Zero[0] = 0.0;Zero[1] = -0.0; \
-  if (x == 0.0f) { x = 0.0f; }; \
+  if (x == 0.0f) { x = as_float(as_uint(x) & 0x80000000u); }; \
   if (y == 0.0f) { y = 0.0f; }\
   GEN_OCL_GET_FLOAT_WORD(hx,x);GEN_OCL_GET_FLOAT_WORD(hy,y); \
   sxy = (hx ^ hy) & 0x80000000;sx = hx&0x80000000;sy = hy&0x80000000; \
@@ -441,7 +441,7 @@ fixup: \
     GEN_OCL_GET_FLOAT_WORD(hy,y); \
     hy &= 0x7fffffff; \
     if(hx+hx > hy ||(hx+hx==hy && (q & 1)))q++; \
-    x = 0; \
+    x = as_float(sx); \
   }else{ \
     y = __gen_ocl_fabs(y); \
     if (y < 0x1p-125f) { \
@@ -584,7 +584,7 @@ int __ieee754_rem_pio2f12(float x, float *y) {
     float y; \
     float na ; \
     uint n, ix; \
-    float negative = x < 0.0f? -1.0f : 1.0f; \
+    uint negative = as_uint(x) & 0x80000000u; \
     x = __gen_ocl_fabs(x); \
     na = x -x; \
     uint n0, n1; \
@@ -599,7 +599,7 @@ int __ieee754_rem_pio2f12(float x, float *y) {
     *cosval = mad(v, ss, na); \
     v = (n0)?c:s; \
     v = (n1)?-v:v; \
-    return mad(v, negative, na);
+    return as_float(as_uint(v + na) ^ negative);
 
 OVERLOADABLE float sincos(float x, global float *cosval) {
   if (__ocl_math_fastpath_flag)

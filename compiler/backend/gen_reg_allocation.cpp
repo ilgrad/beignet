@@ -681,6 +681,8 @@ void GenRegAllocator::Opaque::allocateFlags(Selection &selection) {
           // This bool doesn't have a deadicated flag, we use temporary flag here.
           // each time we need to validate it from the grf register.
           if (insn.state.predicate != GEN_PREDICATE_NONE) validateFlag(selection, insn);
+          // A compare leaves its result there, in place of the bool that was there.
+          if (insn.state.modFlag) validTempFlagReg = insn.state.flagIndex;
         }
         if (insn.opcode == SEL_OP_CMP &&
             (flagBooleans.contains(insn.dst(0).reg()) || GenRegister::isNull(insn.dst(0)))) {

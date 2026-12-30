@@ -449,10 +449,10 @@ OVERLOADABLE float sin(float x)
   float y;
   float na ;
   uint n, ix;
-  float negative = x < 0.0f? -1.0f : 1.0f;
+  uint negative = as_uint(x) & 0x80000000u;
   x = fabs(x);
 
-  /* cos(Inf or NaN) is NaN */
+  /* sin(Inf or NaN) is NaN */
   na = x -x;
 
   uint n0, n1;
@@ -470,7 +470,7 @@ OVERLOADABLE float sin(float x)
 	  2   -sin(y)
 	  3   -cos(y)
   */
-  return mad(v, negative, na);
+  return as_float(as_uint(v + na) ^ negative);
 }
 
 OVERLOADABLE float cos(float x)
@@ -612,11 +612,11 @@ OVERLOADABLE float tan(float x)
 
     float y,na=0.0;
     int n, ix;
-    float negative = x < 0.0f? -1.0f : 1.0f;
+    uint negative = as_uint(x) & 0x80000000u;
     x = fabs(x);
     na = x -x;
     n = __ieee754_rem_pio2f(x,&y);
-    return mad(negative , __kernel_tanf_fast(y, 0.0f, (n&1)), na);
+    return as_float(as_uint(__kernel_tanf_fast(y, 0.0f, (n&1)) + na) ^ negative);
 }
 
 OVERLOADABLE float __gen_ocl_internal_cospi(float x) {
@@ -649,10 +649,10 @@ OVERLOADABLE float __gen_ocl_internal_cospi(float x) {
 }
 
 OVERLOADABLE float __gen_ocl_internal_sinpi(float x) {
-  float sign = 1.0f;
+  float sign = __gen_ocl_internal_copysign(1.0f, x);
   int ix;
   if(isinf(x)) return NAN;
-  if(x < 0.0f) { x = -x; sign = -1.0f; }
+  x = __gen_ocl_fabs(x);
   GEN_OCL_GET_FLOAT_WORD(ix, x);
   if(x> 0x1.0p24) return sign*0.0f;
   float m = __gen_ocl_internal_floor(x);
@@ -998,10 +998,10 @@ OVERLOADABLE float nan(uint code) {
   return NAN;
 }
 OVERLOADABLE float __gen_ocl_internal_tanpi(float x) {
-  float sign = 1.0f;
+  float sign = __gen_ocl_internal_copysign(1.0f, x);
   int ix;
   if(isinf(x)) return NAN;
-  if(x < 0.0f) { x = -x; sign = -1.0f; }
+  x = __gen_ocl_fabs(x);
   GEN_OCL_GET_FLOAT_WORD(ix, x);
   if(x> 0x1.0p24) return sign*0.0f;
   float m = __gen_ocl_internal_floor(x);
@@ -1166,9 +1166,9 @@ OVERLOADABLE float __gen_ocl_internal_atan(float x) {
 	 GEN_OCL_GET_FLOAT_WORD(hx,x);
 	 ix = hx&0x7fffffff;
 
+	 x = __gen_ocl_fabs(x);
 	 if (ix >= 0x3ee00000)
 	 {
-		 x = __gen_ocl_fabs(x);
 		 if (ix < 0x3f980000)
 		 {	  /* |x| < 1.1875 */
 			 if (ix < 0x3f300000)
@@ -1205,8 +1205,7 @@ OVERLOADABLE float __gen_ocl_internal_atan(float x) {
 	 s2 = w * mad(w, mad(w, aT[5], aT[3]), aT[1]);
 
 	 float retVal = mad(x, (-s1-s2), extraVal + x);
-	 float retVal1 =  (hx<0)? -retVal:retVal;
-	 return (extraVal == 0.0) ? retVal:retVal1;
+	 return as_float(as_uint(retVal) ^ (hx & 0x80000000u));
 }
 OVERLOADABLE float __gen_ocl_internal_atanpi(float x) {
   return __gen_ocl_internal_atan(x) / M_PI_F;
@@ -2281,7 +2280,7 @@ OVERLOADABLE float remainder(float x, float p) {
 }
 
 OVERLOADABLE float ldexp(float x, int n) {
-  if (x == (float)0.0f) x = 0.0f;
+  if (x == 0.0f) x = __gen_ocl_internal_copysign(0.0f, x);
   return __gen_ocl_internal_ldexp(x, n);
 }
 
