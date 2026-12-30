@@ -16,7 +16,7 @@ compared bit by bit with the same code compiled by gcc. Most of these bugs are a
 |---|---|---|
 | Random programs, all types (`fuzz-types.py`) | 58 of 190 | 0 of 1,042 |
 | Random programs, uint and ulong (`fuzz.py`) | 22 of 141 | 0 of 987 |
-| Images (`check-images.py`) | 206 of 4,052 | 0 of 4,594 |
+| Images (`check-images.py`) | 206 of 4,052 | 0 of 6,139 |
 | Integer operations (`check-single-ops.py`) | 17 of 451 | 0 of 451 |
 | Math functions (`check-math.py`) | 3 of 168 | 0 of 168 |
 
@@ -97,6 +97,10 @@ rows compare the LLVM 14 version. Its image checks are fewer because a failed co
 | Images | `image1d_buffer_t` had a wrong width, and failed on a part of a large buffer | The width of the whole buffer, rounded up, was used |
 | Images | 1D images and arrays could not be copied to and from buffers | There were only kernels for 2D and 3D images |
 | Images | Mapped images in memory of the application were written back to the wrong rows | The row length of the application was used for the graphics memory |
+| Images | Images above 128 MB from memory of the application with gaps between the rows had wrong pixels | They were copied in a special way that did not know the length of a row |
+| Images | `image1d_buffer_t` could not be filled, and beyond pixel 8,192 not read, written or copied by the application | It was left out, and one row of the hardware was taken for the whole image |
+| Images | `CL_IMAGE_ROW_PITCH` and `CL_IMAGE_SLICE_PITCH` were too large | They were those of the hardware |
+| Images | `CLK_RGBA`, `CLK_FLOAT` and the other results of image queries were not declared | They were left out |
 | Images | `clCreateImage2D` and `clCreateImage3D` crashed without a format, images from buffers ignored its access flags | They were not checked |
 | Runtime | `clFlush` never returned | It waited for commands that wait for an event of the program itself |
 | Runtime | A kernel in a queue without order was complete too early | Its event covered only the last part if the size is no multiple of the group size |

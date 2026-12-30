@@ -31,14 +31,14 @@
 
 #include "CL/cl.h"
 #include "CL/cl_intel.h"
+#include <emmintrin.h>
+#include <i915_drm.h>
 #include <stdlib.h>
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
 #include <math.h>
-
-#define MAX_TILING_SIZE (128 * MB)
 
 cl_mem_object_type cl_get_mem_object_type(cl_mem mem) {
   switch (mem->type) {
@@ -285,44 +285,64 @@ static void replace_memory(struct _cl_mem_buffer *buffer, cl_buffer bo) {
   pthread_mutex_unlock(&buffer->sub_lock);
 }
 
-void cl_mem_copy_image_region(const size_t *origin, const size_t *region, void *dst, size_t dst_row_pitch,
-                              size_t dst_slice_pitch, const void *src, size_t src_row_pitch, size_t src_slice_pitch,
-                              const struct _cl_mem_image *image, cl_bool offset_dst, cl_bool offset_src) {
-  if (offset_dst) {
-    size_t dst_offset = image->bpp * origin[0] + dst_row_pitch * origin[1] + dst_slice_pitch * origin[2];
-    dst = (char *)dst + dst_offset;
-  }
-  if (offset_src) {
-    size_t src_offset = image->bpp * origin[0] + src_row_pitch * origin[1] + src_slice_pitch * origin[2];
-    src = (char *)src + src_offset;
-  }
-  if (!origin[0] && region[0] == image->w && dst_row_pitch == src_row_pitch &&
-      (region[2] == 1 || (!origin[1] && region[1] == image->h && dst_slice_pitch == src_slice_pitch))) {
-    memcpy(dst, src, region[2] == 1 ? src_row_pitch * region[1] : src_slice_pitch * region[2]);
-  } else {
-    cl_uint y, z;
-    for (z = 0; z < region[2]; z++) {
-      const char *src_ptr = src;
-      char *dst_ptr = dst;
-      for (y = 0; y < region[1]; y++) {
-        memcpy(dst_ptr, src_ptr, image->bpp * region[0]);
-        src_ptr += src_row_pitch;
-        dst_ptr += dst_row_pitch;
-      }
-      src = (char *)src + src_slice_pitch;
-      dst = (char *)dst + dst_slice_pitch;
-    }
+/* Copy a row between the memory of the program and an image with tiles of the kind X. Such a tile is a page with 8 rows
+   of 512 bytes. "swizzled": the hardware exchanges the cache lines of a pair in every second and third row of four. */
+static void copy_tiled_row(char *tiles, size_t pitch, size_t row, size_t x, char *ptr, size_t size, cl_bool write,
+                           cl_bool swizzled) {
+  char *first = tiles + row / 8 * 8 * pitch + row % 8 * 512;
+  const size_t flip = swizzled && ((row ^ row >> 1) & 1) ? 64 : 0, unit = flip ? 64 : 512;
+
+  for (size_t n; size; x += n, ptr += n, size -= n) {
+    n = unit - x % unit;
+    if (n > size) n = size;
+    char *tile = first + x / 512 * 4096 + (x % 512 ^ flip);
+    if (!write)
+      memcpy(ptr, tile, n);
+    else if ((x | n) % 16)
+      memcpy(tile, ptr, n);
+    else /* past the cache, which would read the old pixels first */
+      for (size_t i = 0; i < n; i += 16)
+        _mm_stream_si128((__m128i *)(tile + i), _mm_loadu_si128((const __m128i *)(ptr + i)));
   }
 }
 
-static void cl_mem_copy_image(struct _cl_mem_image *image, size_t row_pitch, size_t slice_pitch, void *host_ptr) {
-  char *dst_ptr = cl_mem_map_auto((cl_mem)image, 1);
-  size_t origin[3] = {0, 0, 0};
-  size_t region[3] = {image->w, image->h, image->depth};
+cl_int cl_mem_transfer_image(struct _cl_mem_image *image, const size_t *origin, const size_t *region, void *ptr,
+                             size_t row_pitch, size_t slice_pitch, cl_bool write) {
+  cl_mem mem = &image->base;
+  uint32_t tiling, swizzle;
+  drm_intel_bo_get_tiling(mem->bo, &tiling, &swizzle);
+  const cl_bool swizzled = swizzle == I915_BIT_6_SWIZZLE_9_10;
+  /* The graphics aperture makes images linear, but the processor reads it without its cache, at 170 MB/s */
+  const cl_bool tiled =
+      image->tiling == CL_TILE_X && !image->offset && (swizzled || swizzle == I915_BIT_6_SWIZZLE_NONE);
+  char *base = tiled ? cl_mem_map(mem, write) : cl_mem_map_auto(mem, write);
+  if (base == NULL) return CL_MAP_FAILURE;
 
-  cl_mem_copy_image_region(origin, region, dst_ptr, image->row_pitch, image->slice_pitch, host_ptr, row_pitch,
-                           slice_pitch, image, CL_FALSE, CL_FALSE); //offset is 0
-  cl_mem_unmap_auto((cl_mem)image);
+  const size_t slice_rows = image->slice_pitch / image->row_pitch, x = image->bpp * origin[0];
+  size_t size = image->bpp * region[0], rows = region[1];
+  if (!tiled && size == row_pitch && size == image->row_pitch) { /* no gaps */
+    size *= rows;
+    rows = 1;
+  }
+  for (size_t z = 0; z < region[2]; z++)
+    for (size_t y = 0; y < rows; y++) {
+      const size_t row = (origin[2] + z) * slice_rows + origin[1] + y;
+      char *host = (char *)ptr + z * slice_pitch + y * row_pitch;
+      if (tiled)
+        copy_tiled_row(base, image->row_pitch, row, x, host, size, write, swizzled);
+      else {
+        char *linear = base + image->offset + row * image->row_pitch + x;
+        memcpy(write ? linear : host, write ? host : linear, size);
+      }
+    }
+  _mm_sfence();
+  return cl_mem_unmap_auto(mem);
+}
+
+/* The data of a new image */
+static cl_int set_image_data(struct _cl_mem_image *image, size_t row_pitch, size_t slice_pitch, void *ptr) {
+  const size_t origin[3] = {0, 0, 0}, region[3] = {image->w, image->h, image->depth};
+  return cl_mem_transfer_image(image, origin, region, ptr, row_pitch, slice_pitch, CL_TRUE);
 }
 
 /* An image with memory of its own */
@@ -340,64 +360,6 @@ static cl_mem new_image_mem(enum cl_mem_type type, cl_context ctx, cl_mem_flags 
   return mem;
 }
 
-static cl_mem _cl_new_image_copy_from_host_ptr(cl_context ctx, cl_mem_flags flags, const cl_image_format *fmt,
-                                               const cl_mem_object_type image_type, size_t w, size_t h, size_t depth,
-                                               size_t pitch, size_t slice_pitch, size_t sz, size_t aligned_pitch,
-                                               uint32_t intel_fmt, uint32_t bpp, cl_image_tiling_t tiling,
-                                               void *data, //pointer from application
-                                               cl_int *errcode_ret) {
-  cl_int err = CL_SUCCESS;
-  cl_mem mem = NULL;
-  size_t origin[3] = {0, 0, 0};
-  size_t region[3] = {w, h, depth};
-  size_t aligned_slice_pitch = 0;
-
-  if (ctx->image_queue == NULL) {
-    ctx->image_queue = cl_create_command_queue(ctx, 0, errcode_ret);
-    if (ctx->image_queue == NULL) return NULL;
-  }
-
-  // Map host ptr to OCL buffer
-  cl_mem buf = clCreateBuffer(ctx, CL_MEM_USE_HOST_PTR, sz, data, &err);
-  if (err != CL_SUCCESS) {
-    *errcode_ret = err;
-    return NULL;
-  }
-
-  mem = new_image_mem(CL_MEM_IMAGE_TYPE, ctx, flags, sz, tiling);
-  if (mem == NULL) {
-    *errcode_ret = CL_MEM_OBJECT_ALLOCATION_FAILURE;
-    clReleaseMemObject(buf);
-    return NULL;
-  }
-
-  cl_buffer_set_tiling(mem->bo, tiling, aligned_pitch);
-
-  if (image_type == CL_MEM_OBJECT_IMAGE2D)
-    aligned_slice_pitch = 0;
-  else
-    aligned_slice_pitch = aligned_pitch * ALIGN(h, cl_buffer_get_tiling_align(tiling, 2));
-
-  cl_mem_image_init(cl_mem_image(mem), w, h, image_type, depth, *fmt, intel_fmt, bpp, aligned_pitch,
-                    aligned_slice_pitch, tiling, 0);
-
-  err = clEnqueueCopyBufferToImage(ctx->image_queue, buf, mem, 0, origin, region, 0, NULL, NULL);
-  if (err == CL_SUCCESS) err = clFinish(ctx->image_queue);
-  clReleaseMemObject(buf);
-  if (err != CL_SUCCESS) {
-    *errcode_ret = err;
-    clReleaseMemObject(mem);
-    return NULL;
-  }
-
-  if (flags & CL_MEM_USE_HOST_PTR && data) {
-    mem->host_ptr = data;
-    cl_mem_image(mem)->host_row_pitch = pitch;
-    cl_mem_image(mem)->host_slice_pitch = slice_pitch;
-  }
-  return mem;
-}
-
 static cl_mem _cl_mem_new_image(cl_context ctx, cl_mem_flags flags, const cl_image_format *fmt,
                                 const cl_mem_object_type orig_image_type, size_t w, size_t h, size_t depth,
                                 size_t pitch, size_t slice_pitch,
@@ -405,7 +367,6 @@ static cl_mem _cl_mem_new_image(cl_context ctx, cl_mem_flags flags, const cl_ima
                                 cl_mem buffer, //for image2D from buffer
                                 cl_int *errcode_ret) {
   cl_int err = CL_SUCCESS;
-  cl_bool is_ker_copy = 0;
   cl_mem mem = NULL;
   cl_mem_object_type image_type = orig_image_type;
   uint32_t bpp = 0, intel_fmt = INTEL_UNSUPPORTED_FORMAT;
@@ -539,28 +500,6 @@ static cl_mem _cl_mem_new_image(cl_context ctx, cl_mem_flags flags, const cl_ima
     }
   }
 
-  /* If sz is large than 128MB, map gtt may fail in some system.
-     Because there is no obviours performance drop, disable tiling. */
-  if (tiling != CL_NO_TILE && sz > MAX_TILING_SIZE) {
-    if ((image_type == CL_MEM_OBJECT_IMAGE2D || image_type == CL_MEM_OBJECT_IMAGE3D) && buffer == NULL) {
-      if (flags & (CL_MEM_USE_HOST_PTR | CL_MEM_COPY_HOST_PTR)) {
-        mem = _cl_new_image_copy_from_host_ptr(ctx, flags, fmt, image_type, w, h, depth, pitch, slice_pitch, sz,
-                                               aligned_pitch, intel_fmt, bpp, tiling, data, &err);
-        if (mem != NULL) {
-          cl_mem_image(mem)->is_ker_copy = 1;
-          goto exit;
-        } else
-          goto error;
-      } else
-        is_ker_copy = 1;
-    } else {
-      tiling = CL_NO_TILE;
-      aligned_pitch = w * bpp;
-      aligned_h = ALIGN(h, cl_buffer_get_tiling_align(CL_NO_TILE, 1));
-      sz = aligned_pitch * aligned_h * depth;
-    }
-  }
-
   if (image_type == CL_MEM_OBJECT_IMAGE1D_BUFFER) {
     mem = new_image_mem(CL_MEM_BUFFER1D_IMAGE_TYPE, ctx, flags, sz, tiling);
     if (mem) ((struct _cl_mem_buffer1d_image *)mem)->size = origin_width;
@@ -597,22 +536,12 @@ static cl_mem _cl_mem_new_image(cl_context ctx, cl_mem_flags flags, const cl_ima
   cl_mem_image_init(cl_mem_image(mem), w, h, image_type, depth, *fmt, intel_fmt, bpp, aligned_pitch,
                     aligned_slice_pitch, tiling, 0);
 
-  /* Copy the data if required */
-  if (flags & CL_MEM_COPY_HOST_PTR && data) cl_mem_copy_image(cl_mem_image(mem), pitch, slice_pitch, data);
-
-  if (flags & CL_MEM_USE_HOST_PTR && data) {
-    mem->host_ptr = data;
-    cl_mem_image(mem)->host_row_pitch = pitch;
-    cl_mem_image(mem)->host_slice_pitch = slice_pitch;
-    cl_mem_copy_image(cl_mem_image(mem), pitch, slice_pitch, data);
-  }
-
-  /* copy yuv data if required */
-  if (fmt->image_channel_order == CL_NV12_INTEL && data) {
-    cl_mem_copy_image(cl_mem_image(mem), pitch, slice_pitch, data);
-  }
-
-  cl_mem_image(mem)->is_ker_copy = is_ker_copy;
+  if (pitch) cl_mem_image(mem)->host_row_pitch = pitch;
+  if (slice_pitch && aligned_slice_pitch) cl_mem_image(mem)->host_slice_pitch = slice_pitch;
+  if (flags & CL_MEM_USE_HOST_PTR) mem->host_ptr = data;
+  if (data && (flags & (CL_MEM_COPY_HOST_PTR | CL_MEM_USE_HOST_PTR) || fmt->image_channel_order == CL_NV12_INTEL))
+    err = set_image_data(cl_mem_image(mem), pitch, slice_pitch, data);
+  if (err != CL_SUCCESS) goto error;
 
 exit:
   if (errcode_ret) *errcode_ret = err;
@@ -827,6 +756,7 @@ static cl_mem _cl_mem_new_image_from_buffer(cl_context ctx, cl_mem_flags flags, 
     image_buffer->descbuffer = buffer;
     /* The image can be smaller than the buffer. */
     image_buffer->size = image_desc->image_width;
+    cl_mem_image(image)->host_row_pitch = image_desc->image_width * bpp;
     if (cl_mem_image(image)->h == 1) cl_mem_image(image)->w = image_desc->image_width;
   }
 
@@ -923,7 +853,6 @@ void cl_mem_delete(cl_mem mem) {
   if (IS_IMAGE(mem)) {
     cl_mem_delete(cl_mem_image(mem)->buffer_1d);
     cl_mem_delete(cl_mem_image(mem)->nv12_image);
-    cl_mem_delete(cl_mem_image(mem)->tmp_ker_buf);
   }
 
   /* Someone still mapped, unmap */
@@ -932,7 +861,7 @@ void cl_mem_delete(cl_mem mem) {
     for (i = 0; i < mem->mapped_ptr_sz; i++) {
       if (mem->mapped_ptr[i].ptr != NULL) {
         mem->map_ref--;
-        cl_mem_unmap_auto(mem);
+        cl_mem_end_map(mem, &mem->mapped_ptr[i]);
       }
     }
     assert(mem->map_ref == 0);
@@ -1057,6 +986,7 @@ cl_int cl_image_fill(cl_command_queue queue, cl_event event, const void *pattern
   switch (image->image_type) {
   case CL_MEM_OBJECT_IMAGE1D: index = CL_INTERNAL_FILL_IMAGE_1D; break;
   case CL_MEM_OBJECT_IMAGE1D_ARRAY: index = CL_INTERNAL_FILL_IMAGE_1D_ARRAY; break;
+  case CL_MEM_OBJECT_IMAGE1D_BUFFER: index = CL_INTERNAL_FILL_IMAGE_1D_BUFFER; break;
   case CL_MEM_OBJECT_IMAGE2D: index = CL_INTERNAL_FILL_IMAGE_2D; break;
   case CL_MEM_OBJECT_IMAGE2D_ARRAY: index = CL_INTERNAL_FILL_IMAGE_2D_ARRAY; break;
   case CL_MEM_OBJECT_IMAGE3D: index = CL_INTERNAL_FILL_IMAGE_3D; break;
@@ -1160,8 +1090,7 @@ cl_int cl_mem_copy_buffer_rect(cl_command_queue queue, cl_event event, cl_mem sr
  * others have the same layout in memory */
 static cl_mem_object_type get_image_type_for_copy_kernel(const struct _cl_mem_image *image) {
   switch (image->image_type) {
-  case CL_MEM_OBJECT_IMAGE1D:
-  case CL_MEM_OBJECT_IMAGE1D_BUFFER: return CL_MEM_OBJECT_IMAGE2D;
+  case CL_MEM_OBJECT_IMAGE1D: return CL_MEM_OBJECT_IMAGE2D;
   case CL_MEM_OBJECT_IMAGE1D_ARRAY:
   case CL_MEM_OBJECT_IMAGE2D_ARRAY: return CL_MEM_OBJECT_IMAGE3D;
   default: return image->image_type;
@@ -1175,6 +1104,13 @@ cl_int cl_mem_kernel_copy_image(cl_command_queue queue, cl_event event, struct _
       {CL_INTERNAL_COPY_IMAGE_2D_TO_2D, CL_INTERNAL_COPY_IMAGE_2D_TO_3D},
       {CL_INTERNAL_COPY_IMAGE_3D_TO_2D, CL_INTERNAL_COPY_IMAGE_3D_TO_3D}};
   const cl_mem_object_type src_type = src_image->image_type, dst_type = dst_image->image_type;
+  if (src_type == CL_MEM_OBJECT_IMAGE1D_BUFFER)
+    return cl_mem_copy_buffer_to_image(queue, event, src_image->buffer_1d, dst_image, src_origin[0] * src_image->bpp,
+                                       dst_origin, region);
+  if (dst_type == CL_MEM_OBJECT_IMAGE1D_BUFFER)
+    return cl_mem_copy_image_to_buffer(queue, event, src_image, dst_image->buffer_1d, src_origin,
+                                       dst_origin[0] * dst_image->bpp, region);
+
   const uint32_t src_format = src_image->intel_fmt, dst_format = dst_image->intel_fmt;
   cl_image_format fmt = src_image->fmt;
   cl_kernel ker;
@@ -1258,6 +1194,9 @@ static cl_int copy_image_and_buffer(cl_command_queue queue, cl_event event, stru
 
 cl_int cl_mem_copy_image_to_buffer(cl_command_queue queue, cl_event event, struct _cl_mem_image *image, cl_mem buffer,
                                    const size_t *src_origin, const size_t dst_offset, const size_t *region) {
+  if (image->image_type == CL_MEM_OBJECT_IMAGE1D_BUFFER)
+    return cl_mem_copy(queue, event, image->buffer_1d, buffer, src_origin[0] * image->bpp, dst_offset,
+                       region[0] * image->bpp);
   static const enum cl_internal_kernel kernels[2][3] = {
       {CL_INTERNAL_COPY_IMAGE_2D_TO_BUFFER, CL_INTERNAL_COPY_IMAGE_2D_TO_BUFFER_ALIGN4,
        CL_INTERNAL_COPY_IMAGE_2D_TO_BUFFER_ALIGN16},
@@ -1268,6 +1207,9 @@ cl_int cl_mem_copy_image_to_buffer(cl_command_queue queue, cl_event event, struc
 
 cl_int cl_mem_copy_buffer_to_image(cl_command_queue queue, cl_event event, cl_mem buffer, struct _cl_mem_image *image,
                                    const size_t src_offset, const size_t *dst_origin, const size_t *region) {
+  if (image->image_type == CL_MEM_OBJECT_IMAGE1D_BUFFER)
+    return cl_mem_copy(queue, event, buffer, image->buffer_1d, src_offset, dst_origin[0] * image->bpp,
+                       region[0] * image->bpp);
   static const enum cl_internal_kernel kernels[2][3] = {
       {CL_INTERNAL_COPY_BUFFER_TO_IMAGE_2D, CL_INTERNAL_COPY_BUFFER_TO_IMAGE_2D_ALIGN4,
        CL_INTERNAL_COPY_BUFFER_TO_IMAGE_2D_ALIGN16},
@@ -1294,11 +1236,7 @@ void *cl_mem_map_gtt(cl_mem mem) {
   return mem->bo->virtual;
 }
 
-void *cl_mem_map_gtt_unsync(cl_mem mem) {
-  drm_intel_gem_bo_map_unsynchronized(mem->bo);
-  assert(mem->bo->virtual);
-  return mem->bo->virtual;
-}
+void *cl_mem_get_address(cl_mem mem) { return mem->is_userptr ? mem->host_ptr : drm_intel_gem_bo_map__cpu(mem->bo); }
 
 cl_int cl_mem_unmap_gtt(cl_mem mem) {
   drm_intel_gem_bo_unmap_gtt(mem->bo);
@@ -1399,92 +1337,37 @@ static cl_int get_mapped_address(cl_mem mem) {
   return slot;
 }
 
-cl_int cl_mem_record_map_mem_for_kernel(cl_mem mem, void *ptr, void **mem_ptr, size_t offset, size_t size,
-                                        const size_t *origin, const size_t *region, cl_mem tmp_ker_buf,
-                                        uint8_t write_map) {
+cl_int cl_mem_record_map_mem(cl_mem mem, void *ptr, void **mem_ptr, size_t offset, size_t size) {
   // TODO: Need to add MT safe logic.
+  *mem_ptr = NULL;
+  if (mem->type == CL_MEM_SUBBUFFER_TYPE) offset += ((struct _cl_mem_buffer *)mem)->sub_offset;
+  const cl_int slot = get_mapped_address(mem);
+  if (slot == -1) return CL_OUT_OF_HOST_MEMORY;
 
-  cl_int slot = -1;
-  int err = CL_SUCCESS;
-  size_t sub_offset = 0;
-
-  //ptr = (char*)ptr + offset + sub_offset;
-  if (mem->flags & CL_MEM_USE_HOST_PTR) {
-    assert(mem->host_ptr);
-    //only calc ptr here, will do memcpy in enqueue
-    *mem_ptr = (char *)ptr + offset + sub_offset;
-  } else {
-    *mem_ptr = ptr;
-  }
-  /* Record the mapped address. */
-  slot = get_mapped_address(mem);
-  if (slot == -1) {
-    err = CL_OUT_OF_HOST_MEMORY;
-    goto error;
-  }
-  mem->mapped_ptr[slot].ptr = *mem_ptr;
-  mem->mapped_ptr[slot].v_ptr = ptr;
-  mem->mapped_ptr[slot].size = size;
-  mem->mapped_ptr[slot].ker_write_map = write_map;
-  mem->mapped_ptr[slot].tmp_ker_buf = tmp_ker_buf;
-  if (origin) {
-    assert(region);
-    mem->mapped_ptr[slot].origin[0] = origin[0];
-    mem->mapped_ptr[slot].origin[1] = origin[1];
-    mem->mapped_ptr[slot].origin[2] = origin[2];
-    mem->mapped_ptr[slot].region[0] = region[0];
-    mem->mapped_ptr[slot].region[1] = region[1];
-    mem->mapped_ptr[slot].region[2] = region[2];
-  }
+  assert(!(mem->flags & CL_MEM_USE_HOST_PTR) || mem->host_ptr);
+  *mem_ptr = (char *)(mem->flags & CL_MEM_USE_HOST_PTR ? mem->host_ptr : ptr) + offset;
+  mem->mapped_ptr[slot] = (cl_mapped_ptr){.ptr = *mem_ptr, .v_ptr = (char *)ptr + offset, .size = size};
   mem->map_ref++;
-error:
-  if (err != CL_SUCCESS) *mem_ptr = NULL;
-  return err;
+  return CL_SUCCESS;
 }
 
-cl_int cl_mem_record_map_mem(cl_mem mem, void *ptr, void **mem_ptr, size_t offset, size_t size, const size_t *origin,
-                             const size_t *region) {
-  // TODO: Need to add MT safe logic.
+cl_int cl_mem_record_map_image(struct _cl_mem_image *image, const cl_mapped_ptr *map) {
+  const cl_int slot = get_mapped_address(&image->base);
+  if (slot == -1) return CL_OUT_OF_HOST_MEMORY;
+  image->base.mapped_ptr[slot] = *map;
+  image->base.map_ref++;
+  return CL_SUCCESS;
+}
 
-  cl_int slot = -1;
-  int err = CL_SUCCESS;
-  size_t sub_offset = 0;
-
-  if (mem->type == CL_MEM_SUBBUFFER_TYPE) {
-    struct _cl_mem_buffer *buffer = (struct _cl_mem_buffer *)mem;
-    sub_offset = buffer->sub_offset;
-  }
-
-  /* The rows of an image are at other distances in the memory of the host, its offset is not for "ptr" */
-  if (!(origin && mem->flags & CL_MEM_USE_HOST_PTR)) ptr = (char *)ptr + offset + sub_offset;
-  if (mem->flags & CL_MEM_USE_HOST_PTR) {
-    assert(mem->host_ptr);
-    //only calc ptr here, will do memcpy in enqueue
-    *mem_ptr = (char *)mem->host_ptr + offset + sub_offset;
-  } else {
-    *mem_ptr = ptr;
-  }
-  /* Record the mapped address. */
-  slot = get_mapped_address(mem);
-  if (slot == -1) {
-    err = CL_OUT_OF_HOST_MEMORY;
-    goto error;
-  }
-  mem->mapped_ptr[slot].ptr = *mem_ptr;
-  mem->mapped_ptr[slot].v_ptr = ptr;
-  mem->mapped_ptr[slot].size = size;
-  if (origin) {
-    assert(region);
-    mem->mapped_ptr[slot].origin[0] = origin[0];
-    mem->mapped_ptr[slot].origin[1] = origin[1];
-    mem->mapped_ptr[slot].origin[2] = origin[2];
-    mem->mapped_ptr[slot].region[0] = region[0];
-    mem->mapped_ptr[slot].region[1] = region[1];
-    mem->mapped_ptr[slot].region[2] = region[2];
-  }
-  mem->map_ref++;
-error:
-  if (err != CL_SUCCESS) *mem_ptr = NULL;
+cl_int cl_mem_end_map(cl_mem mem, cl_mapped_ptr *map) {
+  cl_int err = CL_SUCCESS;
+  if (!map->transfer)
+    err = cl_mem_unmap_auto(mem);
+  else if (map->write)
+    err = cl_mem_transfer_image(cl_mem_image(mem), map->origin, map->region, map->ptr, map->row_pitch, map->slice_pitch,
+                                CL_TRUE);
+  free(map->copy);
+  *map = (cl_mapped_ptr){};
   return err;
 }
 

@@ -64,7 +64,8 @@ typedef struct _enqueue_data {
   const void *const_ptr;     /* Const ptr for memory read */
   void *ptr;                 /* Ptr for write and return value */
   const cl_mem *mem_list;    /* mem_list of clEnqueueNativeKernel */
-  uint8_t unsync_map;        /* Indicate the clEnqueueMapBuffer/Image is unsync map */
+  cl_bool direct_map;        /* The program gets the address of the image itself */
+  cl_bool discard;           /* The program does not need the old pixels */
   uint8_t write_map;         /* Indicate if the clEnqueueMapBuffer is write enable */
   void (*user_func)(void *); /* pointer to a host-callable user function */
   cl_gpgpu gpgpu;

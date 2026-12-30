@@ -22,6 +22,7 @@ ORDER = {getattr(O, n): k for n, k in dict(R="R", A="A", RG="RG", RA="RA", RGB="
          RGBx="RGBx", sRGBA="sRGBA", sBGRA="sBGRA", DEPTH="DEPTH").items() if hasattr(O, n)}
 CHANNELS = {"R": "r", "A": "a", "RG": "rg", "RA": "ra", "RGB": "rgb", "RGBA": "rgba", "BGRA": "bgra", "ARGB": "argb", "I": "i", "L": "l"}
 TYPES = {"1d": M.IMAGE1D, "1d_buffer": M.IMAGE1D_BUFFER, "1d_array": M.IMAGE1D_ARRAY, "2d": M.IMAGE2D, "2d_array": M.IMAGE2D_ARRAY, "3d": M.IMAGE3D}
+TYPE_NAMES, ORDER_NAMES = ({v: k for k, v in vars(x).items() if isinstance(v, int)} for x in (T, O))
 bad, count, skipped = {}, 0, set()
 
 def report(name, ok, text=""):
@@ -139,15 +140,14 @@ def test_basic(t, f):
     tol = {"unorm8": 2e-7, "unorm16": 2e-7, "snorm8": 2e-7, "snorm16": 2e-7}.get(f.type, 0)
     v = f.decode(a)
     report("kernel read" + name, *same(read_all(t, f, im, s), v.astype(f.vec), tol))
-    if t != "1d_buffer":
-        o, r, sl = box(s); part = f.random(r); pitch = r[2] * f.bytes + int(rng.integers(0, 4)) * f.bytes; sp = pitch * (r[1] + int(rng.integers(0, 3)))
-        host = np.zeros((r[0], sp), np.uint8); raw = part.view(np.uint8).reshape(r[0], r[1], r[2] * f.bytes)
-        for y in range(r[1]): host[:, y * pitch:y * pitch + r[2] * f.bytes] = raw[:, y]
-        put(t, im, host, r, o[::-1], (pitch, sp if t in ("2d_array", "3d", "1d_array") else 0) if t != "1d_array" else (pitch, pitch)) if t not in ("1d",) else put(t, im, part, r, o[::-1])
-        a[sl] = part
-        report("host write with offset and pitch" + name, *same(get(t, im, f, s), a))
-        o, r, sl = box(s)
-        report("host read with offset" + name, *same(get(t, im, f, r, o[::-1]), a[sl]))
+    o, r, sl = box(s); part = f.random(r); pitch = r[2] * f.bytes + int(rng.integers(0, 4)) * f.bytes; sp = pitch * (r[1] + int(rng.integers(0, 3)))
+    host = np.zeros((r[0], sp), np.uint8); raw = part.view(np.uint8).reshape(r[0], r[1], r[2] * f.bytes)
+    for y in range(r[1]): host[:, y * pitch:y * pitch + r[2] * f.bytes] = raw[:, y]
+    put(t, im, host, r, o[::-1], (pitch, sp if t in ("2d_array", "3d", "1d_array") else 0) if t != "1d_array" else (pitch, pitch)) if t not in ("1d", "1d_buffer") else put(t, im, part, r, o[::-1])
+    a[sl] = part
+    report("host write with offset and pitch" + name, *same(get(t, im, f, s), a))
+    o, r, sl = box(s)
+    report("host read with offset" + name, *same(get(t, im, f, r, o[::-1]), a[sl]))
     # write in a kernel
     k = kernel("w", f"kernel void w(write_only image{t}_t im, global const {VEC[f.kind]} *o) {{ {GET} write_image{f.kind}(im, {COORD[t][1]}, o[n]); }}")
     if f.kind == "f":
@@ -165,7 +165,6 @@ def test_basic(t, f):
     report("kernel write" + name, *same(got, exp))
 
 def test_copy(t, f):
-    if t == "1d_buffer": return
     s1, s2 = dims(t), dims(t); a, b = f.random(s1), f.random(s2); A, B = image(t, f, s1, a), image(t, f, s2, b)
     name = f"|{t} {f.name} {s1} {s2}"
     r = tuple(int(rng.integers(1, min(x, y) + 1)) for x, y in zip(s1, s2)); o1 = tuple(int(rng.integers(0, x - y + 1)) for x, y in zip(s1, r)); o2 = tuple(int(rng.integers(0, x - y + 1)) for x, y in zip(s2, r))
@@ -193,8 +192,21 @@ def test_copy(t, f):
             C._enqueue_copy_image(q, B, D, (0, k, 0) if u == "1d" else (0, 0, k), (0, 0, 0), s[::-1])
             report("copy layer to " + u + name, *same(get(u, D, f, s), before[:, k:k+1] if u == "1d" else before[k:k+1]))
 
+def host_memory(t, f, s, a, flag, name):
+    line, layers = s[2] * f.bytes, t in ("2d_array", "3d", "1d_array"); row = line + int(rng.integers(0, 3)) * f.bytes; slc = row * (1 if t == "1d_array" else s[1] + int(rng.integers(0, 3))) if layers else 0
+    step = slc if t == "1d_array" else row; host = np.full(max(slc * s[0], step * s[1]), 77, np.uint8); x = desc(t, s); x.pitches = (row, slc)
+    pixels = lambda m, r, row, slc: np.lib.stride_tricks.as_strided(m, r + (f.bytes,), (slc if t in ("2d_array", "3d") else 0, slc if t == "1d_array" else row, f.bytes, 1))
+    raw = lambda v: np.ascontiguousarray(v).view(np.uint8).reshape(v.shape[:3] + (f.bytes,))
+    pixels(host, s, row, slc)[...] = raw(a); old = host.copy(); im = cl.Image(ctx, cl.mem_flags.READ_WRITE | flag, f.f, desc=x, hostbuf=host)
+    report("image from host memory" + name, *same(get(t, im, f, s), a))
+    info = im.get_image_info(cl.image_info.ROW_PITCH), im.get_image_info(cl.image_info.SLICE_PITCH); report("pitches of an image from host memory" + name, info == (row, slc), f"{info} not {(row, slc)}")
+    o, r, sl = box(s); m, _, mrow, mslc = cl.enqueue_map_image(q, im, cl.map_flags.READ | cl.map_flags.WRITE, o[::-1], reg(t, r), (1,), np.uint8); v = pixels(m, r, mrow, mslc)
+    report("map image from host memory for reading" + name, *same(np.ascontiguousarray(v).view(f.dt).reshape(r + (f.n,)), a[sl]))
+    new, b = f.random(r), a.copy(); v[...] = raw(new); b[sl] = new; m.base.release(q); q.finish(); report("map image from host memory" + name, *same(get(t, im, f, s), b))
+    if flag == cl.mem_flags.USE_HOST_PTR: pixels(old, s, row, slc)[sl] = raw(new)
+    report("host memory after the map" + name, *same(host, old))
+
 def test_map(t, f):
-    if t == "1d_buffer": return
     s = dims(t); a = f.random(s); im = image(t, f, s, a); name = f"|{t} {f.name} {s}"
     for access in (cl.map_flags.READ, cl.map_flags.READ | cl.map_flags.WRITE, cl.map_flags.WRITE_INVALIDATE_REGION):
         o, r, sl = box(s)
@@ -207,16 +219,9 @@ def test_map(t, f):
             new = f.random(r); v[...] = np.ascontiguousarray(new).view(np.uint8).reshape(v.shape); a[sl] = new
         m.base.release(q); q.finish()
         report("map" + name, *same(get(t, im, f, s), a))
-    # an image in the memory of the program, with a pitch
-    if t in ("1d", "2d"):
-        for flag in (cl.mem_flags.USE_HOST_PTR, cl.mem_flags.COPY_HOST_PTR):
-            pitch = s[2] * f.bytes + int(rng.integers(0, 3)) * f.bytes; host = np.zeros((s[1], pitch), np.uint8)
-            host[:, :s[2] * f.bytes] = np.ascontiguousarray(a).view(np.uint8).reshape(s[1], -1)
-            im = cl.Image(ctx, cl.mem_flags.READ_WRITE | flag, f.f, desc=desc(t, s, None, pitch if t == "2d" else 0), hostbuf=host)
-            report("image from host memory" + name, *same(read_all(t, f, im, s), f.decode(a).astype(f.vec), 3e-7))
-            o, r, sl = box(s); m, _, row, _ = cl.enqueue_map_image(q, im, cl.map_flags.READ | cl.map_flags.WRITE, o[::-1], reg(t, r), (1,), np.uint8)
-            new, b = f.random(r), a.copy(); np.lib.stride_tricks.as_strided(m, r + (f.bytes,), (0, row, f.bytes, 1))[...] = np.ascontiguousarray(new).view(np.uint8).reshape(r + (f.bytes,))
-            m.base.release(q); b[sl] = new; report("map image from host memory" + name, *same(read_all(t, f, im, s), f.decode(b).astype(f.vec), 3e-7))
+    # an image in the memory of the program, with pitches
+    if t != "1d_buffer":
+        for flag in (cl.mem_flags.USE_HOST_PTR, cl.mem_flags.COPY_HOST_PTR): host_memory(t, f, s, a, flag, name)
     # a 2d image on a buffer
     if t == "2d" and "cl_khr_image2d_from_buffer" in dev.extensions:   # any whole number of pixels is a pitch in beignet
         pitch = (s[2] + int(rng.integers(0, 3))) * f.bytes
@@ -295,9 +300,11 @@ def test_info(t, f):
     q2 = {"1d": "get_image_width(im), 0, 0, 0", "1d_buffer": "get_image_width(im), 0, 0, 0", "1d_array": "get_image_width(im), get_image_array_size(im), 0, 0", "2d": "get_image_width(im), get_image_height(im), get_image_dim(im)",
           "2d_array": "get_image_dim(im), get_image_array_size(im), get_image_height(im)", "3d": "get_image_width(im), get_image_height(im), get_image_depth(im), get_image_dim(im).z"}[t]
     exp = {"1d": [w, 0, 0, 0], "1d_buffer": [w, 0, 0, 0], "1d_array": [w, h, 0, 0], "2d": [w, h, w, h], "2d_array": [w, h, d, h], "3d": [w, h, d, d]}[t] + [f.f.channel_data_type, f.f.channel_order]
-    k = kernel("t", f"kernel void t(read_only image{t}_t im, global int *o) {{ vstore4((int4)({q2}), 0, o); o[4] = get_image_channel_data_type(im); o[5] = get_image_channel_order(im); }}")
-    o = np.zeros(6, np.int32); b = cl.Buffer(ctx, cl.mem_flags.COPY_HOST_PTR, hostbuf=o); k(q, (1,), None, im, b); cl.enqueue_copy(q, o, b)
-    report(f"queries|{t} {f.name} {s}", list(o) == exp, f"{list(o)} not {exp}")
+    k = kernel("t", f"kernel void t(read_only image{t}_t im, global int *o) {{ vstore4((int4)({q2}), 0, o); o[4] = get_image_channel_data_type(im); o[5] = get_image_channel_order(im); o[6] = CLK_{TYPE_NAMES[f.f.channel_data_type]}; o[7] = CLK_{ORDER_NAMES[f.f.channel_order]}; }}")
+    o = np.zeros(8, np.int32); b = cl.Buffer(ctx, cl.mem_flags.COPY_HOST_PTR, hostbuf=o); k(q, (1,), None, im, b); cl.enqueue_copy(q, o, b)
+    exp += exp[4:]; report(f"queries|{t} {f.name} {s}", list(o) == exp, f"{list(o)} not {exp}")
+    got = [im.get_image_info(x) for x in (cl.image_info.ROW_PITCH, cl.image_info.SLICE_PITCH)]; exp = [w * f.bytes, {"1d_array": 1, "2d_array": h, "3d": h}.get(t, 0) * w * f.bytes]
+    report(f"pitches|{t} {f.name} {s}", got == exp, f"{got} not {exp}")
 
 def test_large(t, f):
     if t == "1d_buffer":      # wider than a row of the hardware, on a part of the buffer
@@ -307,6 +314,10 @@ def test_large(t, f):
             report(f"large 1d_buffer|{f.name} {w}", *same(read_all(t, f, im, (1, 1, w)), f.decode(a[None, None, :w]).astype(f.vec), 3e-7))
             k = kernel("t", "kernel void t(read_only image1d_buffer_t im, global int *o) { o[0] = get_image_width(im); }"); o = np.zeros(1, np.int32); ob = cl.Buffer(ctx, cl.mem_flags.COPY_HOST_PTR, hostbuf=o)
             k(q, (1,), None, im, ob); cl.enqueue_copy(q, o, ob); report(f"large 1d_buffer width|{f.name} {w}", o[0] == w and im.width == w, f"{o[0]} {im.width} not {w}")
+        im = cl.Image(ctx, cl.mem_flags.READ_WRITE, f.f, desc=desc(t, (1, 1, n), b)); im._keep = b; name = "|" + f.name; o, m = 20001, 30011; p = f.random((1, 1, m)); put(t, im, p, (1, 1, m), (o, 0, 0)); a[o:o + m] = p[0, 0]
+        got = np.empty_like(p); C._enqueue_read_image(q, im, (o, 0, 0), (m, 1, 1), got); report("large 1d_buffer transfer" + name, *same(got, p))
+        c = np.zeros(4, f.vec) + 1; cl.enqueue_fill_image(q, im, c, (15001, 0, 0), (20000, 1, 1)); a[15001:35001] = f.encode(c[None])[0]
+        im2 = image(t, f, (1, 1, n), f.random((1, 1, n))); C._enqueue_copy_image(q, im, im2, (9, 0, 0), (9, 0, 0), (n - 9, 1, 1)); report("large 1d_buffer copy" + name, *same(get(t, im2, f, (1, 1, n - 9), (9, 0, 0))[0, 0], a[9:n]))
         got = np.empty_like(a); cl.enqueue_copy(q, got, b); report("large 1d_buffer keeps the buffer|" + f.name, *same(got, a)); return
     for s in {"2d": [(1, 33, 8192), (1, 8192, 9)] + ([(1, 6000, 6000)] if f.bytes == 4 else []), "3d": [(3, 5, 2048), (300, 9, 7)], "2d_array": [(3, 5, 2048), (300, 9, 7)], "1d_array": [(1, 300, 2048)], "1d": [(1, 1, 8192)]}[t]:
         a = f.random(s); im = image(t, f, s, a); name = f"|{t} {f.name} {s}"; big = np.prod(s) > 1e7
@@ -326,10 +337,10 @@ def test_large(t, f):
         report("large map for reading" + name, *same(np.ascontiguousarray(v).view(f.dt).reshape(r + (f.n,)), a[sl]))
         new = f.random(r); v[...] = np.ascontiguousarray(new).view(np.uint8).reshape(v.shape); a[sl] = new; m.base.release(q); q.finish()
         report("large map" + name, *same(get(t, im, f, s), a))
+    if t == "2d" and f.bytes == 16: host_memory(t, f, (1, 2100, 4096), f.random((1, 2100, 4096)), cl.mem_flags.USE_HOST_PTR, f"|138 MB {f.name}")
 
 def test_pairs(t, f):         # copies between different types of images
     for u in TYPES:
-        if "1d_buffer" in (t, u): continue
         s1, s2 = dims(t), dims(u); a, b = f.random(s1), f.random(s2); A, B = image(t, f, s1, a), image(u, f, s2, b); name = f"|{t} -> {u} {f.name} {s1} {s2}"
         r = [min(x, y) for x, y in zip(s1, s2)]
         if (t == "1d_array") != (u == "1d_array"):      # their second coordinate means different things

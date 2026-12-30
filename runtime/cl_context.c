@@ -126,16 +126,10 @@ void cl_context_delete(cl_context ctx) {
 
   if (UNLIKELY(ctx == NULL)) return;
   for (int i = 0; i < CL_INTERNAL_KERNEL_NUM; i++) internal_refs += ctx->internal_programs[i] != NULL;
-  internal_refs += ctx->image_queue != NULL;
   if (CL_OBJECT_DEC_REF(ctx) > internal_refs) return;
 
   /* One more reference, so that deleting them does not come back here */
   CL_OBJECT_INC_REF(ctx);
-  if (ctx->image_queue) {
-    cl_command_queue queue = ctx->image_queue;
-    ctx->image_queue = NULL;
-    cl_command_queue_delete(queue);
-  }
   for (int i = 0; i < CL_INTERNAL_KERNEL_NUM; i++) {
     cl_program program = ctx->internal_programs[i];
     ctx->internal_programs[i] = NULL;

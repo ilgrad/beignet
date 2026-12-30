@@ -33,10 +33,11 @@ typedef struct _cl_mapped_ptr {
   void *ptr;
   void *v_ptr;
   size_t size;
-  size_t origin[3];      /* mapped origin */
-  size_t region[3];      /* mapped region */
-  cl_mem tmp_ker_buf;    /* this object is tmp buffer for OCL kernel copying */
-  uint8_t ker_write_map; /* this flag is used to indicate CL_MAP_WRITE for OCL kernel copying */
+  /* Only for images */
+  size_t origin[3], region[3];
+  size_t row_pitch, slice_pitch; /* of the memory at ptr */
+  void *copy;                    /* memory of the driver that has to be released, or NULL */
+  cl_bool transfer, write;       /* ptr is a copy of the pixels; the program may change it */
 } cl_mapped_ptr;
 
 typedef struct _cl_mem_dstr_cb {
@@ -95,13 +96,11 @@ struct _cl_mem_image {
   cl_mem_object_type image_type; /* only for images 1D/2D...*/
   size_t w, h, depth;            /* only for images (depth is only for 3D images) */
   size_t row_pitch, slice_pitch;
-  size_t host_row_pitch, host_slice_pitch;
-  cl_image_tiling_t tiling; /* only IVB+ supports TILE_[X,Y] (image only) */
-  size_t offset;            /* offset for dri_bo, used when it's reloc. */
-  cl_mem buffer_1d;         /* if the image is created from buffer, it point to the buffer.*/
-  cl_mem nv12_image;        /* if the image is created from nv12 Image, it point to the image.*/
-  cl_bool is_ker_copy;      /* this object is copied by OCL kernel */
-  cl_mem tmp_ker_buf;       /* this object is tmp buffer for OCL kernel copying */
+  size_t host_row_pitch, host_slice_pitch; /* as the program sees them, without the padding for the hardware */
+  cl_image_tiling_t tiling;                /* only IVB+ supports TILE_[X,Y] (image only) */
+  size_t offset;                           /* offset for dri_bo, used when it's reloc. */
+  cl_mem buffer_1d;                        /* if the image is created from buffer, it point to the buffer.*/
+  cl_mem nv12_image;                       /* if the image is created from nv12 Image, it point to the image.*/
 };
 
 struct _cl_mem_gl_image {
@@ -139,6 +138,8 @@ inline static void cl_mem_image_init(struct _cl_mem_image *image, size_t w, size
   image->bpp = bpp;
   image->row_pitch = row_pitch;
   image->slice_pitch = slice_pitch;
+  image->host_row_pitch = w * bpp;
+  image->host_slice_pitch = slice_pitch ? w * bpp * h : 0;
   image->tiling = tiling;
   image->offset = offset;
 }
@@ -222,8 +223,8 @@ extern cl_int cl_mem_unmap(cl_mem);
 /* Directly map a memory object in GTT mode */
 extern void *cl_mem_map_gtt(cl_mem);
 
-/* Directly map a memory object in GTT mode, with out waiting gpu idle */
-extern void *cl_mem_map_gtt_unsync(cl_mem);
+/* The address at which cl_mem_map will find the memory. Does not wait for the GPU */
+extern void *cl_mem_get_address(cl_mem);
 
 /* Unmap a memory object in GTT mode */
 extern cl_int cl_mem_unmap_gtt(cl_mem);
@@ -237,21 +238,19 @@ extern cl_int cl_mem_unmap_auto(cl_mem);
 /* A new object without memory */
 extern cl_mem cl_mem_allocate(enum cl_mem_type type, cl_context ctx, cl_mem_flags flags);
 
-void cl_mem_copy_image_region(const size_t *origin, const size_t *region, void *dst, size_t dst_row_pitch,
-                              size_t dst_slice_pitch, const void *src, size_t src_row_pitch, size_t src_slice_pitch,
-                              const struct _cl_mem_image *image, cl_bool offset_dst, cl_bool offset_src);
+/* Copy a region of an image from memory of the program or to it (write). ptr is the place of the first pixel of the region */
+extern cl_int cl_mem_transfer_image(struct _cl_mem_image *, const size_t *origin, const size_t *region, void *ptr,
+                                    size_t row_pitch, size_t slice_pitch, cl_bool write);
 
 /* Memory of another library. bo (may be NULL: an error) belongs to the object. Size 0 is all of it */
 extern cl_mem cl_mem_new_shared_buffer(cl_context, cl_buffer bo, size_t size, cl_int *err);
 extern cl_mem cl_mem_new_shared_image(cl_context, cl_buffer bo, const cl_image_format *, size_t width, size_t height,
                                       size_t row_pitch, size_t offset, cl_int *err);
 
-extern cl_int cl_mem_record_map_mem(cl_mem mem, void *ptr, void **mem_ptr, size_t offset, size_t size,
-                                    const size_t *origin, const size_t *region);
-
-extern cl_int cl_mem_record_map_mem_for_kernel(cl_mem mem, void *ptr, void **mem_ptr, size_t offset, size_t size,
-                                               const size_t *origin, const size_t *region, cl_mem tmp_ker_buf,
-                                               uint8_t write_map);
+extern cl_int cl_mem_record_map_mem(cl_mem mem, void *ptr, void **mem_ptr, size_t offset, size_t size);
+extern cl_int cl_mem_record_map_image(struct _cl_mem_image *, const cl_mapped_ptr *);
+/* Release a mapping, write the pixels back if there is a copy of them */
+extern cl_int cl_mem_end_map(cl_mem mem, cl_mapped_ptr *map);
 
 /* For the arguments of kernels */
 extern void cl_mem_add_kernel_ref(cl_mem);

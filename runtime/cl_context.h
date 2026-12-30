@@ -34,7 +34,6 @@ struct _cl_context {
   cl_uint queue_modify_disable;                         /* somebody is reading this list */
   list_head mem_objects;                                /* to find out whether a pointer is a cl_mem */
   cl_program internal_programs[CL_INTERNAL_KERNEL_NUM]; /* they copy and fill buffers and images */
-  cl_command_queue image_queue;                         /* copies the data of new images */
   void *egl_display, *egl_context;                      /* for the textures of OpenGL */
   cl_context_properties *properties;                    /* as given by the user */
   cl_uint properties_num;

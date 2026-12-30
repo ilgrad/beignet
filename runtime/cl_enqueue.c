@@ -186,68 +186,13 @@ error:
   return err;
 }
 
-static cl_int cl_enqueue_read_image(enqueue_data *data, cl_int status) {
+static cl_int cl_enqueue_transfer_image(enqueue_data *data, cl_int status) {
   cl_int err = CL_SUCCESS;
-  void *src_ptr;
+  CHECK_IMAGE(data->mem_obj, image);
 
-  cl_mem mem = data->mem_obj;
-  CHECK_IMAGE(mem, image);
-  const size_t *origin = data->origin;
-  const size_t *region = data->region;
-
-  if (status != CL_COMPLETE) return err;
-
-  if (!(src_ptr = cl_mem_map_auto(mem, 0))) {
-    err = CL_MAP_FAILURE;
-    goto error;
-  }
-
-  size_t offset =
-      image->offset + image->bpp * origin[0] + image->row_pitch * origin[1] + image->slice_pitch * origin[2];
-  src_ptr = (char *)src_ptr + offset;
-
-  if (!origin[0] && region[0] == image->w && data->row_pitch == image->row_pitch &&
-      (region[2] == 1 || (!origin[1] && region[1] == image->h && data->slice_pitch == image->slice_pitch))) {
-    memcpy(data->ptr, src_ptr, region[2] == 1 ? data->row_pitch * region[1] : data->slice_pitch * region[2]);
-  } else {
-    cl_uint y, z;
-    for (z = 0; z < region[2]; z++) {
-      const char *src = src_ptr;
-      char *dst = data->ptr;
-      for (y = 0; y < region[1]; y++) {
-        memcpy(dst, src, image->bpp * region[0]);
-        src += image->row_pitch;
-        dst += data->row_pitch;
-      }
-      src_ptr = (char *)src_ptr + image->slice_pitch;
-      data->ptr = (char *)data->ptr + data->slice_pitch;
-    }
-  }
-
-  err = cl_mem_unmap_auto(mem);
-
-error:
-  return err;
-}
-
-static cl_int cl_enqueue_write_image(enqueue_data *data, cl_int status) {
-  cl_int err = CL_SUCCESS;
-  void *dst_ptr;
-
-  cl_mem mem = data->mem_obj;
-
-  CHECK_IMAGE(mem, image);
-
-  if (status != CL_COMPLETE) return err;
-
-  if (!(dst_ptr = cl_mem_map_auto(mem, 1))) {
-    err = CL_MAP_FAILURE;
-    goto error;
-  }
-  cl_mem_copy_image_region(data->origin, data->region, dst_ptr + image->offset, image->row_pitch, image->slice_pitch,
-                           data->const_ptr, data->row_pitch, data->slice_pitch, image, CL_TRUE, CL_FALSE);
-  err = cl_mem_unmap_auto(mem);
-
+  if (status == CL_COMPLETE)
+    err = cl_mem_transfer_image(image, data->origin, data->region, data->ptr, data->row_pitch, data->slice_pitch,
+                                data->type == EnqueueWriteImage);
 error:
   return err;
 }
@@ -260,26 +205,9 @@ static cl_int cl_enqueue_map_buffer(enqueue_data *data, cl_int status) {
   struct _cl_mem_buffer *buffer = (struct _cl_mem_buffer *)mem;
 
   if (status == CL_SUBMITTED) {
-    if (buffer->base.is_userptr) {
-      ptr = buffer->base.host_ptr;
-    } else {
-      if ((ptr = cl_mem_map_gtt_unsync(&buffer->base)) == NULL) {
-        err = CL_MAP_FAILURE;
-        return err;
-      }
-    }
-    data->ptr = ptr;
+    if (!(data->ptr = cl_mem_get_address(mem))) err = CL_MAP_FAILURE;
   } else if (status == CL_COMPLETE) {
-    if (mem->is_userptr)
-      ptr = cl_mem_map_auto(mem, data->write_map ? 1 : 0);
-    else {
-      if (data->unsync_map == 1)
-        //because using unsync map in clEnqueueMapBuffer, so force use map_gtt here
-        ptr = cl_mem_map_gtt(mem);
-      else
-        ptr = cl_mem_map_auto(mem, data->write_map ? 1 : 0);
-    }
-
+    ptr = cl_mem_map_auto(mem, data->write_map);
     if (ptr == NULL) {
       err = CL_MAP_FAILURE;
       return err;
@@ -298,104 +226,40 @@ static cl_int cl_enqueue_map_buffer(enqueue_data *data, cl_int status) {
 
 static cl_int cl_enqueue_map_image(enqueue_data *data, cl_int status) {
   cl_int err = CL_SUCCESS;
-  cl_mem mem = data->mem_obj;
-  void *ptr = NULL;
-  size_t row_pitch = 0;
-  CHECK_IMAGE(mem, image);
+  CHECK_IMAGE(data->mem_obj, image);
 
-  if (status == CL_SUBMITTED) {
-    if ((ptr = cl_mem_map_gtt_unsync(mem)) == NULL) {
-      err = CL_MAP_FAILURE;
-      goto error;
-    }
-    data->ptr = ptr;
-  } else if (status == CL_COMPLETE) {
-    if (data->unsync_map == 1)
-      //because using unsync map in clEnqueueMapBuffer, so force use map_gtt here
-      ptr = cl_mem_map_gtt(mem);
-    else
-      ptr = cl_mem_map_auto(mem, data->write_map ? 1 : 0);
-
-    if (ptr == NULL) {
-      err = CL_MAP_FAILURE;
-      goto error;
-    }
-
-    data->ptr = (char *)ptr + image->offset;
-    if (image->image_type == CL_MEM_OBJECT_IMAGE1D_ARRAY)
-      row_pitch = image->slice_pitch;
-    else
-      row_pitch = image->row_pitch;
-
-    if (mem->flags & CL_MEM_USE_HOST_PTR) {
-      assert(mem->host_ptr);
-      if (!mem->is_userptr)
-        //src and dst need add offset in function cl_mem_copy_image_region
-        cl_mem_copy_image_region(data->origin, data->region, mem->host_ptr, image->host_row_pitch,
-                                 image->host_slice_pitch, data->ptr, row_pitch, image->slice_pitch, image, CL_TRUE,
-                                 CL_TRUE);
-    }
-  }
-
+  if (status != CL_COMPLETE) return err;
+  if (data->direct_map) {
+    if (!cl_mem_map_auto(data->mem_obj, data->write_map)) err = CL_MAP_FAILURE;
+  } else if (!data->discard)
+    err = cl_mem_transfer_image(image, data->origin, data->region, data->ptr, data->row_pitch, data->slice_pitch,
+                                CL_FALSE);
 error:
   return err;
 }
 
 static cl_int cl_enqueue_unmap_mem_object(enqueue_data *data, cl_int status) {
   cl_int err = CL_SUCCESS;
-  int i, j;
-  size_t mapped_size = 0;
-  size_t origin[3], region[3];
-  void *v_ptr = NULL;
+  int i;
   void *mapped_ptr = data->ptr;
   cl_mem memobj = data->mem_obj;
-  size_t row_pitch = 0;
 
   if (status != CL_COMPLETE) return err;
 
   assert(memobj->mapped_ptr_sz >= memobj->map_ref);
   INVALID_VALUE_IF(!mapped_ptr);
-  for (i = 0; i < memobj->mapped_ptr_sz; i++) {
-    if (memobj->mapped_ptr[i].ptr == mapped_ptr) {
-      memobj->mapped_ptr[i].ptr = NULL;
-      mapped_size = memobj->mapped_ptr[i].size;
-      v_ptr = memobj->mapped_ptr[i].v_ptr;
-      for (j = 0; j < 3; j++) {
-        region[j] = memobj->mapped_ptr[i].region[j];
-        origin[j] = memobj->mapped_ptr[i].origin[j];
-        memobj->mapped_ptr[i].region[j] = 0;
-        memobj->mapped_ptr[i].origin[j] = 0;
-      }
-      memobj->mapped_ptr[i].size = 0;
-      memobj->mapped_ptr[i].v_ptr = NULL;
-      memobj->map_ref--;
-      break;
-    }
-  }
+  for (i = 0; i < memobj->mapped_ptr_sz && memobj->mapped_ptr[i].ptr != mapped_ptr; i++);
   /* can not find a mapped address? */
   INVALID_VALUE_IF(i == memobj->mapped_ptr_sz);
 
-  if (memobj->flags & CL_MEM_USE_HOST_PTR) {
-    if (memobj->type == CL_MEM_BUFFER_TYPE || memobj->type == CL_MEM_SUBBUFFER_TYPE) {
-      assert(mapped_ptr >= memobj->host_ptr && mapped_ptr + mapped_size <= memobj->host_ptr + memobj->size);
-      /* Sync the data. */
-      if (!memobj->is_userptr) memcpy(v_ptr, mapped_ptr, mapped_size);
-    } else {
-      CHECK_IMAGE(memobj, image);
-
-      if (image->image_type == CL_MEM_OBJECT_IMAGE1D_ARRAY)
-        row_pitch = image->slice_pitch;
-      else
-        row_pitch = image->row_pitch;
-      if (!memobj->is_userptr)
-        cl_mem_copy_image_region(origin, region, v_ptr, row_pitch, image->slice_pitch, memobj->host_ptr,
-                                 image->host_row_pitch, image->host_slice_pitch, image, CL_TRUE, CL_TRUE);
-    }
-  } else {
-    assert(v_ptr == mapped_ptr);
+  cl_mapped_ptr *map = &memobj->mapped_ptr[i];
+  if (!IS_IMAGE(memobj) && memobj->flags & CL_MEM_USE_HOST_PTR) {
+    assert(mapped_ptr >= memobj->host_ptr && mapped_ptr + map->size <= memobj->host_ptr + memobj->size);
+    /* Sync the data. */
+    if (!memobj->is_userptr) memcpy(map->v_ptr, mapped_ptr, map->size);
   }
-
-  cl_mem_unmap_auto(memobj);
+  err = cl_mem_end_map(memobj, map);
+  memobj->map_ref--;
 
   /* shrink the mapped slot. */
   if (memobj->mapped_ptr_sz / 2 > memobj->map_ref) {
@@ -476,8 +340,8 @@ cl_int cl_enqueue_handle(enqueue_data *data, cl_int status) {
   case EnqueueReadBufferRect: return cl_enqueue_read_buffer_rect(data, status);
   case EnqueueWriteBuffer: return cl_enqueue_write_buffer(data, status);
   case EnqueueWriteBufferRect: return cl_enqueue_write_buffer_rect(data, status);
-  case EnqueueReadImage: return cl_enqueue_read_image(data, status);
-  case EnqueueWriteImage: return cl_enqueue_write_image(data, status);
+  case EnqueueReadImage:
+  case EnqueueWriteImage: return cl_enqueue_transfer_image(data, status);
   case EnqueueMapBuffer: return cl_enqueue_map_buffer(data, status);
   case EnqueueMapImage: return cl_enqueue_map_image(data, status);
   case EnqueueUnmapMemObject: return cl_enqueue_unmap_mem_object(data, status);

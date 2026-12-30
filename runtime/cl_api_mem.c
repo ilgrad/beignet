@@ -149,11 +149,11 @@ cl_int clGetImageInfo(cl_mem memobj, cl_image_info param_name, size_t param_valu
     src_size = sizeof(size_t);
     break;
   case CL_IMAGE_ROW_PITCH:
-    src_ptr = &image->row_pitch;
+    src_ptr = &image->host_row_pitch;
     src_size = sizeof(size_t);
     break;
   case CL_IMAGE_SLICE_PITCH:
-    src_ptr = &image->slice_pitch;
+    src_ptr = &image->host_slice_pitch;
     src_size = sizeof(size_t);
     break;
   case CL_IMAGE_WIDTH:
@@ -277,7 +277,6 @@ void *clEnqueueMapBuffer(cl_command_queue command_queue, cl_mem buffer, cl_bool 
     data->offset = offset;
     data->size = size;
     data->ptr = NULL;
-    data->unsync_map = 0;
     if (map_flags & (CL_MAP_WRITE | CL_MAP_WRITE_INVALIDATE_REGION)) data->write_map = 1;
 
     if (cl_command_queue_allow_bypass_submit(command_queue) && (e_status == CL_COMPLETE)) {
@@ -300,7 +299,7 @@ void *clEnqueueMapBuffer(cl_command_queue command_queue, cl_mem buffer, cl_bool 
 
     ptr = data->ptr;
     assert(ptr);
-    err = cl_mem_record_map_mem(buffer, ptr, &mem_ptr, offset, size, NULL, NULL);
+    err = cl_mem_record_map_mem(buffer, ptr, &mem_ptr, offset, size);
     assert(err == CL_SUCCESS);
   } while (0);
 
@@ -313,68 +312,6 @@ void *clEnqueueMapBuffer(cl_command_queue command_queue, cl_mem buffer, cl_bool 
   if (errcode_ret) *errcode_ret = err;
 
   return mem_ptr;
-}
-
-static cl_int clEnqueueUnmapMemObjectForKernel(cl_command_queue command_queue, cl_mem memobj, void *mapped_ptr,
-                                               cl_uint num_events_in_wait_list, const cl_event *event_wait_list,
-                                               cl_event *event) {
-  cl_int err = CL_SUCCESS;
-  int i, j;
-  uint8_t write_map = 0;
-  cl_mem tmp_ker_buf = NULL;
-  size_t origin[3], region[3];
-  void *v_ptr = NULL;
-
-  assert(memobj->mapped_ptr_sz >= memobj->map_ref);
-  for (i = 0; i < memobj->mapped_ptr_sz; i++) {
-    if (memobj->mapped_ptr[i].ptr == mapped_ptr) {
-      memobj->mapped_ptr[i].ptr = NULL;
-      v_ptr = memobj->mapped_ptr[i].v_ptr;
-      write_map = memobj->mapped_ptr[i].ker_write_map;
-      tmp_ker_buf = memobj->mapped_ptr[i].tmp_ker_buf;
-      for (j = 0; j < 3; j++) {
-        region[j] = memobj->mapped_ptr[i].region[j];
-        origin[j] = memobj->mapped_ptr[i].origin[j];
-        memobj->mapped_ptr[i].region[j] = 0;
-        memobj->mapped_ptr[i].origin[j] = 0;
-      }
-      memobj->mapped_ptr[i].size = 0;
-      memobj->mapped_ptr[i].ker_write_map = 0;
-      memobj->mapped_ptr[i].tmp_ker_buf = 0;
-      memobj->mapped_ptr[i].v_ptr = NULL;
-      memobj->map_ref--;
-      break;
-    }
-  }
-
-  if (!tmp_ker_buf) return CL_INVALID_MEM_OBJECT;
-
-  cl_event e;
-  err = clEnqueueUnmapMemObject(command_queue, tmp_ker_buf, v_ptr, num_events_in_wait_list, event_wait_list, &e);
-  if (err != CL_SUCCESS) {
-    clReleaseEvent(e);
-    return err;
-  }
-
-  if (write_map) {
-    err = clEnqueueCopyBufferToImage(command_queue, tmp_ker_buf, memobj, 0, origin, region, 1, &e, event);
-    if (err != CL_SUCCESS) {
-      clReleaseEvent(e);
-      return err;
-    }
-
-    if (event == NULL) {
-      err = clFinish(command_queue);
-      if (err != CL_SUCCESS) {
-        clReleaseEvent(e);
-        return err;
-      }
-    }
-  }
-
-  clReleaseEvent(e);
-  clReleaseMemObject(tmp_ker_buf);
-  return err;
 }
 
 cl_int clEnqueueUnmapMemObject(cl_command_queue command_queue, cl_mem memobj, void *mapped_ptr,
@@ -398,11 +335,6 @@ cl_int clEnqueueUnmapMemObject(cl_command_queue command_queue, cl_mem memobj, vo
     if (command_queue->ctx != memobj->ctx) {
       err = CL_INVALID_CONTEXT;
       break;
-    }
-
-    if (CL_OBJECT_IS_IMAGE(memobj) && cl_mem_image(memobj)->is_ker_copy) {
-      return clEnqueueUnmapMemObjectForKernel(command_queue, memobj, mapped_ptr, num_events_in_wait_list,
-                                              event_wait_list, event);
     }
 
     err = cl_event_check_waitlist(num_events_in_wait_list, event_wait_list, event, command_queue->ctx);
@@ -1338,6 +1270,13 @@ cl_int clEnqueueMigrateMemObjects(cl_command_queue command_queue, cl_uint num_me
 }
 
 /************************************ Images *********************************************/
+static cl_bool is_inside_image(const struct _cl_mem_image *image, const size_t *origin, const size_t *region) {
+  const cl_bool from_buffer = image->image_type == CL_MEM_OBJECT_IMAGE1D_BUFFER; /* h is the number of its parts */
+  const size_t w = from_buffer ? ((const struct _cl_mem_buffer1d_image *)image)->size : image->w;
+  return origin[0] + region[0] <= w && origin[1] + region[1] <= (from_buffer ? 1 : image->h) &&
+         origin[2] + region[2] <= image->depth;
+}
+
 static cl_int check_image_region(struct _cl_mem_image *image, const size_t *pregion, size_t *region) {
   if (pregion == NULL) {
     return CL_INVALID_VALUE;
@@ -1378,104 +1317,12 @@ static cl_int check_image_origin(struct _cl_mem_image *image, const size_t *pori
   return CL_SUCCESS;
 }
 
-static void *clEnqueueMapImageByKernel(cl_command_queue command_queue, cl_mem mem, cl_bool blocking_map,
-                                       cl_map_flags map_flags, const size_t *porigin, const size_t *pregion,
-                                       size_t *image_row_pitch, size_t *image_slice_pitch,
-                                       cl_uint num_events_in_wait_list, const cl_event *event_wait_list,
-                                       cl_event *event, cl_int *errcode_ret) {
-  cl_int err = CL_SUCCESS;
-  void *ptr = NULL;
-  void *mem_ptr = NULL;
-  struct _cl_mem_image *image = NULL;
-  size_t region[3], copy_origin[3];
-  size_t origin[3], copy_region[3];
-  size_t offset = 0;
-  size_t buf_size = 0;
-
-  image = cl_mem_image(mem);
-
-  err = check_image_region(image, pregion, region);
-  if (err != CL_SUCCESS && errcode_ret) {
-    *errcode_ret = err;
-    return NULL;
-  }
-
-  err = check_image_origin(image, porigin, origin);
-  if (err != CL_SUCCESS && errcode_ret) {
-    *errcode_ret = err;
-    return NULL;
-  }
-
-  if (image->tmp_ker_buf) clReleaseMemObject(image->tmp_ker_buf);
-
-  if (mem->flags & CL_MEM_USE_HOST_PTR) {
-    buf_size = image->w * image->h * image->depth * image->bpp;
-    memset(copy_origin, 0, sizeof(size_t) * 3);
-    copy_region[0] = image->w;
-    copy_region[1] = image->h;
-    copy_region[2] = image->depth;
-    image->tmp_ker_buf = clCreateBuffer(command_queue->ctx, CL_MEM_USE_HOST_PTR, mem->size, mem->host_ptr, &err);
-  } else {
-    buf_size = region[0] * region[1] * region[2] * image->bpp;
-    memcpy(copy_origin, origin, sizeof(size_t) * 3);
-    memcpy(copy_region, region, sizeof(size_t) * 3);
-    image->tmp_ker_buf = clCreateBuffer(command_queue->ctx, CL_MEM_ALLOC_HOST_PTR, buf_size, NULL, &err);
-  }
-  if ((image->tmp_ker_buf == NULL || err != CL_SUCCESS) && errcode_ret) {
-    image->tmp_ker_buf = NULL;
-    *errcode_ret = err;
-    return NULL;
-  }
-
-  cl_event e;
-  err = clEnqueueCopyImageToBuffer(command_queue, mem, image->tmp_ker_buf, copy_origin, copy_region, 0,
-                                   num_events_in_wait_list, event_wait_list, &e);
-  if (err != CL_SUCCESS && errcode_ret) {
-    clReleaseMemObject(image->tmp_ker_buf);
-    clReleaseEvent(e);
-    image->tmp_ker_buf = NULL;
-    *errcode_ret = err;
-    return NULL;
-  }
-
-  if (mem->flags & CL_MEM_USE_HOST_PTR) {
-    if (image_slice_pitch) *image_slice_pitch = image->host_slice_pitch;
-    if (image_row_pitch) *image_row_pitch = image->host_row_pitch;
-
-    offset = image->bpp * origin[0] + image->host_row_pitch * origin[1] + image->host_slice_pitch * origin[2];
-  } else {
-    if (image_slice_pitch)
-      *image_slice_pitch =
-          (image->image_type == CL_MEM_OBJECT_IMAGE2D) ? image->slice_pitch : region[0] * region[1] * image->bpp;
-    if (image_row_pitch) *image_row_pitch = region[0] * image->bpp;
-  }
-
-  ptr = clEnqueueMapBuffer(command_queue, image->tmp_ker_buf, blocking_map, map_flags, 0, buf_size, 1, &e, event, &err);
-  if (err != CL_SUCCESS && errcode_ret) {
-    clReleaseMemObject(image->tmp_ker_buf);
-    clReleaseEvent(e);
-    image->tmp_ker_buf = NULL;
-    *errcode_ret = err;
-    return NULL;
-  }
-
-  err = cl_mem_record_map_mem_for_kernel(mem, ptr, &mem_ptr, offset, 0, origin, region, image->tmp_ker_buf,
-                                         (map_flags & (CL_MAP_WRITE | CL_MAP_WRITE_INVALIDATE_REGION)) ? 1 : 0);
-  image->tmp_ker_buf = NULL;
-  assert(err == CL_SUCCESS); // Easy way, do not use unmap to handle error.
-  if (errcode_ret) *errcode_ret = err;
-  clReleaseEvent(e);
-  return mem_ptr;
-}
-
 void *clEnqueueMapImage(cl_command_queue command_queue, cl_mem mem, cl_bool blocking_map, cl_map_flags map_flags,
                         const size_t *porigin, const size_t *pregion, size_t *image_row_pitch,
                         size_t *image_slice_pitch, cl_uint num_events_in_wait_list, const cl_event *event_wait_list,
                         cl_event *event, cl_int *errcode_ret) {
   cl_int err = CL_SUCCESS;
-  void *ptr = NULL;
-  void *mem_ptr = NULL;
-  size_t offset = 0;
+  cl_mapped_ptr map = {};
   struct _cl_mem_image *image = NULL;
   cl_int e_status;
   enqueue_data *data = NULL;
@@ -1511,7 +1358,7 @@ void *clEnqueueMapImage(cl_command_queue command_queue, cl_mem mem, cl_bool bloc
       break;
     }
 
-    if (origin[0] + region[0] > image->w || origin[1] + region[1] > image->h || origin[2] + region[2] > image->depth) {
+    if (!is_inside_image(image, origin, region)) {
       err = CL_INVALID_VALUE;
       break;
     }
@@ -1526,11 +1373,6 @@ void *clEnqueueMapImage(cl_command_queue command_queue, cl_mem mem, cl_bool bloc
          mem->flags & (CL_MEM_HOST_READ_ONLY | CL_MEM_HOST_NO_ACCESS))) {
       err = CL_INVALID_OPERATION;
       break;
-    }
-
-    if (CL_OBJECT_IS_IMAGE(mem) && cl_mem_image(mem)->is_ker_copy) {
-      return clEnqueueMapImageByKernel(command_queue, mem, blocking_map, map_flags, origin, region, image_row_pitch,
-                                       image_slice_pitch, num_events_in_wait_list, event_wait_list, event, errcode_ret);
     }
 
     err = cl_event_check_waitlist(num_events_in_wait_list, event_wait_list, event, command_queue->ctx);
@@ -1561,67 +1403,58 @@ void *clEnqueueMapImage(cl_command_queue command_queue, cl_mem mem, cl_bool bloc
       break;
     }
 
+    /* The program gets its own memory, the image itself if that has no tiles, or a copy */
+    memcpy(map.origin, origin, sizeof(origin));
+    memcpy(map.region, region, sizeof(region));
+    map.write = (map_flags & (CL_MAP_WRITE | CL_MAP_WRITE_INVALIDATE_REGION)) != 0;
+    map.transfer = mem->flags & CL_MEM_USE_HOST_PTR || image->tiling != CL_NO_TILE;
+    if (mem->flags & CL_MEM_USE_HOST_PTR || !map.transfer) {
+      const cl_bool host = map.transfer;
+      map.ptr = host ? mem->host_ptr : cl_mem_get_address(mem);
+      map.row_pitch = host ? image->host_row_pitch : image->row_pitch;
+      map.slice_pitch = host ? image->host_slice_pitch : image->slice_pitch;
+      if (map.ptr)
+        map.ptr = (char *)map.ptr + (host ? 0 : image->offset) + image->bpp * origin[0] + map.row_pitch * origin[1] +
+                  map.slice_pitch * origin[2];
+    } else {
+      map.row_pitch = image->bpp * region[0];
+      map.slice_pitch = image->slice_pitch ? map.row_pitch * region[1] : 0;
+      map.ptr = map.copy = malloc(map.row_pitch * region[1] * region[2]);
+    }
+    if (map.ptr == NULL) {
+      err = CL_MAP_FAILURE;
+      break;
+    }
+
     data = &e->exec_data;
     data->type = EnqueueMapImage;
     data->mem_obj = mem;
-    data->origin[0] = origin[0];
-    data->origin[1] = origin[1];
-    data->origin[2] = origin[2];
-    data->region[0] = region[0];
-    data->region[1] = region[1];
-    data->region[2] = region[2];
-    data->ptr = ptr;
-    data->unsync_map = 1;
-    if (map_flags & (CL_MAP_WRITE | CL_MAP_WRITE_INVALIDATE_REGION)) data->write_map = 1;
+    memcpy(data->origin, origin, sizeof(origin));
+    memcpy(data->region, region, sizeof(region));
+    data->ptr = map.ptr;
+    data->row_pitch = map.row_pitch;
+    data->slice_pitch = map.slice_pitch;
+    data->direct_map = !map.transfer;
+    data->write_map = map.write;
+    data->discard = (map_flags & CL_MAP_WRITE_INVALIDATE_REGION) != 0;
 
-    if (cl_command_queue_allow_bypass_submit(command_queue) && (e_status == CL_COMPLETE)) {
-      // Sync mode, no need to queue event.
-      err = cl_event_exec(e, CL_COMPLETE, CL_FALSE);
-      if (err != CL_SUCCESS) {
-        break;
-      }
-    } else {
-      err = cl_event_exec(e, CL_SUBMITTED, CL_TRUE); // Submit to get the address.
-      if (err != CL_SUCCESS) {
-        break;
-      }
-
+    const cl_bool now = cl_command_queue_allow_bypass_submit(command_queue) && e_status == CL_COMPLETE;
+    err = cl_event_exec(e, now ? CL_COMPLETE : CL_QUEUED, CL_FALSE);
+    if (err != CL_SUCCESS) break;
+    err = cl_mem_record_map_image(image, &map);
+    if (err != CL_SUCCESS) break;
+    if (!now) {
       cl_command_queue_enqueue_event(command_queue, e);
-      if (blocking_map) {
-        cl_event_wait_for_events_list(1, &e);
-      }
+      if (blocking_map) cl_event_wait_for_events_list(1, &e);
     }
 
-    ptr = data->ptr;
-    assert(ptr);
-
-    /* Store and write back map info. */
-    if (mem->flags & CL_MEM_USE_HOST_PTR) {
-      if (image_slice_pitch) *image_slice_pitch = image->host_slice_pitch;
-      *image_row_pitch = image->host_row_pitch;
-
-      offset = image->bpp * origin[0] + image->host_row_pitch * origin[1] + image->host_slice_pitch * origin[2];
-    } else {
-      if (image_slice_pitch) *image_slice_pitch = image->slice_pitch;
-      if (image->image_type == CL_MEM_OBJECT_IMAGE1D_ARRAY)
-        *image_row_pitch = image->slice_pitch;
-      else
-        *image_row_pitch = image->row_pitch;
-
-      offset = image->bpp * origin[0] + image->row_pitch * origin[1] + image->slice_pitch * origin[2];
-    }
-
-    err = cl_mem_record_map_mem(mem, ptr, &mem_ptr, offset, 0, origin, region);
-    assert(err == CL_SUCCESS); // Easy way, do not use unmap to handle error.
+    *image_row_pitch = map.row_pitch;
+    if (image_slice_pitch) *image_slice_pitch = map.slice_pitch;
   } while (0);
 
   if (err != CL_SUCCESS) {
-    if (e) {
-      cl_event_delete(e);
-      e = NULL;
-    }
-
-    assert(ptr == NULL);
+    free(map.copy);
+    map.ptr = NULL;
   }
 
   if (err == CL_SUCCESS && event) {
@@ -1632,48 +1465,7 @@ void *clEnqueueMapImage(cl_command_queue command_queue, cl_mem mem, cl_bool bloc
 
   if (errcode_ret) *errcode_ret = err;
 
-  return mem_ptr;
-}
-
-static cl_int clEnqueueReadImageByKernel(cl_command_queue command_queue, cl_mem mem, cl_bool blocking_read,
-                                         const size_t *porigin, const size_t *pregion, size_t row_pitch,
-                                         size_t slice_pitch, void *ptr, cl_uint num_events_in_wait_list,
-                                         const cl_event *event_wait_list, cl_event *event) {
-  cl_int err = CL_SUCCESS;
-  struct _cl_mem_image *image = NULL;
-  size_t region[3];
-  size_t origin[3];
-
-  image = cl_mem_image(mem);
-
-  err = check_image_region(image, pregion, region);
-  if (err != CL_SUCCESS) return err;
-
-  err = check_image_origin(image, porigin, origin);
-  if (err != CL_SUCCESS) return err;
-
-  if (image->tmp_ker_buf) clReleaseMemObject(image->tmp_ker_buf);
-
-  size_t buf_size = region[0] * region[1] * region[2] * image->bpp;
-  image->tmp_ker_buf = clCreateBuffer(command_queue->ctx, CL_MEM_USE_HOST_PTR, buf_size, ptr, &err);
-  if (image->tmp_ker_buf == NULL || err != CL_SUCCESS) {
-    image->tmp_ker_buf = NULL;
-    return err;
-  }
-
-  cl_event e;
-  err = clEnqueueCopyImageToBuffer(command_queue, mem, image->tmp_ker_buf, origin, region, 0, num_events_in_wait_list,
-                                   event_wait_list, &e);
-  if (err != CL_SUCCESS) {
-    clReleaseMemObject(image->tmp_ker_buf);
-    clReleaseEvent(e);
-    image->tmp_ker_buf = NULL;
-    return err;
-  }
-
-  err = clEnqueueReadBuffer(command_queue, image->tmp_ker_buf, blocking_read, 0, buf_size, ptr, 1, &e, event);
-  clReleaseEvent(e);
-  return err;
+  return map.ptr;
 }
 
 cl_int clEnqueueReadImage(cl_command_queue command_queue, cl_mem mem, cl_bool blocking_read, const size_t *porigin,
@@ -1715,7 +1507,7 @@ cl_int clEnqueueReadImage(cl_command_queue command_queue, cl_mem mem, cl_bool bl
       break;
     }
 
-    if (origin[0] + region[0] > image->w || origin[1] + region[1] > image->h || origin[2] + region[2] > image->depth) {
+    if (!is_inside_image(image, origin, region)) {
       err = CL_INVALID_VALUE;
       break;
     }
@@ -1747,11 +1539,6 @@ cl_int clEnqueueReadImage(cl_command_queue command_queue, cl_mem mem, cl_bool bl
     if (mem->flags & (CL_MEM_HOST_WRITE_ONLY | CL_MEM_HOST_NO_ACCESS)) {
       err = CL_INVALID_OPERATION;
       break;
-    }
-
-    if (image->is_ker_copy) {
-      return clEnqueueReadImageByKernel(command_queue, mem, blocking_read, origin, region, row_pitch, slice_pitch, ptr,
-                                        num_events_in_wait_list, event_wait_list, event);
     }
 
     err = cl_event_check_waitlist(num_events_in_wait_list, event_wait_list, event, command_queue->ctx);
@@ -1822,40 +1609,6 @@ cl_int clEnqueueReadImage(cl_command_queue command_queue, cl_mem mem, cl_bool bl
   return err;
 }
 
-static cl_int clEnqueueWriteImageByKernel(cl_command_queue command_queue, cl_mem mem, cl_bool blocking_write,
-                                          const size_t *porigin, const size_t *pregion, size_t row_pitch,
-                                          size_t slice_pitch, const void *ptr, cl_uint num_events_in_wait_list,
-                                          const cl_event *event_wait_list, cl_event *event) {
-  cl_int err = CL_SUCCESS;
-  struct _cl_mem_image *image = NULL;
-  size_t region[3];
-  size_t origin[3];
-
-  image = cl_mem_image(mem);
-
-  err = check_image_region(image, pregion, region);
-  if (err != CL_SUCCESS) return err;
-
-  err = check_image_origin(image, porigin, origin);
-  if (err != CL_SUCCESS) return err;
-
-  if (image->tmp_ker_buf) clReleaseMemObject(image->tmp_ker_buf);
-
-  size_t buf_size = region[0] * region[1] * region[2] * image->bpp;
-  image->tmp_ker_buf = clCreateBuffer(command_queue->ctx, CL_MEM_USE_HOST_PTR, buf_size, (void *)ptr, &err);
-  if (image->tmp_ker_buf == NULL || err != CL_SUCCESS) {
-    image->tmp_ker_buf = NULL;
-    return err;
-  }
-
-  err = clEnqueueCopyBufferToImage(command_queue, image->tmp_ker_buf, mem, 0, origin, region, num_events_in_wait_list,
-                                   event_wait_list, event);
-
-  if (blocking_write) err = clFinish(command_queue);
-
-  return err;
-}
-
 cl_int clEnqueueWriteImage(cl_command_queue command_queue, cl_mem mem, cl_bool blocking_write, const size_t *porigin,
                            const size_t *pregion, size_t row_pitch, size_t slice_pitch, const void *ptr,
                            cl_uint num_events_in_wait_list, const cl_event *event_wait_list, cl_event *event) {
@@ -1895,7 +1648,7 @@ cl_int clEnqueueWriteImage(cl_command_queue command_queue, cl_mem mem, cl_bool b
       break;
     }
 
-    if (origin[0] + region[0] > image->w || origin[1] + region[1] > image->h || origin[2] + region[2] > image->depth) {
+    if (!is_inside_image(image, origin, region)) {
       err = CL_INVALID_VALUE;
       break;
     }
@@ -1929,11 +1682,6 @@ cl_int clEnqueueWriteImage(cl_command_queue command_queue, cl_mem mem, cl_bool b
       break;
     }
 
-    if (image->is_ker_copy) {
-      return clEnqueueWriteImageByKernel(command_queue, mem, blocking_write, origin, region, row_pitch, slice_pitch,
-                                         ptr, num_events_in_wait_list, event_wait_list, event);
-    }
-
     err = cl_event_check_waitlist(num_events_in_wait_list, event_wait_list, event, command_queue->ctx);
     if (err != CL_SUCCESS) {
       break;
@@ -1965,7 +1713,7 @@ cl_int clEnqueueWriteImage(cl_command_queue command_queue, cl_mem mem, cl_bool b
     data = &e->exec_data;
     data->type = EnqueueWriteImage;
     data->mem_obj = mem;
-    data->const_ptr = ptr;
+    data->ptr = (void *)ptr;
     data->origin[0] = origin[0];
     data->origin[1] = origin[1];
     data->origin[2] = origin[2];
@@ -2059,14 +1807,12 @@ cl_int clEnqueueCopyImage(cl_command_queue command_queue, cl_mem src_mem, cl_mem
       break;
     }
 
-    if (src_origin[0] + region[0] > src_image->w || src_origin[1] + region[1] > src_image->h ||
-        src_origin[2] + region[2] > src_image->depth) {
+    if (!is_inside_image(src_image, src_origin, region)) {
       err = CL_INVALID_VALUE;
       break;
     }
 
-    if (dst_origin[0] + region[0] > dst_image->w || dst_origin[1] + region[1] > dst_image->h ||
-        dst_origin[2] + region[2] > dst_image->depth) {
+    if (!is_inside_image(dst_image, dst_origin, region)) {
       err = CL_INVALID_VALUE;
       break;
     }
@@ -2177,8 +1923,7 @@ cl_int clEnqueueCopyImageToBuffer(cl_command_queue command_queue, cl_mem src_mem
       break;
     }
 
-    if (src_origin[0] + region[0] > src_image->w || src_origin[1] + region[1] > src_image->h ||
-        src_origin[2] + region[2] > src_image->depth) {
+    if (!is_inside_image(src_image, src_origin, region)) {
       err = CL_INVALID_VALUE;
       break;
     }
@@ -2279,8 +2024,7 @@ cl_int clEnqueueCopyBufferToImage(cl_command_queue command_queue, cl_mem src_buf
       break;
     }
 
-    if (dst_origin[0] + region[0] > dst_image->w || dst_origin[1] + region[1] > dst_image->h ||
-        dst_origin[2] + region[2] > dst_image->depth) {
+    if (!is_inside_image(dst_image, dst_origin, region)) {
       err = CL_INVALID_VALUE;
       break;
     }
@@ -2378,7 +2122,7 @@ cl_int clEnqueueFillImage(cl_command_queue command_queue, cl_mem mem, const void
       break;
     }
 
-    if (origin[0] + region[0] > image->w || origin[1] + region[1] > image->h || origin[2] + region[2] > image->depth) {
+    if (!is_inside_image(image, origin, region)) {
       err = CL_INVALID_VALUE;
       break;
     }
