@@ -48,7 +48,6 @@
 #define cl_khr_icd 1
 #define cl_khr_subgroups 1
 #define cl_khr_gl_sharing 1
-#define cl_khr_spir 1
 #define cl_intel_planar_yuv 1
 #define cl_intel_media_block_io 1
 

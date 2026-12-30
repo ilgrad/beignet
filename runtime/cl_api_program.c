@@ -27,7 +27,8 @@ cl_int clGetProgramInfo(cl_program program, cl_program_info param_name, size_t p
   size_t src_size = 0;
   const char *ret_str = "";
   cl_int ref;
-  cl_uint num_dev, kernels_num;
+  cl_uint num_dev;
+  size_t kernels_num;
 
   if (!CL_OBJECT_IS_PROGRAM(program)) {
     return CL_INVALID_PROGRAM;
@@ -51,7 +52,7 @@ cl_int clGetProgramInfo(cl_program program, cl_program_info param_name, size_t p
     if (program->ker == NULL) return CL_INVALID_PROGRAM_EXECUTABLE;
     kernels_num = program->ker_n;
     src_ptr = &kernels_num;
-    src_size = sizeof(cl_uint);
+    src_size = sizeof(size_t);
   } else if (param_name == CL_PROGRAM_SOURCE) {
     if (!program->source) {
       src_ptr = ret_str;

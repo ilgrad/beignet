@@ -148,7 +148,7 @@ std::unique_ptr<Module> linkLibrary(const Module &mod, bool strictMath, std::str
   check(library->materializeAll());
 
   std::unique_ptr<Module> kernels = CloneModule(mod);
-  kernels->setDataLayout(library->getDataLayout()); // SPIR files may have another one
+  kernels->setDataLayout(library->getDataLayout()); // other files may have another one
   if (Linker::linkModules(*library, std::move(kernels))) {
     log += "error: a function of the program has the name of a library function\n";
     return nullptr;

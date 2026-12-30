@@ -210,6 +210,9 @@ static void runtime_build_again(void) {
   OCL_CALL2(clCreateProgramWithSource, program, ctx, 1, &source, NULL);
   OCL_CALL(clBuildProgram, program, 1, &device, "-DVALUE=12345", NULL, NULL);
   const std::string first = program_binary(program);
+  size_t kernels = ~(size_t)0, size; // all bytes are written
+  OCL_CALL(clGetProgramInfo, program, CL_PROGRAM_NUM_KERNELS, sizeof(kernels), &kernels, &size);
+  OCL_ASSERT(kernels == 1 && size == sizeof(kernels));
   OCL_CALL(clBuildProgram, program, 1, &device, "-DVALUE=54321", NULL, NULL);
   OCL_ASSERT(program_binary(program) != first);
   OCL_CALL(clBuildProgram, program, 1, &device, "-DVALUE=12345", NULL, NULL);

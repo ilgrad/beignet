@@ -232,7 +232,6 @@ cl_int cl_get_device_info(cl_device_id device, cl_device_info param_name, size_t
     STRING(CL_DEVICE_LATEST_CONFORMANCE_VERSION_PASSED, "v0000-01-01-00")
     STRING(CL_DRIVER_VERSION, BEIGNET_VERSION)
     STRING(CL_DEVICE_PROFILE, "FULL_PROFILE")
-    STRING(CL_DEVICE_SPIR_VERSIONS, "1.2")
     STRING(CL_DEVICE_EXTENSIONS, cl_get_extensions(device))
     VERSIONS(CL_DEVICE_EXTENSIONS_WITH_VERSION, cl_get_extensions_with_version(device))
     STRING(CL_DEVICE_BUILT_IN_KERNELS, gpu.gen75 ? "" : motion_estimation.name)

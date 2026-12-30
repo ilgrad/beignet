@@ -95,7 +95,7 @@ static std::unique_ptr<Program> readLLVM(uint32_t deviceID, std::unique_ptr<llvm
     log += "error: not LLVM IR: " + error.getMessage().str() + "\n";
     return nullptr;
   }
-  // SPIR files name it in full, the library does not
+  // Other files name it in full, the library does not
   const llvm::Triple triple(module->getTargetTriple());
   if (triple.getArch() == llvm::Triple::spir) module->setTargetTriple(llvm::Triple("spir"));
   auto program = std::make_unique<Program>(deviceID);

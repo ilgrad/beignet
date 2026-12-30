@@ -42,7 +42,6 @@ static const cl_name_version extensions[] = {
     {V(1, 0, 0), "cl_khr_local_int32_base_atomics"},
     {V(1, 0, 0), "cl_khr_local_int32_extended_atomics"},
     {V(1, 0, 0), "cl_khr_pci_bus_info"},
-    {V(1, 0, 0), "cl_khr_spir"},
     {V(1, 0, 0), "cl_khr_spirv_no_integer_wrap_decoration"},
     {V(1, 0, 0), "cl_khr_spirv_queries"},
     {V(1, 0, 0), "cl_khr_subgroup_extended_types"},

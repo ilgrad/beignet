@@ -124,5 +124,7 @@ rows compare the LLVM 14 version. Its image checks are fewer because a failed co
 | Runtime | `printf` lost memory and blocked the queue | Its memory was not released, and the call waited for the end of the kernel |
 | Runtime | Sharing with OpenGL stopped the application for buffers and 3D textures | `abort()` instead of an error code |
 | Runtime | Signals could stay blocked in an application with threads | Two threads saved and restored them at the same time |
+| Runtime | `CL_PROGRAM_NUM_KERNELS` left half of the answer unwritten | It wrote 4 bytes, the type is `size_t` |
+| Runtime | `cl_khr_spir` was announced, but SPIR 1.2 files gave programs without kernels | Their form is that of LLVM 3.2; the extension is not announced any more, SPIR-V has replaced it |
 
 <!-- /bugs -->

@@ -62,7 +62,7 @@ extern cl_int cl_program_add_addresses(cl_program, cl_buffer bo, const uint32_t 
 
 extern cl_program cl_program_create_from_source(cl_context, cl_uint count, const char **strings, const size_t *lengths,
                                                 cl_int *err);
-/* From the result of cl_program_get_binary() or SPIR 1.2 */
+/* From the result of cl_program_get_binary() or LLVM bitcode */
 extern cl_program cl_program_create_from_binary(cl_context, const unsigned char *data, size_t size, cl_int *err);
 /* From SPIR-V */
 extern cl_program cl_program_create_from_il(cl_context, const void *il, size_t size, cl_int *err);

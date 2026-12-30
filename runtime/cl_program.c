@@ -134,7 +134,7 @@ cl_program cl_program_create_from_binary(cl_context ctx, const unsigned char *da
     return NULL;
   }
   if (starts_with(data, size, "BC\xC0\xDE", 4)) {
-    /* SPIR 1.2 */
+    /* LLVM bitcode */
     char *typed = malloc(size + 1);
     if (typed) {
       typed[0] = GBE_BINARY_OBJECT;
@@ -372,7 +372,7 @@ cl_int cl_program_compile(cl_program p, cl_uint num_headers, const cl_program *h
     return CL_SUCCESS;
   }
   if (p->source == NULL) {
-    /* SPIR is compiled already */
+    /* bitcode is compiled already */
     if (!p->has_ir) return CL_INVALID_OPERATION;
     if (p->binary_type == CL_PROGRAM_BINARY_TYPE_INTERMEDIATE) p->binary_type = CL_PROGRAM_BINARY_TYPE_COMPILED_OBJECT;
     p->build_status = CL_BUILD_SUCCESS;
