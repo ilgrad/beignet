@@ -258,7 +258,7 @@ std::unique_ptr<Kernel> Program::compileKernel(const ir::Unit &unit, ir::Functio
 /* The first byte is the version of the format: change it with every change of
    * write(). The driver also looks for "\1GENC", see cl_program.c. */
 static std::string binaryHeader(uint32_t deviceID) {
-  return std::string("\2GENC") + (IS_GEN75(deviceID) ? "HSW" : IS_BAYTRAIL_T(deviceID) ? "BYT" : "IVB");
+  return std::string("\3GENC") + (IS_GEN75(deviceID) ? "HSW" : IS_BAYTRAIL_T(deviceID) ? "BYT" : "IVB");
 }
 
 void Kernel::write(BinaryWriter &out) const {

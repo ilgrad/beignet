@@ -147,6 +147,9 @@ static void set_sizes(cl_kernel k, const cl_ndrange *range, size_t thread_n) {
       {GBE_CURBE_GROUP_NUM_X, (range->global_sz[0] + range->local_sz[0] - 1) / range->local_sz[0]},
       {GBE_CURBE_GROUP_NUM_Y, (range->global_sz[1] + range->local_sz[1] - 1) / range->local_sz[1]},
       {GBE_CURBE_GROUP_NUM_Z, (range->global_sz[2] + range->local_sz[2] - 1) / range->local_sz[2]},
+      {GBE_CURBE_GROUP_OFFSET_X, range->part_group_off[0]},
+      {GBE_CURBE_GROUP_OFFSET_Y, range->part_group_off[1]},
+      {GBE_CURBE_GROUP_OFFSET_Z, range->part_group_off[2]},
       {GBE_CURBE_THREAD_NUM, thread_n},
       {GBE_CURBE_WORK_DIM, range->work_dim},
   };
@@ -260,7 +263,7 @@ cl_gpgpu cl_ndrange_new(cl_command_queue queue, cl_kernel k, const cl_ndrange *r
   if (curbes == NULL) goto error;
   cl_gpgpu_upload_curbes(gpgpu, curbes, kernel.thread_n * k->curbe_sz);
   free(curbes);
-  if (cl_gpgpu_walker(gpgpu, simd, range->part_group_off, range->part_global_sz, local_sz) != 0) goto error;
+  if (cl_gpgpu_walker(gpgpu, simd, range->part_global_sz, local_sz) != 0) goto error;
   *err = CL_SUCCESS;
   return gpgpu;
 

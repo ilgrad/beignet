@@ -495,8 +495,8 @@ static void emit_load(cl_gpgpu gpgpu, uint32_t command, uint32_t offset, uint32_
   emit_reloc(gpgpu, gpgpu->state, offset, I915_GEM_DOMAIN_INSTRUCTION, 0);
 }
 
-static void emit_walker(cl_gpgpu gpgpu, uint32_t simd_width, const size_t global_dim_off[3],
-                        const size_t global_wk_sz[3], const size_t local_wk_sz[3]) {
+static void emit_walker(cl_gpgpu gpgpu, uint32_t simd_width, const size_t global_wk_sz[3],
+                        const size_t local_wk_sz[3]) {
   const size_t rest = local_wk_sz[0] * local_wk_sz[1] * local_wk_sz[2] % simd_width;
   assert(simd_width == 8 || simd_width == 16);
   assert(gpgpu->ker.thread_n <= 64);
@@ -504,8 +504,8 @@ static void emit_walker(cl_gpgpu gpgpu, uint32_t simd_width, const size_t global
   emit(gpgpu, 0);
   emit(gpgpu, (simd_width == 16) << 30 | (gpgpu->ker.thread_n - 1));
   for (int dim = 0; dim < 3; dim++) {
-    emit(gpgpu, global_dim_off[dim]);
-    emit(gpgpu, global_dim_off[dim] + global_wk_sz[dim] / local_wk_sz[dim]);
+    emit(gpgpu, 0); /* only the first row would begin with another number */
+    emit(gpgpu, global_wk_sz[dim] / local_wk_sz[dim]);
   }
   emit(gpgpu, (1u << (rest ? rest : simd_width)) - 1); /* active lanes of the last thread in a group */
   emit(gpgpu, ~0u);
@@ -514,8 +514,7 @@ static void emit_walker(cl_gpgpu gpgpu, uint32_t simd_width, const size_t global
   emit(gpgpu, 0);
 }
 
-int cl_gpgpu_walker(cl_gpgpu gpgpu, uint32_t simd_width, const size_t global_dim_off[3], const size_t global_wk_sz[3],
-                    const size_t local_wk_sz[3]) {
+int cl_gpgpu_walker(cl_gpgpu gpgpu, uint32_t simd_width, const size_t global_wk_sz[3], const size_t local_wk_sz[3]) {
   write_descriptor(gpgpu);
   drm_intel_bo_unmap(gpgpu->state);
   if (drm_intel_bo_map(gpgpu->batch, true) != 0) return -1;
@@ -530,7 +529,7 @@ int cl_gpgpu_walker(cl_gpgpu gpgpu, uint32_t simd_width, const size_t global_dim
   emit_load(gpgpu, CMD_MEDIA_INTERFACE_DESCRIPTOR_LOAD, offsetof(struct gpu_state, descriptor),
             sizeof(gen7_interface_descriptor_t));
   emit_timestamp(gpgpu, 0);
-  emit_walker(gpgpu, simd_width, global_dim_off, global_wk_sz, local_wk_sz);
+  emit_walker(gpgpu, simd_width, global_wk_sz, local_wk_sz);
   if (!gpgpu->drv->gen75) emit_flush(gpgpu);
   emit_timestamp(gpgpu, 1);
   if (gpgpu->drv->gen75) {

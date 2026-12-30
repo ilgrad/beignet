@@ -29,6 +29,7 @@ CONST unsigned int __gen_ocl_##NAME##0(void); \
 CONST unsigned int __gen_ocl_##NAME##1(void); \
 CONST unsigned int __gen_ocl_##NAME##2(void);
 DECL_INTERNAL_WORK_ITEM_FN(get_group_id)
+DECL_INTERNAL_WORK_ITEM_FN(get_group_offset)
 DECL_INTERNAL_WORK_ITEM_FN(get_local_id)
 DECL_INTERNAL_WORK_ITEM_FN(get_enqueued_local_size)
 DECL_INTERNAL_WORK_ITEM_FN(get_local_size)
@@ -45,7 +46,6 @@ OVERLOADABLE size_t NAME(unsigned int dim) {             \
   else return OTHER_RET;                             \
 }
 
-DECL_PUBLIC_WORK_ITEM_FN(get_group_id, 0)
 DECL_PUBLIC_WORK_ITEM_FN(get_local_id, 0)
 DECL_PUBLIC_WORK_ITEM_FN(get_enqueued_local_size, 1)
 DECL_PUBLIC_WORK_ITEM_FN(get_local_size, 1)
@@ -53,6 +53,14 @@ DECL_PUBLIC_WORK_ITEM_FN(get_global_size, 1)
 DECL_PUBLIC_WORK_ITEM_FN(get_global_offset, 0)
 DECL_PUBLIC_WORK_ITEM_FN(get_num_groups, 1)
 #undef DECL_PUBLIC_WORK_ITEM_FN
+
+/* The GPU counts the groups of each part of a range from 0 */
+OVERLOADABLE size_t get_group_id(uint dim) {
+  if (dim == 0) return __gen_ocl_get_group_id0() + __gen_ocl_get_group_offset0();
+  else if (dim == 1) return __gen_ocl_get_group_id1() + __gen_ocl_get_group_offset1();
+  else if (dim == 2) return __gen_ocl_get_group_id2() + __gen_ocl_get_group_offset2();
+  else return 0;
+}
 
 OVERLOADABLE size_t get_global_id(uint dim) {
   return get_local_id(dim) + get_enqueued_local_size(dim) * get_group_id(dim) + get_global_offset(dim);

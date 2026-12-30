@@ -50,6 +50,9 @@ class Function;
   X(numgroup0, "num_groups_0", FAMILY_DWORD, true, GBE_CURBE_GROUP_NUM_X)                    \
   X(numgroup1, "num_groups_1", FAMILY_DWORD, true, GBE_CURBE_GROUP_NUM_Y)                    \
   X(numgroup2, "num_groups_2", FAMILY_DWORD, true, GBE_CURBE_GROUP_NUM_Z)                    \
+  X(groupoffset0, "group_offset_0", FAMILY_DWORD, true, GBE_CURBE_GROUP_OFFSET_X)            \
+  X(groupoffset1, "group_offset_1", FAMILY_DWORD, true, GBE_CURBE_GROUP_OFFSET_Y)            \
+  X(groupoffset2, "group_offset_2", FAMILY_DWORD, true, GBE_CURBE_GROUP_OFFSET_Z)            \
   X(lsize0, "local_size_0", FAMILY_DWORD, true, GBE_CURBE_LOCAL_SIZE_X)                      \
   X(lsize1, "local_size_1", FAMILY_DWORD, true, GBE_CURBE_LOCAL_SIZE_Y)                      \
   X(lsize2, "local_size_2", FAMILY_DWORD, true, GBE_CURBE_LOCAL_SIZE_Z)                      \

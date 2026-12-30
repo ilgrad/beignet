@@ -261,10 +261,8 @@ cl_int clEnqueueNDRangeKernel(cl_command_queue command_queue, cl_kernel kernel, 
 
     const size_t global_wk_sz_rem[3] = {fixed_global_sz[0] % fixed_local_sz[0], fixed_global_sz[1] % fixed_local_sz[1],
                                         fixed_global_sz[2] % fixed_local_sz[2]};
-    cl_uint count;
-    count = global_wk_sz_rem[0] ? 2 : 1;
-    count *= global_wk_sz_rem[1] ? 2 : 1;
-    count *= global_wk_sz_rem[2] ? 2 : 1;
+    cl_uint count = 1;
+    for (i = 0; i < 3; i++) count *= (global_wk_sz_div[i] > 0) + (global_wk_sz_rem[i] > 0);
 
     const size_t *global_wk_all[2] = {global_wk_sz_div, global_wk_sz_rem};
     cl_bool allow_immediate_submit = cl_command_queue_allow_bypass_submit(command_queue);
@@ -291,7 +289,7 @@ cl_int clEnqueueNDRangeKernel(cl_command_queue command_queue, cl_kernel kernel, 
           size_t local_wk_sz_use[3] = {k ? global_wk_sz_rem[0] : fixed_local_sz[0],
                                        j ? global_wk_sz_rem[1] : fixed_local_sz[1],
                                        i ? global_wk_sz_rem[2] : fixed_local_sz[2]};
-          if (local_wk_sz_use[0] == 0 || local_wk_sz_use[1] == 0 || local_wk_sz_use[2] == 0) continue;
+          if (global_wk_sz_use[0] == 0 || global_wk_sz_use[1] == 0 || global_wk_sz_use[2] == 0) continue;
 
           e = cl_event_create(command_queue->ctx, command_queue, wait_num,
                               chain && wait_num ? wait_list : event_wait_list, CL_COMMAND_NDRANGE_KERNEL, &err);

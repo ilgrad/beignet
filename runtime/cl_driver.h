@@ -130,8 +130,7 @@ extern void cl_gpgpu_print(cl_gpgpu);
 /* Write the constants of all threads. Everything must be bound before */
 extern void cl_gpgpu_upload_curbes(cl_gpgpu, const void *data, uint32_t size);
 /* Write the commands */
-extern int cl_gpgpu_walker(cl_gpgpu, uint32_t simd_width, const size_t global_dim_off[3], const size_t global_wk_sz[3],
-                           const size_t local_wk_sz[3]);
+extern int cl_gpgpu_walker(cl_gpgpu, uint32_t simd_width, const size_t global_wk_sz[3], const size_t local_wk_sz[3]);
 /* Start them, wait for the end */
 extern int cl_gpgpu_flush(cl_gpgpu);
 extern void cl_gpgpu_finish(cl_gpgpu);

@@ -2554,6 +2554,9 @@ void GenWriter::regAllocateCallInst(CallInst &I) {
   case GEN_OCL_GET_GROUP_ID0: regTranslator.newScalarProxy(ir::ocl::groupid0, dst); break;
   case GEN_OCL_GET_GROUP_ID1: regTranslator.newScalarProxy(ir::ocl::groupid1, dst); break;
   case GEN_OCL_GET_GROUP_ID2: regTranslator.newScalarProxy(ir::ocl::groupid2, dst); break;
+  case GEN_OCL_GET_GROUP_OFFSET0: regTranslator.newScalarProxy(ir::ocl::groupoffset0, dst); break;
+  case GEN_OCL_GET_GROUP_OFFSET1: regTranslator.newScalarProxy(ir::ocl::groupoffset1, dst); break;
+  case GEN_OCL_GET_GROUP_OFFSET2: regTranslator.newScalarProxy(ir::ocl::groupoffset2, dst); break;
   case GEN_OCL_GET_LOCAL_ID0: regTranslator.newScalarProxy(ir::ocl::lid0, dst); break;
   case GEN_OCL_GET_LOCAL_ID1: regTranslator.newScalarProxy(ir::ocl::lid1, dst); break;
   case GEN_OCL_GET_LOCAL_ID2: regTranslator.newScalarProxy(ir::ocl::lid2, dst); break;
