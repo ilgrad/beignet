@@ -16,7 +16,7 @@ compared bit by bit with the same code compiled by gcc. Most of these bugs are a
 |---|---|---|
 | Random programs, all types (`fuzz-types.py`) | 58 of 190 | 0 of 1,042 |
 | Random programs, uint and ulong (`fuzz.py`) | 22 of 141 | 0 of 987 |
-| Images (`check-images.py`) | 206 of 4,052 | 0 of 6,139 |
+| Images (`check-images.py`) | 206 of 4,052 | 0 of 6,772 |
 | Integer operations (`check-single-ops.py`) | 17 of 451 | 0 of 451 |
 | Math functions (`check-math.py`) | 3 of 168 | 0 of 168 |
 
@@ -104,6 +104,7 @@ rows compare the LLVM 14 version. Its image checks are fewer because a failed co
 | Images | `CL_IMAGE_ROW_PITCH` and `CL_IMAGE_SLICE_PITCH` were too large | They were those of the hardware |
 | Images | `CLK_RGBA`, `CLK_FLOAT` and the other results of image queries were not declared | They were left out |
 | Images | `clCreateImage2D` and `clCreateImage3D` crashed without a format, images from buffers ignored its access flags | They were not checked |
+| Images | Copies between wide images and buffers read wrong pixels or failed with `CL_OUT_OF_RESOURCES` | The copy looked at the image as one with smaller pixels, wider than the 8192 that the sampler can address |
 | Runtime | `clFlush` never returned | It waited for commands that wait for an event of the program itself |
 | Runtime | A kernel in a queue without order was complete too early | Its event covered only the last part if the size is no multiple of the group size |
 | Runtime | Overlapping copies inside a buffer were accepted | Only copies with equal offsets were compared |

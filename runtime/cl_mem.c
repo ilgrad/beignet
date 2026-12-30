@@ -1152,29 +1152,28 @@ cl_int cl_mem_kernel_copy_image(cl_command_queue queue, cl_event event, struct _
   return err;
 }
 
-/* Copy between an image and a buffer: "kernels" for 1, 4 and 16 bytes at once.
- * The image looks like one with 1, 4 or 16 bytes per pixel meanwhile. Gen7 takes
- * surfaces up to 16384 pixels wide, this only counts for a very wide image and
- * an offset in the buffer that is no multiple of the pixel size */
-#define MAX_SURFACE_WIDTH 16384
+/* Copy between an image and a buffer: "kernels" for whole pixels at any offset,
+ * for 4 and for 16 bytes at once. The image looks like one with 4 or 16 bytes per
+ * pixel meanwhile, if it is not too wide then: the sampler of Gen7 reads wrong
+ * pixels beyond 8192 */
+#define MAX_SAMPLED_WIDTH 8192
 static cl_int copy_image_and_buffer(cl_command_queue queue, cl_event event, struct _cl_mem_image *image, cl_mem buffer,
                                     const size_t *origin, size_t offset, const size_t *region,
                                     const enum cl_internal_kernel kernels[2][3]) {
-  static const cl_image_format formats[3] = {
-      {CL_R, CL_UNSIGNED_INT8}, {CL_R, CL_UNSIGNED_INT32}, {CL_RGBA, CL_UNSIGNED_INT32}};
-  static const size_t sizes[3] = {1, 4, 16};
   const cl_mem_object_type image_type = image->image_type;
   const uint32_t intel_fmt = image->intel_fmt;
   const size_t bpp = image->bpp, w = image->w;
   const size_t all = w * bpp | origin[0] * bpp | region[0] * bpp | offset;
-  const int i = all % 16 == 0 ? 2 : all % 4 == 0 ? 1 : 0;
-  const size_t size = sizes[i];
+  const int i = all % 16 == 0 ? 2 : all % 4 == 0 && w * bpp / 4 <= MAX_SAMPLED_WIDTH ? 1 : 0;
+  const size_t size = i == 2 ? 16 : i == 1 ? 4 : bpp, channels = size > 4 ? 4 : 1;
+  const cl_image_format format = {channels == 4 ? CL_RGBA : CL_R, size / channels == 4   ? CL_UNSIGNED_INT32
+                                                                  : size / channels == 2 ? CL_UNSIGNED_INT16
+                                                                                         : CL_UNSIGNED_INT8};
   cl_kernel ker;
   cl_int err = CL_OUT_OF_RESOURCES;
 
-  if (w * bpp / size > MAX_SURFACE_WIDTH) return CL_OUT_OF_RESOURCES;
   image->image_type = get_image_type_for_copy_kernel(image);
-  image->intel_fmt = cl_image_get_intel_format(&formats[i]);
+  image->intel_fmt = cl_image_get_intel_format(&format);
   image->w = w * bpp / size;
   image->bpp = size;
   ker = cl_context_get_internal_kernel(queue->ctx, kernels[image->image_type == CL_MEM_OBJECT_IMAGE3D][i], NULL);
@@ -1182,7 +1181,8 @@ static cl_int copy_image_and_buffer(cl_command_queue queue, cl_event event, stru
     cl_kernel_set_arg(ker, 0, sizeof(cl_mem), &image);
     cl_kernel_set_arg(ker, 1, sizeof(cl_mem), &buffer);
     set_int_args(ker, 2, region[0] * bpp / size, region[1], region[2], origin[0] * bpp / size, origin[1], origin[2],
-                 offset / size);
+                 i ? offset / size : offset);
+    if (i == 0) set_int_args(ker, 9, channels, size / channels);
     err = run_kernel(queue, event, ker, region[0] * bpp / size, region[1], region[2]);
   }
   image->image_type = image_type;

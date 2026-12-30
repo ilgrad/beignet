@@ -319,19 +319,18 @@ def test_large(t, f):
         c = np.zeros(4, f.vec) + 1; cl.enqueue_fill_image(q, im, c, (15001, 0, 0), (20000, 1, 1)); a[15001:35001] = f.encode(c[None])[0]
         im2 = image(t, f, (1, 1, n), f.random((1, 1, n))); C._enqueue_copy_image(q, im, im2, (9, 0, 0), (9, 0, 0), (n - 9, 1, 1)); report("large 1d_buffer copy" + name, *same(get(t, im2, f, (1, 1, n - 9), (9, 0, 0))[0, 0], a[9:n]))
         got = np.empty_like(a); cl.enqueue_copy(q, got, b); report("large 1d_buffer keeps the buffer|" + f.name, *same(got, a)); return
-    for s in {"2d": [(1, 33, 8192), (1, 8192, 9)] + ([(1, 6000, 6000)] if f.bytes == 4 else []), "3d": [(3, 5, 2048), (300, 9, 7)], "2d_array": [(3, 5, 2048), (300, 9, 7)], "1d_array": [(1, 300, 2048)], "1d": [(1, 1, 8192)]}[t]:
+    for s in {"2d": [(1, 33, 8192), (1, 5, 8191), (1, 8192, 9)] + ([(1, 6000, 6000)] if f.bytes == 4 else []), "3d": [(3, 5, 2048), (300, 9, 7)], "2d_array": [(3, 5, 2048), (300, 9, 7)], "1d_array": [(1, 300, 2048)], "1d": [(1, 1, 8192), (1, 1, 8191)]}[t]:
         a = f.random(s); im = image(t, f, s, a); name = f"|{t} {f.name} {s}"; big = np.prod(s) > 1e7
         report("large host read" + name, *same(get(t, im, f, s), a))
         if not big: report("large kernel read" + name, *same(read_all(t, f, im, s), f.decode(a).astype(f.vec), 3e-7))
         for off in (0, 4 * f.bytes, 1):
             n = int(np.prod(s)) * f.bytes; buf = cl.Buffer(ctx, cl.mem_flags.READ_WRITE, off + n); h = np.empty(a.shape, f.dt)
-            try: C._enqueue_copy_image_to_buffer(q, im, buf, (0, 0, 0), reg(t, s), off)
-            except cl.Error as e:
-                if off == 1 and "OUT_OF_RESOURCES" in str(e): continue      # refused, not wrong
-                raise
+            C._enqueue_copy_image_to_buffer(q, im, buf, (0, 0, 0), reg(t, s), off)
             cl.enqueue_copy(q, h, buf, src_offset=off); report(f"large copy to buffer at {off}" + name, *same(h, a))
             c = f.random(s); cl.enqueue_copy(q, buf, np.ascontiguousarray(c), dst_offset=off); C._enqueue_copy_buffer_to_image(q, buf, im, off, (0, 0, 0), reg(t, s)); a = c
             report(f"large copy from buffer at {off}" + name, *same(get(t, im, f, s), a))
+            o, r, sl = box(s); C._enqueue_copy_image_to_buffer(q, im, buf, o[::-1], reg(t, r), off); h = np.empty(tuple(r) + (f.n,), f.dt)
+            cl.enqueue_copy(q, h, buf, src_offset=off); report(f"large copy of a part to buffer at {off}" + name, *same(h, a[sl]))
         o, r, sl = box(s); m, _, row, slc = cl.enqueue_map_image(q, im, cl.map_flags.READ | cl.map_flags.WRITE, o[::-1], reg(t, r), (1,), np.uint8)
         v = np.lib.stride_tricks.as_strided(m, r + (f.bytes,), (slc if t in ("2d_array", "3d") else 0, row if t != "1d_array" else (slc or row), f.bytes, 1))
         report("large map for reading" + name, *same(np.ascontiguousarray(v).view(f.dt).reshape(r + (f.n,)), a[sl]))
@@ -363,7 +362,7 @@ for t in TYPES:
     if verbose: print(t, ", ".join(f.name for f in fs))
     for f in fs:
         for fn in (test_basic, test_copy, test_map, test_info): guarded(fn, t, f)
-        if f.name in ("R/unorm8", "RG/uint16", "RGBA/unorm8", "RGBA/float32", "BGRA/unorm8"):
+        if f.name in ("R/unorm8", "R/uint16", "RG/uint16", "RGBA/uint16", "RGBA/unorm8", "RGBA/float32", "BGRA/unorm8"):
             for fn in (test_large, test_pairs): guarded(fn, t, f)
     some = [f for f in fs if f.name in ("RGBA/unorm8", "R/float32", "RGBA/float32", "RGBA/uint8", "R/int32", "BGRA/unorm8", "RG/unorm16", "A/unorm8", "I/float32", "L/unorm8", "RGBA/int16", "R/unorm8", "RGBA/float16", "R/uint16")]
     for f in some:
