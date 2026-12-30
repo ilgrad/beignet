@@ -127,7 +127,10 @@ static void choose_local_size(cl_kernel kernel, cl_uint work_dim, const size_t *
   }
   max_group = MIN(max_group, cl_get_kernel_max_wg_sz(kernel));
   max_dim = MIN(max_dim, max_group);
-  for (cl_uint i = 0; i < work_dim; i++) {
+  const uint32_t *order = gbe_kernel_get_lane_order(kernel->opaque);
+  for (int n = 0; n < 3; n++) {
+    const cl_uint i = order[n];
+    if (i >= work_dim) continue;
     for (size_t j = max_dim; j > 1; j--) {
       if (global_sz[i] % j == 0) {
         local_sz[i] = j;

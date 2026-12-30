@@ -1501,6 +1501,7 @@ void GenWriter::emitFunctionPrototype(Function &F) {
   }
 
   ctx.getFunction().setCompileWorkGroupSize(reqd_wg_sz[0], reqd_wg_sz[1], reqd_wg_sz[2]);
+  ctx.getFunction().setLaneOrder(findLaneOrder(F, *LI));
   if (reqd_sg_sz) ctx.setSimdWidth(reqd_sg_sz);
 
   ctx.getFunction().setFunctionAttributes(functionAttributes);

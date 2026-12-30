@@ -262,6 +262,7 @@ enum gbe_arg_type gbe_kernel_get_arg_type(gbe_kernel kernel, uint32_t arg_id) { 
 uint8_t gbe_kernel_get_arg_bti(gbe_kernel kernel, uint32_t arg_id) { return argument(kernel, arg_id).bti; }
 
 uint32_t gbe_kernel_get_simd_width(gbe_kernel kernel) { return unwrap(kernel)->simdWidth; }
+const uint32_t *gbe_kernel_get_lane_order(gbe_kernel kernel) { return unwrap(kernel)->laneOrder.data(); }
 int32_t gbe_kernel_get_curbe_size(gbe_kernel kernel) { return unwrap(kernel)->curbeSize; }
 int32_t gbe_kernel_get_curbe_offset(gbe_kernel kernel, enum gbe_curbe_type type, uint32_t sub_type) {
   return unwrap(kernel)->getCurbeOffset(type, sub_type);

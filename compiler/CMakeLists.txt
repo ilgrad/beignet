@@ -67,6 +67,7 @@ add_library(beignet_llvm OBJECT
   llvm/llvm_double.cpp
   llvm/llvm_int64_div.cpp
   llvm/llvm_intrinsic_lowering.cpp
+  llvm/llvm_lane_order.cpp
   llvm/llvm_loadstore_optimization.cpp
   llvm/llvm_passes.cpp
   llvm/llvm_printf_parser.cpp

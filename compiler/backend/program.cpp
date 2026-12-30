@@ -235,6 +235,7 @@ std::unique_ptr<Kernel> Program::compileKernel(const ir::Unit &unit, ir::Functio
       kernel->printfSet = *function.getPrintfSet();
       kernel->functionAttributes = function.getFunctionAttributes();
       std::copy_n(function.getCompileWorkGroupSize(), 3, kernel->compileWgSize);
+      kernel->laneOrder = function.getLaneOrder();
       return kernel;
     }
     function.getImageSet()->clearInfo();
@@ -258,7 +259,7 @@ std::unique_ptr<Kernel> Program::compileKernel(const ir::Unit &unit, ir::Functio
 /* The first byte is the version of the format: change it with every change of
    * write(). The driver also looks for "\1GENC", see cl_program.c. */
 static std::string binaryHeader(uint32_t deviceID) {
-  return std::string("\3GENC") + (IS_GEN75(deviceID) ? "HSW" : IS_BAYTRAIL_T(deviceID) ? "BYT" : "IVB");
+  return std::string("\4GENC") + (IS_GEN75(deviceID) ? "HSW" : IS_BAYTRAIL_T(deviceID) ? "BYT" : "IVB");
 }
 
 void Kernel::write(BinaryWriter &out) const {
@@ -292,6 +293,7 @@ void Kernel::write(BinaryWriter &out) const {
   out.write(variablesBti);
   out.write(slmSize);
   out.write(compileWgSize);
+  out.write(laneOrder);
   out.write(functionAttributes);
   samplerSet.write(out);
   imageSet.write(out);
@@ -331,6 +333,7 @@ void Kernel::read(BinaryReader &in) {
   in.read(variablesBti);
   in.read(slmSize);
   in.read(compileWgSize);
+  in.read(laneOrder);
   in.read(functionAttributes);
   samplerSet.read(in);
   imageSet.read(in);

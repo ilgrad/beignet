@@ -107,6 +107,8 @@ public:
   ir::PrintfSet printfSet;
   uint32_t compileWgSize[3] = {}; //!< required work group size by kernel attribute.
   std::string functionAttributes; //!< function attribute qualifiers combined.
+  /*! The order of the dimensions in which the work items fill the threads */
+  std::array<uint32_t, 3> laneOrder = {0, 1, 2};
 };
 
 /*! A program: LLVM IR (to be linked or compiled), compiled kernels or both */

@@ -191,6 +191,8 @@ uint8_t gbe_kernel_get_arg_bti(gbe_kernel kernel, uint32_t arg_id);
 
 /*! Work items per hardware thread: 8 or 16 */
 uint32_t gbe_kernel_get_simd_width(gbe_kernel kernel);
+/*! The three dimensions in the order in which the work items of a group should fill the threads */
+const uint32_t *gbe_kernel_get_lane_order(gbe_kernel kernel);
 /*! Size of the constants that are pushed into the registers of a thread */
 int32_t gbe_kernel_get_curbe_size(gbe_kernel kernel);
 /*! Where to put a value into them, -1 if the kernel does not need it */

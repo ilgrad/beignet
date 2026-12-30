@@ -33,6 +33,7 @@
 #include "llvm/IR/Instructions.h"
 #include "sys/platform.hpp"
 #include <algorithm>
+#include <array>
 
 // LLVM Type
 namespace llvm {
@@ -79,6 +80,9 @@ uint32_t getTypeByteSize(const llvm::DataLayout &DL, llvm::Type *type);
 
 /*! Get element type for a type.*/
 llvm::Type *getEltType(llvm::Type *eltTy, uint32_t index = 0);
+
+/*! In which order of the dimensions should the work items fill the threads? */
+std::array<uint32_t, 3> findLaneOrder(llvm::Function &function, const llvm::LoopInfo &loops);
 
 /*! whether this is a kernel function */
 bool isKernelFunction(const llvm::Function &f);

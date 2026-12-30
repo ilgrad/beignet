@@ -450,6 +450,8 @@ public:
   }
   /*! Get required work group size. */
   const size_t *getCompileWorkGroupSize(void) const { return compileWgSize; }
+  void setLaneOrder(const std::array<uint32_t, 3> &order) { laneOrder = order; }
+  const std::array<uint32_t, 3> &getLaneOrder(void) const { return laneOrder; }
   /*! Set function attributes string. */
   void setFunctionAttributes(const std::string &functionAttributes) { this->functionAttributes = functionAttributes; }
   /*! Get function attributes string. */
@@ -505,6 +507,8 @@ private:
   std::string functionAttributes;  //!< function attribute qualifiers combined.
   int32_t wgBroadcastSLM;          //!< Used for broadcast the workgroup value.
   int32_t tidMapSLM;               //!< Used to store the map between groupid and hw thread.
+  /*! The order of the dimensions in which the work items fill the threads */
+  std::array<uint32_t, 3> laneOrder = {0, 1, 2};
 };
 
 /*! Output the function string in the given stream */

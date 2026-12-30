@@ -180,12 +180,13 @@ static size_t set_local_offsets(cl_kernel k) {
 
 /* The constants of all threads: a copy of the curbe plus what is different in each thread */
 static char *make_curbes(cl_kernel k, const size_t local_sz[3], size_t simd, size_t thread_n) {
-  const int32_t x_offset = gbe_kernel_get_curbe_offset(k->opaque, GBE_CURBE_LOCAL_ID_X, 0);
-  const int32_t y_offset = gbe_kernel_get_curbe_offset(k->opaque, GBE_CURBE_LOCAL_ID_Y, 0);
-  const int32_t z_offset = gbe_kernel_get_curbe_offset(k->opaque, GBE_CURBE_LOCAL_ID_Z, 0);
+  const int32_t id_offsets[] = {gbe_kernel_get_curbe_offset(k->opaque, GBE_CURBE_LOCAL_ID_X, 0),
+                                gbe_kernel_get_curbe_offset(k->opaque, GBE_CURBE_LOCAL_ID_Y, 0),
+                                gbe_kernel_get_curbe_offset(k->opaque, GBE_CURBE_LOCAL_ID_Z, 0)};
   const int32_t ip_offset = gbe_kernel_get_curbe_offset(k->opaque, GBE_CURBE_BLOCK_IP, 0);
   const int32_t dw_ip_offset = gbe_kernel_get_curbe_offset(k->opaque, GBE_CURBE_DW_BLOCK_IP, 0);
   const int32_t thread_offset = gbe_kernel_get_curbe_offset(k->opaque, GBE_CURBE_THREAD_ID, 0);
+  const uint32_t *order = gbe_kernel_get_lane_order(k->opaque);
   const size_t items = local_sz[0] * local_sz[1] * local_sz[2];
   char *curbes = malloc(thread_n * k->curbe_sz);
 
@@ -197,9 +198,9 @@ static char *make_curbes(cl_kernel k, const size_t local_sz[3], size_t simd, siz
       const size_t id = thread * simd + lane;
       /* The lanes after the last item start behind the end of the program */
       const uint16_t block = id < items ? 0 : 0xffff;
-      if (x_offset >= 0) ((uint32_t *)(curbe + x_offset))[lane] = id % local_sz[0];
-      if (y_offset >= 0) ((uint32_t *)(curbe + y_offset))[lane] = id / local_sz[0] % local_sz[1];
-      if (z_offset >= 0) ((uint32_t *)(curbe + z_offset))[lane] = id / (local_sz[0] * local_sz[1]);
+      size_t rest = id;
+      for (int i = 0; i < 3; rest /= local_sz[order[i++]])
+        if (id_offsets[order[i]] >= 0) ((uint32_t *)(curbe + id_offsets[order[i]]))[lane] = rest % local_sz[order[i]];
       if (ip_offset >= 0) ((uint16_t *)(curbe + ip_offset))[lane] = block;
       if (dw_ip_offset >= 0) ((uint32_t *)(curbe + dw_ip_offset))[lane] = block;
     }
