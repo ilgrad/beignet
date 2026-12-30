@@ -15,14 +15,14 @@ maintained any more. Intel stopped [beignet](https://gitlab.freedesktop.org/beig
 | | LLVM 14 version | this version |
 |---|---|---|
 | `double` | wrong results | **works**, all functions, 51 GFLOPS |
-| Fixed bugs | | **64**, most of them gave wrong results without a message |
+| Fixed bugs | | **67**, most of them gave wrong results without a message |
 | 64-bit division, `rotate` | 1x | **7 to 11 times faster** |
 | Matrices 2048 x 2048 | 69 GFLOPS | **151 GFLOPS** |
 | 100,003 work items without a group size | 1x | **46 times faster** |
 | Source code | 155,000 lines | **85,000 lines**, C++23 |
 | Installation | build it with LLVM 14 | **unpack one folder**, LLVM is inside |
 | Next LLVM | | **already works with LLVM 24**, built again every week |
-| Checks after every change | | build, 609 kernels, memory errors, format |
+| Checks after every change | | build, 615 kernels, memory errors, format |
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/wrong-results-dark.svg">

@@ -41,7 +41,9 @@ rows compare the LLVM 14 version. Its image checks are fewer because a failed co
 | Registers and branches | A 64-bit `select` lost half of its lanes | The spill used the predicate of the `select` |
 | Registers and branches | A comparison was ignored after a 64-bit operation | The scheduler did not know that the operation writes the flag |
 | Registers and branches | Branches longer than about 256 KB did not compile | Their distances have 16 bits, now jumps are used |
+| Registers and branches | Loops with `continue` and a later `break` gave wrong results or never ended | A part of the loop was placed behind the code after it, there it destroyed the values of lanes that had left the loop |
 | Memory and work-groups | The last, smaller work-group overwrote group 0 | Its group number started at 0 |
+| Memory and work-groups | Work items ran twice in ranges with several rows and smaller groups at the end | The hardware uses the first group number only in the first row |
 | Memory and work-groups | A buffer was not there for the kernel | It was not bound if the kernel did not use its address directly |
 | Memory and work-groups | Loads and stores happened in the wrong order | Merged accesses passed others to the same memory |
 | Memory and work-groups | A choice between buffers hung the graphics unit | A uniform buffer index was read as one value per lane |
@@ -87,6 +89,7 @@ rows compare the LLVM 14 version. Its image checks are fewer because a failed co
 | Runtime | `clFlush` never returned | It waited for commands that wait for an event of the program itself |
 | Runtime | A kernel in a queue without order was complete too early | Its event covered only the last part if the size is no multiple of the group size |
 | Runtime | Overlapping copies inside a buffer were accepted | Only copies with equal offsets were compared |
+| Runtime | Ranges with a billion work items froze the desktop, their results were wrong | They ran as one launch. Linux resets the graphics unit if it does not answer for seconds |
 | Runtime | A group size of 0 crashed the application, other wrong sizes gave a wrong error code | They were not checked |
 | Runtime | A kernel that could not start returned an unknown error and lost memory | A missing pair of brackets, no cleanup |
 | Runtime | Headers with long names overwrote memory, temporary folders stayed behind | Names were copied without a limit, folders were removed only if all went well |

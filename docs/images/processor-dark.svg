@@ -19,21 +19,21 @@
 <text x="238.0" y="139.5" fill="#efefef" text-anchor="end">sin, cos, exp, log, sqrt</text>
 <path d="M250 126.0h266.3a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-266.3z" fill="#338ced"/>
 <text x="527.3" y="139.5" fill="#efefef" >4.3x</text>
-<text x="238.0" y="173.5" fill="#efefef" text-anchor="end">Float multiply and add</text>
-<path d="M250 160.0h144.9a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-144.9z" fill="#338ced"/>
-<text x="405.9" y="173.5" fill="#efefef" >2.4x</text>
-<text x="238.0" y="207.5" fill="#efefef" text-anchor="end">Matrices 2048 x 2048</text>
-<path d="M250 194.0h135.0a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-135.0z" fill="#338ced"/>
-<text x="396.0" y="207.5" fill="#efefef" >2.2x</text>
-<text x="238.0" y="241.5" fill="#efefef" text-anchor="end">32-bit integers</text>
-<path d="M250 228.0h58.5a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-58.5z" fill="#338ced"/>
-<text x="320.5" y="241.5" fill="#efefef" >1.0x</text>
-<text x="238.0" y="275.5" fill="#efefef" text-anchor="end">a*x + y, limited by memory</text>
-<path d="M250 262.0h48.1a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-48.1z" fill="#338ced"/>
-<text x="320.5" y="275.5" fill="#efefef" >0.8x</text>
-<text x="238.0" y="309.5" fill="#efefef" text-anchor="end">n-body, 8192 points</text>
-<path d="M250 296.0h35.9a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-35.9z" fill="#338ced"/>
-<text x="320.5" y="309.5" fill="#efefef" >0.6x</text>
+<text x="238.0" y="173.5" fill="#efefef" text-anchor="end">n-body, 8192 points</text>
+<path d="M250 160.0h166.6a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-166.6z" fill="#338ced"/>
+<text x="427.6" y="173.5" fill="#efefef" >2.7x</text>
+<text x="238.0" y="207.5" fill="#efefef" text-anchor="end">Float multiply and add</text>
+<path d="M250 194.0h144.9a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-144.9z" fill="#338ced"/>
+<text x="405.9" y="207.5" fill="#efefef" >2.4x</text>
+<text x="238.0" y="241.5" fill="#efefef" text-anchor="end">Matrices 2048 x 2048</text>
+<path d="M250 228.0h135.0a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-135.0z" fill="#338ced"/>
+<text x="396.0" y="241.5" fill="#efefef" >2.2x</text>
+<text x="238.0" y="275.5" fill="#efefef" text-anchor="end">32-bit integers</text>
+<path d="M250 262.0h58.5a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-58.5z" fill="#338ced"/>
+<text x="320.5" y="275.5" fill="#efefef" >1.0x</text>
+<text x="238.0" y="309.5" fill="#efefef" text-anchor="end">a*x + y, limited by memory</text>
+<path d="M250 296.0h48.1a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-48.1z" fill="#338ced"/>
+<text x="320.5" y="309.5" fill="#efefef" >0.8x</text>
 <path d="M312.5 78V322" stroke="#9c9c9c" stroke-width="1.5" stroke-dasharray="6 4"/>
 <text x="318.5" y="80.0" fill="#9c9c9c" >1x: processor</text>
 </svg>

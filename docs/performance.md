@@ -66,23 +66,32 @@ Kernels with very many instructions compile in linear time: 384 divisions took m
 |---|---|---|---|---|
 | Mandelbrot 1024 x 1024 | 8.3 ms | 8 ms | 53.4 ms | 6.7x |
 | sin, cos, exp, log, sqrt | 824 M values/s | 878 M values/s | 203 M values/s | 4.3x |
+| n-body, 8192 points | 1,419 M pairs/s | 4,810 M pairs/s | 1,762 M pairs/s | 2.7x |
 | Float multiply and add | 233 GFLOPS | 237 GFLOPS | 99.5 GFLOPS | 2.4x |
 | Matrices 2048 x 2048 | 68.7 GFLOPS | 151 GFLOPS | 67.9 GFLOPS | 2.2x |
 | 32-bit integers | 38.9 G ops/s | 41.8 G ops/s | 41.8 G ops/s | 1.0x |
 | a*x + y, limited by memory | 16.1 GB/s | 14.6 GB/s | 17.5 GB/s | 0.8x |
-| n-body, 8192 points | 1,419 M pairs/s | 1,126 M pairs/s | 1,762 M pairs/s | 0.6x |
 
 <!-- /tasks -->
 
 The processor uses all its cores and AVX: C code (`cpu.c`), NumPy with OpenBLAS for matrices. The matrices use
-`gpu_matmul.py`, a simple kernel with three loops reaches 2 GFLOPS. Work limited by memory changes by 20% from run to
+`gpu_matmul.py`, a simple kernel with three loops reaches 17 GFLOPS. Work limited by memory changes by 20% from run to
 run.
 
-**Tip:** the compiler normally puts 16 work items into one thread. Kernels in which all work items read the same
-memory can be much faster with 8. The n-body kernel reaches 3,200 instead of 1,126 M pairs/s, 1.8 times the speed of
-the processor. Try it with the environment variable `OCL_SIMD_WIDTH=8`, then write it into the kernel:
+The compiler looks at the addresses to decide which 16 work items share a thread: those that read the same or the next
+numbers. So programs with rows in dimension 0, `a[get_global_id(0) * n + get_global_id(1)]`, are as fast as the others.
+Before, their neighbours were a row apart:
 
-    __attribute__((intel_reqd_sub_group_size(8))) kernel void nbody(...)
+| 1024 x 1024 floats, rows in dimension 0 | before | this version | faster |
+|---|---|---|---|
+| Copy | 9.1 ms | 0.44 ms | 21x |
+| Sum of 5 neighbours | 15.4 ms | 0.95 ms | 16x |
+| Sum of 17 numbers of a row | 64 ms | 1.3 ms | 49x |
+| Transpose | 3.2 ms | 1.5 ms | 2.1x |
+| 96 x 96 x 96, sum of 7 neighbours | 7.6 ms | 0.78 ms | 9.8x |
+
+Without a group size from the program. With groups of 16 x 16 the gain is 3 to 9 times, a transposition loses 6%. Kernels
+with images, sub-group or work-group functions keep the old order.
 
 ## Double
 
@@ -90,7 +99,7 @@ the processor. Try it with the environment variable `OCL_SIMD_WIDTH=8`, then wri
 |---|---|---|---|
 | Multiply and add | 51 GFLOPS | 237 GFLOPS | 42.5 GFLOPS |
 | sin, cos, exp, log, sqrt | 53 M values/s | 878 M values/s | 97 M values/s |
-| n-body, 2048 points | 214 M pairs/s | 1,126 M pairs/s | 472 M pairs/s |
+| n-body, 2048 points | 214 M pairs/s | 4,810 M pairs/s | 472 M pairs/s |
 
 The hardware only adds, multiplies and compares numbers of type `double` and calculates `fma` exactly. Division, `sqrt`
 and all functions are made from these steps. So `double` on the graphics unit is good for sums and products and for
