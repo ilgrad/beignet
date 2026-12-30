@@ -65,9 +65,13 @@ int main(int argc, char **argv) {
   if (log) std::cerr << log;
   if (!program) return 1;
   const size_t size = gbe_program_serialize(program, device ? GBE_BINARY_EXECUTABLE : GBE_BINARY_OBJECT, &binary);
-  std::ofstream(output, std::ios::binary).write(binary, size);
+  std::ofstream result(output, std::ios::binary);
+  result.write(binary, size);
+  result.close();
   gbe_program_delete(program);
   free(log);
   free(binary);
-  return size && std::ofstream(output, std::ios::app) ? 0 : 1;
+  if (size && result) return 0;
+  std::cerr << "beignet-cc: cannot write " << output << "\n";
+  return 1;
 }

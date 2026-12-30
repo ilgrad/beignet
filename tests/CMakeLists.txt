@@ -17,6 +17,8 @@ foreach(device IN ITEMS 0x0166 0x0f31 0x0a16) # Ivy Bridge, Bay Trail, Haswell
            COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/compile_kernels.py" $<TARGET_FILE:beignet-cc> ${device})
   set_tests_properties(kernels-${device} PROPERTIES LABELS compiler)
 endforeach()
+add_test(NAME full-disk COMMAND beignet-cc -t 0x0166 -o /dev/full "${CMAKE_CURRENT_SOURCE_DIR}/kernels/compiler_if_else.cl")
+set_tests_properties(full-disk PROPERTIES LABELS compiler PASS_REGULAR_EXPRESSION "cannot write")
 
 set(parts 8)
 foreach(part RANGE 1 ${parts})

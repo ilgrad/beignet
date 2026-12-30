@@ -94,6 +94,9 @@ bool parseBuildOptions(std::string_view text, BuildOptions &options, std::string
         log += "Invalid build option: " + word + " (this device supports CL1.0, CL1.1, CL1.2, CL3.0 and CL3.1)\n";
         return false;
       }
+    } else if (word == "-cl-fp32-correctly-rounded-divide-sqrt") {
+      log += "Invalid build option: " + word + " (CL_FP_CORRECTLY_ROUNDED_DIVIDE_SQRT is not set for this device)\n";
+      return false;
     } else if (word == "-cl-fast-relaxed-math") {
       options.fastMath = true;
       out.insert(out.end(), {word, "-D", "__FAST_RELAXED_MATH__=1"});
@@ -103,8 +106,7 @@ bool parseBuildOptions(std::string_view text, BuildOptions &options, std::string
       continue;
     // Allowed, but nothing to do. -emit-llvm is always on
     else if (!contains({"-cl-denorms-are-zero", "-cl-strict-aliasing", "-cl-opt-disable", "-cl-no-signed-zeros",
-                        "-cl-fp32-correctly-rounded-divide-sqrt", "-cl-uniform-work-group-size", "-cl-no-subgroup-ifp",
-                        "-emit-llvm", "-g"},
+                        "-cl-uniform-work-group-size", "-cl-no-subgroup-ifp", "-emit-llvm", "-g"},
                        word))
       out.push_back(word);
     if (contains({"-cl-fast-relaxed-math", "-cl-finite-math-only", "-cl-unsafe-math-optimizations"}, word))

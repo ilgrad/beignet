@@ -41,6 +41,7 @@ struct _cl_device_id {
   char name[96];
   cl_uint max_compute_unit; /* execution units */
   cl_uint max_thread_per_unit;
+  cl_uint max_clock;       /* MHz */
   cl_uint sub_slice_count; /* parts of the GPU with a local memory each */
   size_t max_work_group_size;
   uint64_t scratch_mem_size; /* bytes for spilled registers per thread */

@@ -216,6 +216,8 @@ static void runtime_build_again(void) {
   OCL_ASSERT(program_binary(program) == first); /* the compiler is deterministic */
   OCL_ASSERT(clBuildProgram(program, 1, &device, "-no-such-option", NULL, NULL) == no);
   OCL_ASSERT(clBuildProgram(program, 1, &device, "-cl-std=CL9.9", NULL, NULL) == no);
+  /* CL_FP_CORRECTLY_ROUNDED_DIVIDE_SQRT is not set */
+  OCL_ASSERT(clBuildProgram(program, 1, &device, "-cl-fp32-correctly-rounded-divide-sqrt", NULL, NULL) == no);
   OCL_ASSERT(clBuildProgram(program, 1, &device, "", NULL, NULL) == CL_BUILD_PROGRAM_FAILURE);
 }
 MAKE_UTEST_FROM_FUNCTION(runtime_build_again)

@@ -81,6 +81,7 @@ static bool describe_gpu(int id) {
   gpu.gen75 = IS_GEN75(id);
   gpu.max_compute_unit = info->units;
   gpu.max_thread_per_unit = info->threads;
+  gpu.max_clock = 1000;
   gpu.sub_slice_count = info->sub_slices;
   gpu.max_work_group_size = info->max_work_group_size;
   gpu.scratch_mem_size = gpu.gen75 ? 2 << 20 : 12 << 10;
@@ -275,7 +276,7 @@ cl_int cl_get_device_info(cl_device_id device, cl_device_info param_name, size_t
 
     /* Execution */
     VALUE(CL_DEVICE_MAX_COMPUTE_UNITS, cl_uint, gpu.max_compute_unit)
-    VALUE(CL_DEVICE_MAX_CLOCK_FREQUENCY, cl_uint, 1000)
+    VALUE(CL_DEVICE_MAX_CLOCK_FREQUENCY, cl_uint, gpu.max_clock)
     VALUE(CL_DEVICE_MAX_WORK_ITEM_DIMENSIONS, cl_uint, 3)
     VALUE(CL_DEVICE_MAX_WORK_GROUP_SIZE, size_t, gpu.max_work_group_size)
     LIST(CL_DEVICE_MAX_WORK_ITEM_SIZES, size_t, gpu.max_work_group_size, gpu.max_work_group_size,

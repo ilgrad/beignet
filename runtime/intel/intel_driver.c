@@ -59,8 +59,11 @@
 #include <stdlib.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <glob.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <sys/sysmacros.h>
 #include <unistd.h>
 #include <xf86drm.h>
 
@@ -134,6 +137,27 @@ int cl_driver_get_device_id(void) {
   return device_id;
 }
 
+/* The highest clock of the GPU in MHz, or 0 */
+static unsigned int max_clock(int fd) {
+  struct stat info;
+  char pattern[96];
+  glob_t files;
+  unsigned int clock = 0;
+
+  if (fstat(fd, &info) != 0) return 0;
+  snprintf(pattern, sizeof(pattern), "/sys/dev/char/%u:%u/device/drm/card*/gt_RP0_freq_mhz", major(info.st_rdev),
+           minor(info.st_rdev));
+  if (glob(pattern, 0, NULL, &files) == 0) {
+    FILE *file = fopen(files.gl_pathv[0], "re");
+    if (file) {
+      if (fscanf(file, "%u", &clock) != 1) clock = 0;
+      fclose(file);
+    }
+  }
+  globfree(&files);
+  return clock;
+}
+
 void cl_driver_update_device_info(cl_device_id device) {
   cl_driver driver = cl_driver_new();
   if (driver == NULL) return;
@@ -148,6 +172,7 @@ void cl_driver_update_device_info(cl_device_id device) {
   unsigned int count;
   if (drm_intel_get_eu_total(driver->fd, &count) == 0) device->max_compute_unit = count;
   if (drm_intel_get_subslice_total(driver->fd, &count) == 0) device->sub_slice_count = count;
+  if ((count = max_clock(driver->fd)) > 0) device->max_clock = count;
 
   size_t mappable, total;
   if (drm_intel_get_aperture_sizes(driver->fd, &mappable, &total) == 0) device->global_mem_size = total;
