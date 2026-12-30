@@ -1,0 +1,27 @@
+kernel void compiler_loop_exit_order(global uint *restrict o, global const uint *x, global const uint *y, uint z) {
+  uint i = get_global_id(0), p[16];
+  for (int j = 0; j < 16; j++) p[j] = j * z;
+  uint a = x[i], b = y[i], c = z, d = i * z, u = z, w = 1;
+  for (int j = 0; j < 4; j++) o[i * 4 + j] = j;
+  if (max(y[a & 255], 1u) == a)
+    u ^= a;
+  else {
+    for (uint t = 0; t < 7; t++) {
+      a += o[i * 4 + 1];
+      for (uint n = 0, m = 0;;) {
+        if (n++ < (d & 15)) {
+          b = (a - clz(b)) < a;
+          continue;
+        }
+        d ^= p[b & 15];
+        if (++m > 3) break;
+      }
+    }
+    if (1u > (u | x[1]))
+      w = a;
+    else
+      for (uint n = 0, e = b & 15; n < e; n++) c ^= p[b & 15];
+  }
+  o[i * 4] ^= a + u;
+  o[i * 4 + 2] ^= c;
+}

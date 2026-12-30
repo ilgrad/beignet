@@ -27,6 +27,7 @@ static uint bitselect(uint a, uint b, uint c) { return (a & ~c) | (b & c); }
 """
 tmp = tempfile.mkdtemp(prefix="fuzz"); last = os.path.join(tmp, "last.cl")   # the kernel to look at after a crash
 V = ["a", "b", "c", "d"]
+U = ["u", "w"]   # only get values that are the same for all items, but may get them in different iterations
 WIDE = os.environ.get("FUZZ_BASIC") != "1"   # 1: only the operations of the first version
 
 
@@ -46,12 +47,18 @@ def MORE(e):
 
 def expr(depth):
     if depth == 0:
-        return R.choice(V + ["i", "k", str(R.randrange(1, 2**31)) + "u", "x[%s]" % index(), "y[%s]" % index()])
+        return R.choice(V + U + ["i", "k", str(R.randrange(1, 2**31)) + "u", "x[%s]" % index(), "y[%s]" % index()])
     e = lambda: expr(depth - 1)
     return R.choice([lambda: f"({e()}{R.choice('+-*^&|')}{e()})", lambda: f"({e()}{R.choice(['<<', '>>'])}{R.randrange(1, 31)})",
                      lambda: f"(({e()}<{e()})?{e()}:{e()})", lambda: f"rotate({e()},{R.randrange(1, 31)}u)", lambda: f"mul_hi({e()},{e()})",
                      lambda: f"(uint)((int)({e()})>>{R.randrange(1, 31)})", lambda: f"({e()}/({e()}|1u))", lambda: f"(uint)convert_ushort_sat({e()})",
                      lambda: f"(uint)(((ulong){e()}*{e()})>>{R.randrange(1, 40)})", *(MORE(e) if WIDE else [])])()
+
+
+def same(depth):
+    if depth == 0: return R.choice(U + ["z", str(R.randrange(1, 2**31)) + "u", f"x[({R.choice(U)}+{R.randrange(9)})&255]"])
+    e = lambda: same(depth - 1)
+    return R.choice([lambda: f"({e()}{R.choice('+-*^&|')}{e()})", lambda: f"({e()}>>{R.randrange(1, 31)})", lambda: f"(({e()}<{e()})?{e()}:{e()})"])()
 
 
 def index():
@@ -61,13 +68,19 @@ def index():
 def block(depth, loops):
     out = []
     for _ in range(R.randrange(1, 4)):
+        if WIDE and R.random() < .3: out.append(f"{R.choice(U)}{R.choice(['=', '+=', '^='])}{same(R.randrange(1, 3))};")
+        cond = same if WIDE and R.random() < .3 else expr; pick = lambda: R.choice(V + U if WIDE else V)
         r = R.random(); s = lambda: f"{R.choice(V)}{R.choice(['=', '+=', '^=', '*='])}{expr(R.randrange(1, 3))};"
         if depth and r < .3:
-            out.append(f"if({expr(1)}{R.choice(['<', '==', '>', '!='])}{expr(1)}){{{block(depth - 1, loops)}}}else{{{block(depth - 1, loops)}}}")
+            out.append(f"if({cond(1)}{R.choice(['<', '==', '>', '!='])}{cond(1)}){{{block(depth - 1, loops)}}}else{{{block(depth - 1, loops)}}}")
         elif depth and r < .6 and loops < 2:
-            v = f"n{loops}{R.randrange(10**6)}"; limit = R.choice([str(R.randrange(1, 20)), f"({R.choice(V)}&15)"])
-            stop = R.choice(["", f"if(({R.choice(V)}&{R.choice([7, 15, 31])})==3)break;", f"if({R.choice(V)}&1)continue;"])
+            v = f"n{loops}{R.randrange(10**6)}"; limit = R.choice([str(R.randrange(1, 20)), f"({pick()}&15)"])
+            stop = R.choice(["", f"if(({pick()}&{R.choice([7, 15, 31])})==3)break;", f"if({pick()}&1)continue;"])
             out.append(f"for(uint {v}=0,e{v}={limit};{v}<e{v};{v}++){{k={v};{block(depth - 1, loops + 1)}{stop}{s()}}}")
+        elif WIDE and depth and r < .65 and loops < 2:   # the only way out is in the middle
+            v = f"n{loops}{R.randrange(10**6)}"
+            out.append(f"for(uint {v}=0,m{v}=0;;){{if({v}++<({pick()}&15)){{{s()}continue;}}{block(depth - 1, loops + 1)}"
+                       f"{R.choice(U)}+={same(1)};if(++m{v}>{R.randrange(4)})break;{s()}}}")
         elif r < .7:
             out.append(f"p[i&15]={expr(1)};{R.choice(V)}^=p[{R.choice(V)}&15];")
         elif r < .8:
@@ -79,8 +92,8 @@ def block(depth, loops):
 
 def source():
     return ("__kernel void f(__global uint*restrict o,__global const uint*x,__global const uint*y,uint z){uint i=get_global_id(0),k=0,p[16];"
-            "for(int j=0;j<16;j++)p[j]=j*z;uint a=x[i],b=y[i],c=z,d=i*z;for(int j=0;j<4;j++)o[i*4+j]=j;"
-            + block(3, 0) + "o[i*4]^=a;o[i*4+1]+=b;o[i*4+2]^=c;o[i*4+3]+=d^p[a&15];}")
+            "for(int j=0;j<16;j++)p[j]=j*z;uint a=x[i],b=y[i],c=z,d=i*z,u=z,w=1;for(int j=0;j<4;j++)o[i*4+j]=j;"
+            + block(3, 0) + "o[i*4]^=a+u;o[i*4+1]+=b^w;o[i*4+2]^=c;o[i*4+3]+=d^p[a&15];}")
 
 
 def on_gpu(src, x, y, local):

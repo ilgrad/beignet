@@ -1956,9 +1956,14 @@ void GenWriter::sortBasicBlock(Function &F) {
     (*iter)->removeFromParent();
   }
 
-  for (std::vector<BasicBlock *>::reverse_iterator iter = sorted.rbegin(); iter != sorted.rend(); ++iter) {
-    (*iter)->insertInto(&F);
-  }
+  // No other block between the blocks of a loop. Lanes that left the loop run on until a block after it, there they
+  // wait for the lanes that jump back. If these run the same blocks again, they overwrite the uniform registers, which
+  // may have the place of a value that the others keep.
+  std::reverse(sorted.begin(), sorted.end());
+  for (Loop *loop : LI->getLoopsInPreorder())
+    std::stable_partition(std::find(sorted.begin(), sorted.end(), loop->getHeader()), sorted.end(),
+                          [loop](const BasicBlock *block) { return loop->contains(block); });
+  for (BasicBlock *block : sorted) block->insertInto(&F);
 }
 
 void GenWriter::emitFunction(Function &F) {
