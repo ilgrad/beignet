@@ -83,7 +83,8 @@ cl_int cl_program_add_addresses(cl_program p, cl_buffer bo, const uint32_t *plac
   int failed = 0;
   for (size_t i = 0; i < n; ++i) {
     uint32_t *value = (uint32_t *)((char *)bo->virtual + places[i]);
-    failed |= drm_intel_bo_emit_reloc(bo, places[i], p->variables, *value, I915_GEM_DOMAIN_RENDER, I915_GEM_DOMAIN_RENDER);
+    failed |=
+        drm_intel_bo_emit_reloc(bo, places[i], p->variables, *value, I915_GEM_DOMAIN_RENDER, I915_GEM_DOMAIN_RENDER);
     *value += p->variables->offset64;
   }
   drm_intel_bo_unmap(bo);

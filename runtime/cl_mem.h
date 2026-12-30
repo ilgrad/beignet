@@ -71,10 +71,10 @@ typedef struct _cl_mem {
   uint8_t mapped_gtt;        /* This object has mapped gtt, for unmap. */
   list_head dstr_cb_head;    /* All destroy callbacks. */
   bool dstr_cb_done;
-  cl_int kernel_refs; /* References from the arguments of kernels, clGetMemObjectInfo() does not show them */
-  uint8_t is_userptr;        /* CL_MEM_USE_HOST_PTR is enabled */
+  cl_int kernel_refs;          /* References from the arguments of kernels, clGetMemObjectInfo() does not show them */
+  uint8_t is_userptr;          /* CL_MEM_USE_HOST_PTR is enabled */
   cl_property_list properties; /* of clCreateBufferWithProperties() */
-  size_t offset;             /* offset of host_ptr to the page beginning, only for CL_MEM_USE_HOST_PTR*/
+  size_t offset;               /* offset of host_ptr to the page beginning, only for CL_MEM_USE_HOST_PTR*/
 } _cl_mem;
 
 #define CL_OBJECT_MEM_MAGIC 0x381a27b9ee6504dfLL

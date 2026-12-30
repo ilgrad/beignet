@@ -208,9 +208,7 @@ cl_int cl_image_get_supported_fmt(cl_context ctx, cl_mem_flags flags, cl_mem_obj
       const cl_image_format fmt = {.image_channel_order = cl_image_order[i],
                                    .image_channel_data_type = cl_image_type[j]};
       const uint32_t intel_fmt = cl_image_get_intel_format(&fmt);
-      if (cl_image_order[i] >= CL_sRGBA &&
-          ((flags & CL_MEM_WRITE_ONLY) || (flags & CL_MEM_READ_WRITE)))
-        continue;
+      if (cl_image_order[i] >= CL_sRGBA && ((flags & CL_MEM_WRITE_ONLY) || (flags & CL_MEM_READ_WRITE))) continue;
       if (intel_fmt == INTEL_UNSUPPORTED_FORMAT) continue;
       if (n < num_entries && image_formats) image_formats[n] = fmt;
       n++;

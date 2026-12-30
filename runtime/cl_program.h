@@ -31,8 +31,8 @@
 struct _cl_program {
   _cl_base_object base;
   cl_context ctx;
-  char *source;                       /* NULL for programs from a binary */
-  char *il;                           /* SPIR-V of clCreateProgramWithIL, otherwise NULL */
+  char *source; /* NULL for programs from a binary */
+  char *il;     /* SPIR-V of clCreateProgramWithIL, otherwise NULL */
   size_t il_sz;
   gbe_spec_constant *spec_constants; /* of il */
   uint32_t spec_constant_n;
@@ -44,7 +44,7 @@ struct _cl_program {
   cl_kernel *ker;                     /* the kernels are copied for the user */
   cl_uint ker_n;
   cl_buffer variables; /* the variables in global memory, NULL if there are none */
-  char *binary; /* what clGetProgramInfo() returned the last time */
+  char *binary;        /* what clGetProgramInfo() returned the last time */
   size_t binary_sz;
   cl_build_status build_status;
   char *build_opts;

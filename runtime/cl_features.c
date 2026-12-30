@@ -107,6 +107,4 @@ struct cl_name_versions cl_get_extensions_with_version(cl_device_id device) {
   return (struct cl_name_versions){extensions, sizeof(extensions) - (has_all(device) ? 0 : sizeof(extensions[0]))};
 }
 
-struct cl_name_versions cl_get_opencl_c_features(void) {
-  return (struct cl_name_versions){features, sizeof(features)};
-}
+struct cl_name_versions cl_get_opencl_c_features(void) { return (struct cl_name_versions){features, sizeof(features)}; }

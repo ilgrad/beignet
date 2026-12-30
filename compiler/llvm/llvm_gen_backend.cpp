@@ -787,7 +787,6 @@ void GenWriter::findPointerEscape(Value *ptr, SetVector<Value *> &mixedPtr, bool
       }
     }
   }
-
 }
 
 bool GenWriter::isSingleBti(Value *Val) {

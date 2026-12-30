@@ -91,17 +91,17 @@ public:
   void read(BinaryReader &in);
 
   std::string name;
-  std::string code;            //!< The machine code
-  vector<KernelArgument> args; //!< Each argument
-  vector<PatchInfo> patches;   //!< Indicates how to build the curbe, sorted
-  uint32_t curbeSize = 0;      //!< Size of the data to push
-  uint32_t simdWidth = 0;      //!< SIMD size for the kernel (lane number)
-  uint32_t stackSize = 0;      //!< Stack size (0 if unused)
-  uint32_t scratchSize = 0;    //!< Scratch memory size (may be 0 if unused)
-  bool useSLM = false;         //!< SLM requires a special HW config
+  std::string code;             //!< The machine code
+  vector<KernelArgument> args;  //!< Each argument
+  vector<PatchInfo> patches;    //!< Indicates how to build the curbe, sorted
+  uint32_t curbeSize = 0;       //!< Size of the data to push
+  uint32_t simdWidth = 0;       //!< SIMD size for the kernel (lane number)
+  uint32_t stackSize = 0;       //!< Stack size (0 if unused)
+  uint32_t scratchSize = 0;     //!< Scratch memory size (may be 0 if unused)
+  bool useSLM = false;          //!< SLM requires a special HW config
   uint32_t globalMemoryBti = 0; //!< surface with all of the memory, 0 if not needed
   uint32_t variablesBti = 0;    //!< surface with the variables of the program, 0 if not needed
-  uint32_t slmSize = 0;        //!< slm size for kernel variable
+  uint32_t slmSize = 0;         //!< slm size for kernel variable
   ir::SamplerSet samplerSet;
   ir::ImageSet imageSet;
   ir::PrintfSet printfSet;

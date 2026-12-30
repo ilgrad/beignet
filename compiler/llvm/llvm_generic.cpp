@@ -39,8 +39,7 @@ static Value *pointerBits(IRBuilder<> &B, Value *pointer) {
 /*! A pointer to any buffer */
 static Value *globalPointer(IRBuilder<> &B, Value *bits) {
   Module *module = B.GetInsertBlock()->getModule();
-  FunctionCallee function =
-      module->getOrInsertFunction("__gen_ocl_global_pointer", B.getPtrTy(GLOBAL), B.getInt32Ty());
+  FunctionCallee function = module->getOrInsertFunction("__gen_ocl_global_pointer", B.getPtrTy(GLOBAL), B.getInt32Ty());
   cast<Function>(function.getCallee())->setDoesNotAccessMemory();
   cast<Function>(function.getCallee())->setDoesNotThrow();
   return B.CreateCall(function, bits);
@@ -134,8 +133,9 @@ static bool expandGenericCopies(Module &module) {
         B.SetInsertPoint(loop);
         PHINode *index = B.CreatePHI(B.getInt32Ty(), 2);
         index->addIncoming(B.getInt32(0), before);
-        Value *byte = transfer ? B.CreateLoad(B.getInt8Ty(), B.CreateGEP(B.getInt8Ty(), transfer->getRawSource(), index))
-                               : cast<AnyMemSetInst>(copy)->getValue();
+        Value *byte = transfer
+                          ? B.CreateLoad(B.getInt8Ty(), B.CreateGEP(B.getInt8Ty(), transfer->getRawSource(), index))
+                          : cast<AnyMemSetInst>(copy)->getValue();
         B.CreateStore(byte, B.CreateGEP(B.getInt8Ty(), copy->getRawDest(), index));
         Value *next = B.CreateAdd(index, B.getInt32(1));
         index->addIncoming(next, loop);
@@ -225,8 +225,9 @@ void placeVariables(Module &module, ir::Unit &unit) {
     const std::string name = variable.getName().str();
     variable.setLinkage(GlobalValue::ExternalLinkage); // the optimizations must not remove its first value
     variable.setConstant(false);
-    unit.getVariableSet().append(name, layout.getTypeAllocSize(variable.getValueType()),
-                                 std::max(variable.getAlign().valueOrOne(), layout.getABITypeAlign(variable.getValueType())).value());
+    unit.getVariableSet().append(
+        name, layout.getTypeAllocSize(variable.getValueType()),
+        std::max(variable.getAlign().valueOrOne(), layout.getABITypeAlign(variable.getValueType())).value());
   }
   replaceVariables(module, unit);
 }
@@ -310,7 +311,8 @@ private:
   static bool findBuffer(Instruction &insn) {
     if (auto *load = dyn_cast<LoadInst>(&insn)) {
       IRBuilder<> B(load);
-      LoadInst *bits = B.CreateAlignedLoad(B.getInt32Ty(), load->getPointerOperand(), load->getAlign(), load->isVolatile());
+      LoadInst *bits =
+          B.CreateAlignedLoad(B.getInt32Ty(), load->getPointerOperand(), load->getAlign(), load->isVolatile());
       load->replaceAllUsesWith(globalPointer(B, bits));
       load->eraseFromParent();
       return true;

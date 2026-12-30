@@ -34,7 +34,7 @@
 #include <string.h>
 #include <sys/sysinfo.h>
 
-#define ATOMIC_CAPABILITIES                                                                                \
+#define ATOMIC_CAPABILITIES                                                                               \
   (CL_DEVICE_ATOMIC_ORDER_RELAXED | CL_DEVICE_ATOMIC_ORDER_ACQ_REL | CL_DEVICE_ATOMIC_ORDER_SEQ_CST |     \
    CL_DEVICE_ATOMIC_SCOPE_WORK_ITEM | CL_DEVICE_ATOMIC_SCOPE_WORK_GROUP | CL_DEVICE_ATOMIC_SCOPE_DEVICE | \
    CL_DEVICE_ATOMIC_SCOPE_ALL_DEVICES)
@@ -189,10 +189,10 @@ cl_int cl_get_device_info(cl_device_id device, cl_device_info param_name, size_t
     RETURN(value, strlen(value) + 1); \
   }
 
-#define VERSIONS(PARAM, CALL)                    \
-  case PARAM: {                                  \
-    const struct cl_name_versions value = CALL;  \
-    RETURN(value.list, value.size);              \
+#define VERSIONS(PARAM, CALL)                   \
+  case PARAM: {                                 \
+    const struct cl_name_versions value = CALL; \
+    RETURN(value.list, value.size);             \
   }
 
   if (device != &gpu) return CL_INVALID_DEVICE;
@@ -208,9 +208,8 @@ cl_int cl_get_device_info(cl_device_id device, cl_device_info param_name, size_t
       {CL_MAKE_VERSION(3, 1, 0), "OpenCL C"},
   };
   static const cl_name_version spirv_versions[] = {
-      {CL_MAKE_VERSION(1, 0, 0), "SPIR-V"}, {CL_MAKE_VERSION(1, 1, 0), "SPIR-V"},
-      {CL_MAKE_VERSION(1, 2, 0), "SPIR-V"}, {CL_MAKE_VERSION(1, 3, 0), "SPIR-V"},
-      {CL_MAKE_VERSION(1, 4, 0), "SPIR-V"},
+      {CL_MAKE_VERSION(1, 0, 0), "SPIR-V"}, {CL_MAKE_VERSION(1, 1, 0), "SPIR-V"}, {CL_MAKE_VERSION(1, 2, 0), "SPIR-V"},
+      {CL_MAKE_VERSION(1, 3, 0), "SPIR-V"}, {CL_MAKE_VERSION(1, 4, 0), "SPIR-V"},
   };
 
   switch (param_name) {
@@ -221,10 +220,12 @@ cl_int cl_get_device_info(cl_device_id device, cl_device_info param_name, size_t
     STRING(CL_DEVICE_OPENCL_C_VERSION, "OpenCL C 1.2 ")
     VALUE(CL_DEVICE_OPENCL_C_NUMERIC_VERSION_KHR, cl_version, CL_MAKE_VERSION(1, 2, 0))
     VALUE(CL_DEVICE_NUMERIC_VERSION, cl_version, LIBCL_NUMERIC_VERSION)
-    case CL_DEVICE_OPENCL_C_ALL_VERSIONS: RETURN(c_versions, sizeof(c_versions));
+  case CL_DEVICE_OPENCL_C_ALL_VERSIONS:
+    RETURN(c_versions, sizeof(c_versions));
     VERSIONS(CL_DEVICE_OPENCL_C_FEATURES, cl_get_opencl_c_features())
     STRING(CL_DEVICE_IL_VERSION, "SPIR-V_1.0 SPIR-V_1.1 SPIR-V_1.2 SPIR-V_1.3 SPIR-V_1.4")
-    case CL_DEVICE_ILS_WITH_VERSION: RETURN(spirv_versions, sizeof(spirv_versions));
+  case CL_DEVICE_ILS_WITH_VERSION:
+    RETURN(spirv_versions, sizeof(spirv_versions));
     /* Khronos did not test this driver */
     /* Nobody has submitted results of the official tests to Khronos */
     STRING(CL_DEVICE_LATEST_CONFORMANCE_VERSION_PASSED, "v0000-01-01-00")
@@ -234,7 +235,8 @@ cl_int cl_get_device_info(cl_device_id device, cl_device_info param_name, size_t
     STRING(CL_DEVICE_EXTENSIONS, cl_get_extensions(device))
     VERSIONS(CL_DEVICE_EXTENSIONS_WITH_VERSION, cl_get_extensions_with_version(device))
     STRING(CL_DEVICE_BUILT_IN_KERNELS, gpu.gen75 ? "" : motion_estimation.name)
-    case CL_DEVICE_BUILT_IN_KERNELS_WITH_VERSION: RETURN(&motion_estimation, gpu.gen75 ? 0 : sizeof(motion_estimation));
+  case CL_DEVICE_BUILT_IN_KERNELS_WITH_VERSION:
+    RETURN(&motion_estimation, gpu.gen75 ? 0 : sizeof(motion_estimation));
     VALUE(CL_DEVICE_TYPE, cl_device_type, CL_DEVICE_TYPE_GPU)
     VALUE(CL_DEVICE_VENDOR_ID, cl_uint, INTEL_VENDOR_ID)
     VALUE(CL_DEVICE_PLATFORM, cl_platform_id, cl_get_platform_default())
@@ -255,7 +257,8 @@ cl_int cl_get_device_info(cl_device_id device, cl_device_info param_name, size_t
     VALUE(CL_DEVICE_LUID_VALID, cl_bool, CL_FALSE)
     LIST(CL_DEVICE_LUID, cl_uchar, 0, 0, 0, 0, 0, 0, 0, 0)
     VALUE(CL_DEVICE_NODE_MASK, cl_uint, 1)
-    case CL_DEVICE_PCI_BUS_INFO_KHR: RETURN(&pci, sizeof(pci));
+  case CL_DEVICE_PCI_BUS_INFO_KHR:
+    RETURN(&pci, sizeof(pci));
 
     /* SPIR-V, compiler/llvm/spirv_reader.cpp reads it */
     LIST(CL_DEVICE_SPIRV_EXTENDED_INSTRUCTION_SETS, char *, "OpenCL.std")
@@ -263,11 +266,12 @@ cl_int cl_get_device_info(cl_device_id device, cl_device_info param_name, size_t
          "SPV_KHR_integer_dot_product", "SPV_KHR_linkonce_odr", "SPV_KHR_no_integer_wrap_decoration",
          "SPV_KHR_subgroup_rotate")
     LIST(CL_DEVICE_SPIRV_CAPABILITIES, cl_uint, 4 /* Addresses */, 5 /* Linkage */, 6 /* Kernel */, 7 /* Vector16 */,
-         8 /* Float16Buffer */, 10 /* Float64 */, 11 /* Int64 */, 13 /* ImageBasic */, 18 /* Groups */, 20 /* LiteralSampler */,
-         22 /* Int16 */, 38 /* GenericPointer */, 39 /* Int8 */, 43 /* Sampled1D */, 44 /* Image1D */, 46 /* SampledBuffer */,
-         58 /* SubgroupDispatch */, 65 /* GroupNonUniformShuffle */, 66 /* GroupNonUniformShuffleRelative */,
-         5629 /* ExpectAssumeKHR */, 6017 /* DotProductInput4x8Bit */, 6018 /* DotProductInput4x8BitPacked */,
-         6019 /* DotProduct */, 6025 /* BitInstructions */, 6026 /* GroupNonUniformRotateKHR */)
+         8 /* Float16Buffer */, 10 /* Float64 */, 11 /* Int64 */, 13 /* ImageBasic */, 18 /* Groups */,
+         20 /* LiteralSampler */, 22 /* Int16 */, 38 /* GenericPointer */, 39 /* Int8 */, 43 /* Sampled1D */,
+         44 /* Image1D */, 46 /* SampledBuffer */, 58 /* SubgroupDispatch */, 65 /* GroupNonUniformShuffle */,
+         66 /* GroupNonUniformShuffleRelative */, 5629 /* ExpectAssumeKHR */, 6017 /* DotProductInput4x8Bit */,
+         6018 /* DotProductInput4x8BitPacked */, 6019 /* DotProduct */, 6025 /* BitInstructions */,
+         6026 /* GroupNonUniformRotateKHR */)
 
     /* Execution */
     VALUE(CL_DEVICE_MAX_COMPUTE_UNITS, cl_uint, gpu.max_compute_unit)
@@ -306,9 +310,9 @@ cl_int cl_get_device_info(cl_device_id device, cl_device_info param_name, size_t
     VALUE(CL_DEVICE_ENDIAN_LITTLE, cl_bool, CL_TRUE)
     VALUE(CL_DEVICE_INTEGER_DOT_PRODUCT_CAPABILITIES, cl_device_integer_dot_product_capabilities,
           CL_DEVICE_INTEGER_DOT_PRODUCT_INPUT_4x8BIT_PACKED | CL_DEVICE_INTEGER_DOT_PRODUCT_INPUT_4x8BIT)
-    case CL_DEVICE_INTEGER_DOT_PRODUCT_ACCELERATION_PROPERTIES_8BIT:
-    case CL_DEVICE_INTEGER_DOT_PRODUCT_ACCELERATION_PROPERTIES_4x8BIT_PACKED:
-      RETURN(&no_acceleration, sizeof(no_acceleration));
+  case CL_DEVICE_INTEGER_DOT_PRODUCT_ACCELERATION_PROPERTIES_8BIT:
+  case CL_DEVICE_INTEGER_DOT_PRODUCT_ACCELERATION_PROPERTIES_4x8BIT_PACKED:
+    RETURN(&no_acceleration, sizeof(no_acceleration));
 
     /* Atomic operations go through one cache, there is no other device to share memory with */
     VALUE(CL_DEVICE_ATOMIC_MEMORY_CAPABILITIES, cl_device_atomic_capabilities, ATOMIC_CAPABILITIES)
