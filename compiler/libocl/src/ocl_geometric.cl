@@ -39,24 +39,28 @@ OVERLOADABLE float dot(float4 p0, float4 p1) {
 }
 OVERLOADABLE float length(float x) { return __gen_ocl_fabs(x); }
 
-#define BODY \
-  m = m==0.0f ? 1.0f : m; \
-  m = isinf(m) ? 1.0f : m; \
-  x = x/m; \
-  return m * sqrt(dot(x,x));
-OVERLOADABLE float length(float2 x) {
-  float m = max(__gen_ocl_fabs(x.s0), __gen_ocl_fabs(x.s1));
-  BODY;
-}
-OVERLOADABLE float length(float3 x) {
-  float m = max(__gen_ocl_fabs(x.s0), max(__gen_ocl_fabs(x.s1), __gen_ocl_fabs(x.s2)));
-  BODY;
-}
-OVERLOADABLE float length(float4 x) {
-  float m = max(__gen_ocl_fabs(x.s0), max(__gen_ocl_fabs(x.s1), max(__gen_ocl_fabs(x.s2), __gen_ocl_fabs(x.s3))));
-  BODY;
-}
-#undef BODY
+INLINE_OVERLOADABLE float largest(float2 x) { return max(__gen_ocl_fabs(x.x), __gen_ocl_fabs(x.y)); }
+INLINE_OVERLOADABLE float largest(float3 x) { return max(largest(x.xy), __gen_ocl_fabs(x.z)); }
+INLINE_OVERLOADABLE float largest(float4 x) { return max(largest(x.xy), largest(x.zw)); }
+
+/* Squares that are neither too large nor too small, so nothing was lost; also false for NaN */
+INLINE bool isExact(float square) { return square >= 0x1p-80f && square <= 0x1p120f; }
+
+#define DEF(TYPE) \
+  OVERLOADABLE float length(TYPE x) { \
+    float square = dot(x, x), scale = 1; \
+    if (!isExact(square)) { \
+      /* The power of two below the largest part, within the powers whose inverse is one too */ \
+      scale = as_float(as_uint(clamp(largest(x), 0x1p-126f, 0x1p126f)) & 0x7f800000); \
+      x *= as_float(0x7f000000 - as_uint(scale)); \
+      square = dot(x, x); \
+    } \
+    return scale * sqrt(square); \
+  }
+DEF(float2)
+DEF(float3)
+DEF(float4)
+#undef DEF
 OVERLOADABLE float distance(float x, float y) { return length(x-y); }
 OVERLOADABLE float distance(float2 x, float2 y) { return length(x-y); }
 OVERLOADABLE float distance(float3 x, float3 y) { return length(x-y); }
@@ -67,17 +71,16 @@ OVERLOADABLE float normalize(float x) {
   return x / m;
 }
 
-INLINE_OVERLOADABLE float largest(float2 x) { return max(__gen_ocl_fabs(x.x), __gen_ocl_fabs(x.y)); }
-INLINE_OVERLOADABLE float largest(float3 x) { return max(largest(x.xy), __gen_ocl_fabs(x.z)); }
-INLINE_OVERLOADABLE float largest(float4 x) { return max(largest(x.xy), largest(x.zw)); }
-
 /* If a part is infinite, the others do not matter: it counts as 1 or -1. */
 #define DEF(TYPE) \
   OVERLOADABLE TYPE normalize(TYPE x) { \
-    const float m = largest(x); \
-    if (m == 0) return x; \
-    x = isinf(m) ? select(0 * x, copysign((TYPE)1, x), isinf(x)) : x / m; \
-    return x * rsqrt(dot(x, x)); \
+    float square = dot(x, x); \
+    if (!isExact(square)) { \
+      const float m = largest(x); \
+      x = isinf(m) ? select(0 * x, copysign((TYPE)1, x), isinf(x)) : x / (m == 0 ? 1 : m); \
+      square = m == 0 ? 1 : dot(x, x); \
+    } \
+    return x * rsqrt(square); \
   }
 DEF(float2)
 DEF(float3)

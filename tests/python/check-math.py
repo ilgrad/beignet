@@ -287,14 +287,15 @@ if not a.names:           # vector forms must give the same as the scalar ones
             if ne.any(): j = np.nonzero(ne)[0][0]; worse += 1; print(f"{name}{w}: {ne.sum()} of {len(ne)} wrong: ({x[j]}, {y[j]}) = {got[j]}")
     # geometric functions
     ulp = lambda x: np.exp2(np.maximum(np.floor(np.log2(np.maximum(np.abs(x), 1e-45))), -126) - 23)
-    for w in (2, 3, 4):
-        n = 1 << 18; scale = np.exp2(rng.integers(-60, 61, (n, 1)) * rng.integers(0, 2, (n, 1))).astype(np.float32); u = (rng.random((n, w), np.float32) * 2 - 1) * scale; v = (rng.random((n, w), np.float32) * 2 - 1) * scale
+    for w, wide in ((2, 0), (3, 0), (4, 0), (2, 1), (3, 1), (4, 1)):
+        n = 1 << 18; scale = np.exp2(rng.integers(-100 if wide else -60, 125 if wide else 61, (n, 1)) * rng.integers(0, 2, (n, 1))).astype(np.float32); u = (rng.random((n, w), np.float32) * 2 - 1) * scale; v = (rng.random((n, w), np.float32) * 2 - 1) * scale
         d, e = u.astype(np.float64), v.astype(np.float64); L = np.sqrt((d * d).sum(1)); big = np.maximum(np.abs(d).max(1), np.abs(e).max(1))
         kern = lambda x, o=1: run(f"kernel void t(global const float *X, global const float *Y, global float *R) {{ size_t i = get_global_id(0); float{w} x = vload{w}(i, X), y = vload{w}(i, Y); " + (f"R[i] = {x};" if o == 1 else f"float{w} r = {x}; " + "".join(f"R[i*{w}+{j}] = r.s{j};" for j in range(w))) + " }", n, u, v, out=o).astype(np.float64)
         diff = (u - v).astype(np.float64); D = np.sqrt((diff * diff).sum(1))
         tests = [("length", kern("length(x)")[:, 0], L, (2.75 + .5 * w) * ulp(L)), ("distance", kern("distance(x, y)")[:, 0], D, (2.5 + 2 * w) * ulp(D)), ("dot", kern("dot(x, y)")[:, 0], (d * e).sum(1), big * big * (2 * w - 1) * 1.1920929e-7 + 1.2e-38 * 2 * w),
                  ("normalize", kern("normalize(x)", w), d / L[:, None], (2 + w) * ulp(d / L[:, None]))]
-        if w > 2: c = np.cross(d[:, :3], e[:, :3]); tests.append(("cross", kern("cross(x, y)", w)[:, :3], c, (big * big * 3 * 1.1920929e-7 + 1.2e-38 * 2 * w)[:, None] * np.ones(3)))
+        if wide: tests = [t for t in tests if t[0] != "dot"]   # products of these numbers are too large
+        elif w > 2: c = np.cross(d[:, :3], e[:, :3]); tests.append(("cross", kern("cross(x, y)", w)[:, :3], c, (big * big * 3 * 1.1920929e-7 + 1.2e-38 * 2 * w)[:, None] * np.ones(3)))
         for name, got, exact, tol in tests:
             wrong = ~(np.abs(got - exact) <= tol); forms += 1
             if wrong.any(): j = np.nonzero(wrong)[0][0]; worse += 1; print(f"{name} float{w}: {wrong.sum()} of {wrong.size} too far: x {u[j]}, y {v[j]}: {got[j]}, exact {exact[j]}")
