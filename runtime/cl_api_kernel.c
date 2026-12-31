@@ -353,96 +353,39 @@ cl_int clEnqueueTask(cl_command_queue command_queue, cl_kernel kernel, cl_uint n
 cl_int clEnqueueNativeKernel(cl_command_queue command_queue, void (*user_func)(void *), void *args, size_t cb_args,
                              cl_uint num_mem_objects, const cl_mem *mem_list, const void **args_mem_loc,
                              cl_uint num_events_in_wait_list, const cl_event *event_wait_list, cl_event *event) {
-  cl_int err = CL_SUCCESS;
-  void *new_args = NULL;
-  void **new_args_mem_loc = NULL;
-  cl_mem *new_mem_list = NULL;
-  cl_int i;
-  cl_int e_status;
-  cl_event e = NULL;
-  enqueue_data *data = NULL;
+  cl_event e;
 
-  do {
-    if (user_func == NULL || (args == NULL && cb_args > 0) || (args == NULL && num_mem_objects > 0) ||
-        (args != NULL && cb_args == 0) || (num_mem_objects > 0 && (mem_list == NULL || args_mem_loc == NULL)) ||
-        (num_mem_objects == 0 && (mem_list != NULL || args_mem_loc != NULL))) {
-      err = CL_INVALID_VALUE;
-      break;
-    }
-
-    //Per spec, need copy args
-    if (cb_args) {
-      new_args = malloc(cb_args);
-      if (num_mem_objects) {
-        new_args_mem_loc = malloc(sizeof(void *) * num_mem_objects);
-        new_mem_list = malloc(sizeof(cl_mem) * num_mem_objects);
-        memcpy(new_mem_list, mem_list, sizeof(cl_mem) * num_mem_objects);
-      }
-
-      if (new_args == NULL || new_args_mem_loc == NULL) {
-        err = CL_OUT_OF_HOST_MEMORY;
-        break;
-      }
-      memcpy(new_args, args, cb_args);
-
-      for (i = 0; i < num_mem_objects; ++i) {
-        if (!CL_OBJECT_IS_MEM(mem_list[i])) {
-          err = CL_INVALID_MEM_OBJECT;
-          break;
-        }
-
-        new_args_mem_loc[i] = new_args + (args_mem_loc[i] - args); //change to new args
-      }
-    }
-
-    err = cl_event_check_waitlist(num_events_in_wait_list, event_wait_list, event, command_queue->ctx);
-    if (err != CL_SUCCESS) {
-      break;
-    }
-
-    e = cl_event_create(command_queue->ctx, command_queue, num_events_in_wait_list, event_wait_list,
-                        CL_COMMAND_NATIVE_KERNEL, &err);
-    if (err != CL_SUCCESS) {
-      break;
-    }
-
-    e_status = cl_event_is_ready(e);
-    if (e_status < CL_COMPLETE) {
-      err = CL_EXEC_STATUS_ERROR_FOR_EVENTS_IN_WAIT_LIST;
-      break;
-    }
-
-    data = &e->exec_data;
-    data->type = EnqueueNativeKernel;
-    data->mem_list = new_mem_list;
-    data->ptr = new_args;
-    data->size = cb_args;
-    data->offset = (size_t)num_mem_objects;
-    data->const_ptr = new_args_mem_loc;
-    data->user_func = user_func;
-    new_args = NULL;
-    new_mem_list = NULL;
-    new_args_mem_loc = NULL; // Event delete will free them.
-
-    err = cl_event_exec(e, (e_status == CL_COMPLETE ? CL_COMPLETE : CL_QUEUED), CL_FALSE);
-    if (err != CL_SUCCESS) {
-      break;
-    }
-
-    if (e_status != CL_COMPLETE) cl_command_queue_enqueue_event(command_queue, e);
-  } while (0);
-
-  if (err != CL_SUCCESS) {
-    free(new_args);
-    free(new_mem_list);
-    free(new_args_mem_loc);
+  if (!CL_OBJECT_IS_COMMAND_QUEUE(command_queue)) return CL_INVALID_COMMAND_QUEUE;
+  if (user_func == NULL || (args == NULL) != (cb_args == 0) || (args == NULL && num_mem_objects > 0) ||
+      (num_mem_objects == 0) != (mem_list == NULL) || (num_mem_objects == 0) != (args_mem_loc == NULL))
+    return CL_INVALID_VALUE;
+  for (cl_uint i = 0; i < num_mem_objects; i++) {
+    if (!CL_OBJECT_IS_BUFFER(mem_list[i])) return CL_INVALID_MEM_OBJECT;
+    if (mem_list[i]->ctx != command_queue->ctx) return CL_INVALID_CONTEXT;
   }
 
-  if (err == CL_SUCCESS && event) {
-    *event = e;
-  } else {
+  const cl_int err = cl_enqueue_new_event(command_queue, CL_COMMAND_NATIVE_KERNEL, false, num_events_in_wait_list,
+                                          event_wait_list, event, &e);
+  if (err != CL_SUCCESS) return err;
+
+  /* The program may change its arguments and release the buffers after this call */
+  enqueue_data *data = &e->exec_data;
+  data->type = EnqueueNativeKernel;
+  data->user_func = user_func;
+  data->ptr = malloc(cb_args);
+  data->mem_loc = calloc(num_mem_objects, sizeof(*data->mem_loc));
+  data->mem_list = calloc(num_mem_objects, sizeof(cl_mem));
+  if ((cb_args && !data->ptr) || (num_mem_objects && (!data->mem_loc || !data->mem_list))) {
     cl_event_delete(e);
+    return CL_OUT_OF_HOST_MEMORY;
   }
-
-  return err;
+  if (cb_args) memcpy(data->ptr, args, cb_args);
+  for (; data->size < num_mem_objects; data->size++) {
+    cl_mem_add_ref(mem_list[data->size]);
+    data->mem_list[data->size] = mem_list[data->size];
+    data->mem_loc[data->size] =
+        (void **)((char *)data->ptr + ((const char *)args_mem_loc[data->size] - (const char *)args));
+  }
+  /* Not here even if the queue is empty: the GPU may still work on the commands before */
+  return cl_enqueue_later(e, false, event);
 }

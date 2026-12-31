@@ -86,7 +86,7 @@ error:
 /* The textures always are in memory that both sides see, only the order counts */
 static cl_int enqueue_gl_objects(cl_command_queue queue, cl_uint num_objects, const cl_mem *objects, cl_uint num_events,
                                  const cl_event *wait_list, cl_event *event, cl_command_type type) {
-  cl_int err, status;
+  cl_int err;
   cl_event e;
 
   if (!CL_OBJECT_IS_COMMAND_QUEUE(queue)) return CL_INVALID_COMMAND_QUEUE;
@@ -96,24 +96,10 @@ static cl_int enqueue_gl_objects(cl_command_queue queue, cl_uint num_objects, co
     if (!CL_OBJECT_IS_MEM(objects[i])) return CL_INVALID_MEM_OBJECT;
     if (!IS_GL_IMAGE(objects[i])) return CL_INVALID_GL_OBJECT;
   }
-  err = cl_event_check_waitlist(num_events, wait_list, event, queue->ctx);
-  if (err != CL_SUCCESS) return err;
-
-  e = cl_event_create(queue->ctx, queue, num_events, wait_list, type, &err);
+  err = cl_enqueue_new_event(queue, type, false, num_events, wait_list, event, &e);
   if (err != CL_SUCCESS) return err;
   e->exec_data.type = EnqueueReturnSuccesss;
-  status = cl_event_is_ready(e);
-  if (cl_command_queue_allow_bypass_submit(queue) && status == CL_COMPLETE)
-    err = cl_event_exec(e, CL_COMPLETE, CL_FALSE);
-  else {
-    err = cl_event_exec(e, CL_SUBMITTED, CL_TRUE);
-    if (err == CL_SUCCESS) cl_command_queue_enqueue_event(queue, e);
-  }
-  if (err == CL_SUCCESS && event)
-    *event = e;
-  else
-    cl_event_delete(e);
-  return err;
+  return cl_enqueue_on_host(e, false, event);
 }
 
 cl_int clEnqueueAcquireGLObjects(cl_command_queue command_queue, cl_uint num_objects, const cl_mem *mem_objects,

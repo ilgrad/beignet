@@ -1,0 +1,196 @@
+#include "utest.hpp"
+#include <chrono>
+#include <cstring>
+#include <thread>
+
+namespace {
+
+struct Args {
+  int number;
+  int *result;
+  int *first, *second;
+};
+
+void set_result(void *p) {
+  const Args &args = *(const Args *)p;
+  *args.result = args.number;
+}
+
+void add_numbers(void *p) {
+  const Args &args = *(const Args *)p;
+  for (int i = 0; i < 16; i++) args.second[i] += args.first[i] + args.number;
+}
+
+void CL_CALLBACK set_flag(cl_mem, void *flag) { *(volatile bool *)flag = true; }
+
+} // namespace
+
+/* A native kernel with and without buffers. It has to wait for the commands before it */
+static void runtime_native_kernel(void) {
+  int result = 0, numbers[32], sums[16];
+  Args args = {5, &result, nullptr, nullptr};
+  cl_int err;
+
+  OCL_ASSERT(clEnqueueNativeKernel(nullptr, set_result, &args, sizeof(args), 0, nullptr, nullptr, 0, nullptr,
+                                   nullptr) == CL_INVALID_COMMAND_QUEUE);
+  OCL_CALL(clEnqueueNativeKernel, queue, set_result, &args, sizeof(args), 0, nullptr, nullptr, 0, nullptr, nullptr);
+  args.number = 6; /* the driver has a copy */
+  OCL_FINISH();
+  OCL_ASSERT(result == 5);
+
+  for (int i = 0; i < 32; i++) numbers[i] = 100 * i;
+  OCL_CREATE_BUFFER(buf[0], 0, sizeof(numbers), nullptr);
+  OCL_CREATE_BUFFER(buf[1], 0, 8192, nullptr);
+  OCL_CALL(clEnqueueWriteBuffer, queue, buf[1], CL_TRUE, 4096, 64, numbers + 16, 0, nullptr, nullptr);
+  const cl_buffer_region part = {4096, 64};
+  OCL_CALL2(clCreateSubBuffer, buf[2], buf[1], 0, CL_BUFFER_CREATE_TYPE_REGION, &part);
+
+  cl_event start = clCreateUserEvent(ctx, &err);
+  OCL_ASSERT(err == CL_SUCCESS);
+  OCL_CALL(clEnqueueWriteBuffer, queue, buf[0], CL_FALSE, 0, sizeof(numbers), numbers, 1, &start, nullptr);
+  const cl_mem list[] = {buf[0], buf[2]}, wrong[] = {buf[0], nullptr};
+  const void *places[] = {&args.first, &args.second};
+  OCL_ASSERT(clEnqueueNativeKernel(queue, add_numbers, &args, sizeof(args), 2, wrong, places, 0, nullptr, nullptr) ==
+             CL_INVALID_MEM_OBJECT);
+  OCL_CALL(clEnqueueNativeKernel, queue, add_numbers, &args, sizeof(args), 2, list, places, 0, nullptr, nullptr);
+  OCL_CALL(clSetUserEventStatus, start, CL_COMPLETE);
+  OCL_CALL(clEnqueueReadBuffer, queue, buf[2], CL_TRUE, 0, sizeof(sums), sums, 0, nullptr, nullptr);
+  clReleaseEvent(start);
+  for (int i = 0; i < 16; i++) OCL_ASSERT(sums[i] == 100 * (i + 16) + 100 * i + 6);
+}
+
+/* A command keeps its buffer, the program may release it at once */
+static void runtime_release_before_end(void) {
+  int numbers[64], copy[64] = {};
+  volatile bool gone = false;
+  cl_event done;
+  cl_int err;
+
+  for (int i = 0; i < 64; i++) numbers[i] = 3 * i + 1;
+  cl_mem buffer = clCreateBuffer(ctx, CL_MEM_COPY_HOST_PTR, sizeof(numbers), numbers, &err);
+  OCL_ASSERT(err == CL_SUCCESS);
+  OCL_CALL(clSetMemObjectDestructorCallback, buffer, set_flag, (void *)&gone);
+  cl_event start = clCreateUserEvent(ctx, &err);
+  OCL_ASSERT(err == CL_SUCCESS);
+  OCL_CALL(clEnqueueReadBuffer, queue, buffer, CL_FALSE, 0, sizeof(copy), copy, 1, &start, &done);
+  OCL_CALL(clReleaseMemObject, buffer);
+  const bool too_early = gone;
+  OCL_CALL(clSetUserEventStatus, start, CL_COMPLETE);
+  OCL_CALL(clWaitForEvents, 1, &done);
+  clReleaseEvent(start);
+  clReleaseEvent(done);
+  OCL_ASSERT(!too_early);
+  OCL_ASSERT(gone);
+  OCL_ASSERT(memcmp(numbers, copy, sizeof(numbers)) == 0);
+}
+
+/* The end of a range must not wrap around */
+static void runtime_wrong_ranges(void) {
+  char host[64] = {};
+  const size_t zero[3] = {}, region[3] = {4, 2, 2}, far[3] = {0, 0, SIZE_MAX / 16 + 1};
+  const cl_image_format format = {CL_R, CL_UNSIGNED_INT8};
+  const size_t pixels[3] = {4, 1, 1}, before[3] = {SIZE_MAX - 1, 0, 0};
+  cl_image_desc desc = {};
+  cl_int err;
+
+  OCL_CREATE_BUFFER(buf[0], 0, 64, nullptr);
+  OCL_CREATE_BUFFER(buf[1], 0, 64, nullptr);
+  const size_t offset = SIZE_MAX - 3;
+  OCL_ASSERT(clEnqueueReadBuffer(queue, buf[0], CL_TRUE, offset, 8, host, 0, nullptr, nullptr) == CL_INVALID_VALUE);
+  OCL_ASSERT(clEnqueueWriteBuffer(queue, buf[0], CL_TRUE, offset, 8, host, 0, nullptr, nullptr) == CL_INVALID_VALUE);
+  OCL_ASSERT(clEnqueueCopyBuffer(queue, buf[0], buf[1], offset, 0, 8, 0, nullptr, nullptr) == CL_INVALID_VALUE);
+  OCL_ASSERT(clEnqueueFillBuffer(queue, buf[0], host, 4, offset, 8, 0, nullptr, nullptr) == CL_INVALID_VALUE);
+  OCL_ASSERT(clEnqueueMapBuffer(queue, buf[0], CL_TRUE, CL_MAP_READ, offset, 8, 0, nullptr, nullptr, &err) == nullptr);
+  OCL_ASSERT(err == CL_INVALID_VALUE);
+  OCL_ASSERT(clEnqueueReadBufferRect(queue, buf[0], CL_TRUE, far, zero, region, 8, 16, 0, 0, host, 0, nullptr,
+                                     nullptr) == CL_INVALID_VALUE);
+  OCL_ASSERT(clEnqueueReadBufferRect(queue, buf[0], CL_TRUE, zero, nullptr, region, 0, 0, 0, 0, host, 0, nullptr,
+                                     nullptr) == CL_INVALID_VALUE);
+  OCL_ASSERT(clEnqueueCopyBufferRect(queue, buf[0], buf[1], zero, far, region, 8, 16, 8, 16, 0, nullptr, nullptr) ==
+             CL_INVALID_VALUE);
+
+  desc.image_type = CL_MEM_OBJECT_IMAGE2D;
+  desc.image_width = desc.image_height = 8;
+  buf[2] = clCreateImage(ctx, 0, &format, &desc, nullptr, &err);
+  OCL_ASSERT(err == CL_SUCCESS);
+  OCL_ASSERT(clEnqueueReadImage(queue, buf[2], CL_TRUE, before, pixels, 0, 0, host, 0, nullptr, nullptr) ==
+             CL_INVALID_VALUE);
+}
+
+/* An object that uses the memory of another one */
+static void runtime_object_from_object(void) {
+  const cl_image_format numbers = {CL_R, CL_UNSIGNED_INT8}, video = {CL_NV12_INTEL, CL_UNORM_INT8},
+                        plane = {CL_R, CL_UNORM_INT8};
+  const cl_buffer_region part = {0, 128};
+  cl_mem_object_type type;
+  cl_image_desc desc = {};
+  cl_int err;
+
+  OCL_CREATE_BUFFER(buf[0], CL_MEM_HOST_READ_ONLY, 256, nullptr);
+  desc.image_type = CL_MEM_OBJECT_IMAGE1D_BUFFER;
+  desc.image_width = 256;
+  desc.buffer = buf[0];
+  OCL_CREATE_IMAGE(buf[1], 0, &numbers, &desc, nullptr);
+  OCL_CALL(clGetMemObjectInfo, buf[1], CL_MEM_TYPE, sizeof(type), &type, nullptr);
+  OCL_ASSERT(type == CL_MEM_OBJECT_IMAGE1D_BUFFER);
+  OCL_ASSERT(!clCreateSubBuffer(buf[0], CL_MEM_HOST_WRITE_ONLY, CL_BUFFER_CREATE_TYPE_REGION, &part, &err));
+  OCL_ASSERT(err == CL_INVALID_VALUE);
+
+  desc = {};
+  desc.image_type = CL_MEM_OBJECT_IMAGE2D;
+  desc.image_width = desc.image_height = 16;
+  OCL_ASSERT(!clCreateImage(ctx, CL_MEM_READ_ONLY | CL_MEM_WRITE_ONLY, &numbers, &desc, nullptr, &err));
+  OCL_ASSERT(err == CL_INVALID_VALUE);
+  OCL_CREATE_IMAGE(buf[2], CL_MEM_READ_WRITE | CL_MEM_HOST_NO_ACCESS, &video, &desc, nullptr);
+  desc.image_width = desc.image_height = 0;
+  desc.mem_object = buf[2];
+  OCL_CREATE_IMAGE(buf[3], CL_MEM_READ_WRITE, &plane, &desc, nullptr);
+}
+
+/* A queue that the program released still runs its commands, also one that another thread starts later */
+static void runtime_release_queue_before_end(void) {
+  int number = 7, copy = 0;
+  cl_int err;
+
+  OCL_CREATE_BUFFER(buf[0], CL_MEM_COPY_HOST_PTR, sizeof(number), &number);
+  cl_command_queue other = clCreateCommandQueueWithProperties(ctx, device, nullptr, &err);
+  OCL_ASSERT(err == CL_SUCCESS);
+  cl_event start = clCreateUserEvent(ctx, &err);
+  OCL_ASSERT(err == CL_SUCCESS);
+  OCL_CALL(clEnqueueReadBuffer, other, buf[0], CL_FALSE, 0, sizeof(copy), &copy, 1, &start, nullptr);
+  std::thread later([start] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    clSetUserEventStatus(start, CL_COMPLETE);
+  });
+  err = clReleaseCommandQueue(other);
+  later.join();
+  clReleaseEvent(start);
+  OCL_ASSERT(err == CL_SUCCESS);
+  OCL_ASSERT(copy == number);
+}
+
+/* Wrong programs in a list and a local argument without a size */
+static void runtime_wrong_programs(void) {
+  const char *source = "kernel void f(global int *a, local int *b) { a[0] = b[0]; }", *name = "a.h";
+  const cl_program none = nullptr;
+  cl_int err;
+
+  cl_program good = clCreateProgramWithSource(ctx, 1, &source, nullptr, &err);
+  OCL_ASSERT(err == CL_SUCCESS);
+  OCL_ASSERT(!clLinkProgram(ctx, 1, &device, nullptr, 1, &none, nullptr, nullptr, &err));
+  OCL_ASSERT(err == CL_INVALID_PROGRAM);
+  OCL_ASSERT(clCompileProgram(good, 1, &device, nullptr, 1, &none, &name, nullptr, nullptr) == CL_INVALID_PROGRAM);
+  OCL_CALL(clBuildProgram, good, 1, &device, nullptr, nullptr, nullptr);
+  cl_kernel f = clCreateKernel(good, "f", &err);
+  OCL_ASSERT(err == CL_SUCCESS);
+  OCL_ASSERT(clSetKernelArg(f, 1, 0, nullptr) == CL_INVALID_ARG_SIZE);
+  OCL_CALL(clReleaseKernel, f);
+  OCL_CALL(clReleaseProgram, good);
+}
+
+MAKE_UTEST_FROM_FUNCTION(runtime_native_kernel)
+MAKE_UTEST_FROM_FUNCTION(runtime_object_from_object)
+MAKE_UTEST_FROM_FUNCTION(runtime_release_before_end)
+MAKE_UTEST_FROM_FUNCTION(runtime_release_queue_before_end)
+MAKE_UTEST_FROM_FUNCTION(runtime_wrong_programs)
+MAKE_UTEST_FROM_FUNCTION(runtime_wrong_ranges)

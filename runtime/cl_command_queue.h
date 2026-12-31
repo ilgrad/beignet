@@ -46,8 +46,8 @@ typedef struct _cl_command_queue {
   _cl_command_queue_enqueue_worker worker;
   cl_context ctx;                    /* Its parent context */
   cl_event *barrier_events;          /* Point to array of non-complete user events that block this command queue */
-  cl_int barrier_events_num;         /* Number of Non-complete user events */
-  cl_int barrier_events_size;        /* The size of array that wait_events point to */
+  cl_uint barrier_events_num;        /* Number of Non-complete user events */
+  cl_uint barrier_events_size;       /* The size of array that wait_events point to */
   cl_command_queue_properties props; /* Queue properties */
   cl_property_list properties;       /* of clCreateCommandQueueWithProperties() */
 } _cl_command_queue;

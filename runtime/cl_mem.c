@@ -40,17 +40,38 @@
 #include <unistd.h>
 #include <math.h>
 
+/* The groups of flags of which an object has one at most */
+#define ACCESS_FLAGS (CL_MEM_READ_WRITE | CL_MEM_WRITE_ONLY | CL_MEM_READ_ONLY)
+#define HOST_ACCESS_FLAGS (CL_MEM_HOST_WRITE_ONLY | CL_MEM_HOST_READ_ONLY | CL_MEM_HOST_NO_ACCESS)
+#define HOST_PTR_FLAGS (CL_MEM_USE_HOST_PTR | CL_MEM_ALLOC_HOST_PTR | CL_MEM_COPY_HOST_PTR)
+
+static bool has_one_at_most(cl_mem_flags flags) { return (flags & (flags - 1)) == 0; }
+
+/* "more": flags beside those that every object can have */
+static bool are_flags_valid(cl_mem_flags flags, cl_mem_flags more) {
+  return !(flags & ~(ACCESS_FLAGS | HOST_ACCESS_FLAGS | HOST_PTR_FLAGS | more)) &&
+         has_one_at_most(flags & ACCESS_FLAGS) && has_one_at_most(flags & HOST_ACCESS_FLAGS) &&
+         !(flags & CL_MEM_USE_HOST_PTR && flags & (CL_MEM_ALLOC_HOST_PTR | CL_MEM_COPY_HOST_PTR));
+}
+
+/* What the program may do with an object that uses the memory of another object */
+static bool is_access_allowed(cl_mem_flags parent, cl_mem_flags flags) {
+  return !(parent & CL_MEM_WRITE_ONLY && flags & (CL_MEM_READ_WRITE | CL_MEM_READ_ONLY)) &&
+         !(parent & CL_MEM_READ_ONLY && flags & (CL_MEM_READ_WRITE | CL_MEM_WRITE_ONLY)) &&
+         !(parent & CL_MEM_HOST_WRITE_ONLY && flags & CL_MEM_HOST_READ_ONLY) &&
+         !(parent & CL_MEM_HOST_READ_ONLY && flags & CL_MEM_HOST_WRITE_ONLY) &&
+         !(parent & CL_MEM_HOST_NO_ACCESS && flags & (CL_MEM_HOST_READ_ONLY | CL_MEM_HOST_WRITE_ONLY));
+}
+
+/* Without own flags for the access the object has those of the parent */
+static cl_mem_flags add_parent_access(cl_mem_flags parent, cl_mem_flags flags) {
+  if (!(flags & ACCESS_FLAGS)) flags |= parent & ACCESS_FLAGS;
+  if (!(flags & HOST_ACCESS_FLAGS)) flags |= parent & HOST_ACCESS_FLAGS;
+  return flags;
+}
+
 cl_mem_object_type cl_get_mem_object_type(cl_mem mem) {
-  switch (mem->type) {
-  case CL_MEM_BUFFER_TYPE:
-  case CL_MEM_SUBBUFFER_TYPE: return CL_MEM_OBJECT_BUFFER;
-  case CL_MEM_IMAGE_TYPE:
-  case CL_MEM_GL_IMAGE_TYPE: {
-    struct _cl_mem_image *image = cl_mem_image(mem);
-    return image->image_type;
-  }
-  default: return CL_MEM_OBJECT_BUFFER;
-  }
+  return IS_IMAGE(mem) ? cl_mem_image(mem)->image_type : CL_MEM_OBJECT_BUFFER;
 }
 
 /* The page with the first byte of the memory. The GPU gets whole pages */
@@ -127,23 +148,8 @@ cl_mem cl_mem_new_buffer(cl_context ctx, cl_mem_flags flags, size_t sz, void *da
     goto error;
   }
 
-  if (UNLIKELY(((flags & CL_MEM_READ_WRITE) && (flags & (CL_MEM_READ_ONLY | CL_MEM_WRITE_ONLY))) ||
-               ((flags & CL_MEM_READ_ONLY) && (flags & (CL_MEM_WRITE_ONLY))) ||
-               ((flags & CL_MEM_ALLOC_HOST_PTR) && (flags & CL_MEM_USE_HOST_PTR)) ||
-               ((flags & CL_MEM_COPY_HOST_PTR) && (flags & CL_MEM_USE_HOST_PTR)) ||
-               ((flags & CL_MEM_HOST_READ_ONLY) && (flags & CL_MEM_HOST_NO_ACCESS)) ||
-               ((flags & CL_MEM_HOST_READ_ONLY) && (flags & CL_MEM_HOST_WRITE_ONLY)) ||
-               ((flags & CL_MEM_HOST_WRITE_ONLY) && (flags & CL_MEM_HOST_NO_ACCESS)) ||
-               ((flags & (~(CL_MEM_READ_WRITE | CL_MEM_WRITE_ONLY | CL_MEM_READ_ONLY | CL_MEM_ALLOC_HOST_PTR |
-                            CL_MEM_COPY_HOST_PTR | CL_MEM_USE_HOST_PTR | CL_MEM_HOST_WRITE_ONLY |
-                            CL_MEM_HOST_READ_ONLY | CL_MEM_HOST_NO_ACCESS))) != 0))) {
-    err = CL_INVALID_VALUE;
-    goto error;
-  }
-
-  /* This flag is valid only if host_ptr is not NULL */
-  if (UNLIKELY((((flags & CL_MEM_COPY_HOST_PTR) || (flags & CL_MEM_USE_HOST_PTR)) && data == NULL)) ||
-      (!(flags & (CL_MEM_COPY_HOST_PTR | CL_MEM_USE_HOST_PTR)) && (data != NULL))) {
+  INVALID_VALUE_IF(!are_flags_valid(flags, 0));
+  if ((data != NULL) != ((flags & (CL_MEM_COPY_HOST_PTR | CL_MEM_USE_HOST_PTR)) != 0)) {
     err = CL_INVALID_HOST_PTR;
     goto error;
   }
@@ -195,45 +201,15 @@ cl_mem cl_mem_new_sub_buffer(cl_mem buffer, cl_mem_flags flags, cl_buffer_create
     goto error;
   }
 
-  if (flags && (((buffer->flags & CL_MEM_WRITE_ONLY) && (flags & (CL_MEM_READ_WRITE | CL_MEM_READ_ONLY))) ||
-                ((buffer->flags & CL_MEM_READ_ONLY) && (flags & (CL_MEM_READ_WRITE | CL_MEM_WRITE_ONLY))) ||
-                (flags & (CL_MEM_USE_HOST_PTR | CL_MEM_ALLOC_HOST_PTR | CL_MEM_COPY_HOST_PTR)) ||
-                ((flags & CL_MEM_HOST_READ_ONLY) && (flags & CL_MEM_HOST_NO_ACCESS)) ||
-                ((flags & CL_MEM_HOST_READ_ONLY) && (flags & CL_MEM_HOST_WRITE_ONLY)) ||
-                ((flags & CL_MEM_HOST_WRITE_ONLY) && (flags & CL_MEM_HOST_NO_ACCESS)))) {
-    err = CL_INVALID_VALUE;
-    goto error;
-  }
-
-  if ((flags & (CL_MEM_WRITE_ONLY | CL_MEM_READ_ONLY | CL_MEM_READ_WRITE)) == 0) {
-    flags |= buffer->flags & (CL_MEM_WRITE_ONLY | CL_MEM_READ_ONLY | CL_MEM_READ_WRITE);
-  }
-  flags |= buffer->flags & (CL_MEM_USE_HOST_PTR | CL_MEM_ALLOC_HOST_PTR | CL_MEM_COPY_HOST_PTR);
-  if ((flags & (CL_MEM_HOST_WRITE_ONLY | CL_MEM_HOST_READ_ONLY | CL_MEM_HOST_NO_ACCESS)) == 0) {
-    flags |= buffer->flags & (CL_MEM_HOST_WRITE_ONLY | CL_MEM_HOST_READ_ONLY | CL_MEM_HOST_NO_ACCESS);
-  }
-
-  if (create_type != CL_BUFFER_CREATE_TYPE_REGION) {
-    err = CL_INVALID_VALUE;
-    goto error;
-  }
-
-  if (!create_info) {
-    err = CL_INVALID_VALUE;
-    goto error;
-  }
-
-  cl_buffer_region *info = (cl_buffer_region *)create_info;
-
+  const cl_buffer_region *info = create_info;
+  INVALID_VALUE_IF(create_type != CL_BUFFER_CREATE_TYPE_REGION || !info || flags & HOST_PTR_FLAGS ||
+                   !are_flags_valid(flags, 0) || !is_access_allowed(buffer->flags, flags));
+  flags = add_parent_access(buffer->flags, flags) | (buffer->flags & HOST_PTR_FLAGS);
   if (!info->size) {
     err = CL_INVALID_BUFFER_SIZE;
     goto error;
   }
-
-  if (info->origin > buffer->size || info->origin + info->size > buffer->size) {
-    err = CL_INVALID_VALUE;
-    goto error;
-  }
+  INVALID_VALUE_IF(info->origin > buffer->size || info->size > buffer->size - info->origin);
 
   if (info->origin % (MEM_BASE_ADDR_ALIGN / 8)) {
     err = CL_MISALIGNED_SUB_BUFFER_OFFSET;
@@ -363,18 +339,18 @@ static cl_mem new_image_mem(enum cl_mem_type type, cl_context ctx, cl_mem_flags 
 }
 
 static cl_mem _cl_mem_new_image(cl_context ctx, cl_mem_flags flags, const cl_image_format *fmt,
-                                const cl_mem_object_type orig_image_type, size_t w, size_t h, size_t depth,
-                                size_t pitch, size_t slice_pitch,
+                                const cl_mem_object_type image_type, size_t w, size_t h, size_t depth, size_t pitch,
+                                size_t slice_pitch,
                                 void *data,    //pointer from application
                                 cl_mem buffer, //for image2D from buffer
                                 cl_int *errcode_ret) {
   cl_int err = CL_SUCCESS;
   cl_mem mem = NULL;
-  cl_mem_object_type image_type = orig_image_type;
   uint32_t bpp = 0, intel_fmt = INTEL_UNSUPPORTED_FORMAT;
   size_t sz = 0, aligned_pitch = 0, aligned_slice_pitch = 0, aligned_h = 0;
   size_t origin_width = w; // for image1d buffer work around.
   cl_image_tiling_t tiling = CL_NO_TILE;
+  const bool is_view_of_buffer = buffer != NULL && !IS_IMAGE(buffer);
 
   /* Check flags consistency */
   if (UNLIKELY((flags & (CL_MEM_COPY_HOST_PTR | CL_MEM_USE_HOST_PTR)) && data == NULL)) {
@@ -392,114 +368,53 @@ static cl_mem _cl_mem_new_image(cl_context ctx, cl_mem_flags flags, const cl_ima
     goto error;
   }
 
-  /* See if the user parameters match */
-#define DO_IMAGE_ERROR           \
-  do {                           \
-    err = CL_INVALID_IMAGE_SIZE; \
-    goto error;                  \
-  } while (0);
-
-  if (UNLIKELY(w == 0)) DO_IMAGE_ERROR;
-  if (UNLIKELY(h == 0 && (image_type != CL_MEM_OBJECT_IMAGE1D && image_type != CL_MEM_OBJECT_IMAGE1D_ARRAY &&
-                          image_type != CL_MEM_OBJECT_IMAGE1D_BUFFER)))
-    DO_IMAGE_ERROR;
-
-  if (image_type == CL_MEM_OBJECT_IMAGE1D) {
-    size_t min_pitch = bpp * w;
-    if (data && pitch == 0) pitch = min_pitch;
-
+  const bool is_1d_array = image_type == CL_MEM_OBJECT_IMAGE1D_ARRAY;
+  const bool has_slices =
+      is_1d_array || image_type == CL_MEM_OBJECT_IMAGE2D_ARRAY || image_type == CL_MEM_OBJECT_IMAGE3D;
+  err = CL_INVALID_IMAGE_SIZE;
+  if (image_type == CL_MEM_OBJECT_IMAGE1D_BUFFER) {
+    /* w is the size of the whole buffer here, the caller checked the size of the image. It can be larger than an image
+     * may be, so it becomes a 2D image */
+    h = (w + IMAGE_MAX_SIZE - 1) / IMAGE_MAX_SIZE;
+    w = MIN(w, IMAGE_MAX_SIZE);
+  } else if (image_type == CL_MEM_OBJECT_IMAGE1D || is_1d_array)
     h = 1;
-    depth = 1;
-    if (UNLIKELY(w > IMAGE_MAX_SIZE)) DO_IMAGE_ERROR;
-    if (UNLIKELY(data && min_pitch > pitch)) DO_IMAGE_ERROR;
-    if (UNLIKELY(data && (slice_pitch % pitch != 0))) DO_IMAGE_ERROR;
-    if (UNLIKELY(!data && pitch != 0)) DO_IMAGE_ERROR;
-    if (UNLIKELY(!data && slice_pitch != 0)) DO_IMAGE_ERROR;
-    tiling = CL_NO_TILE;
-  } else if (image_type == CL_MEM_OBJECT_IMAGE2D || image_type == CL_MEM_OBJECT_IMAGE1D_BUFFER) {
+  else if (!is_view_of_buffer)
+    tiling = CL_TILE_X;
+  if (!has_slices) depth = 1;
+  if (w == 0 || h == 0 || depth == 0 || w > IMAGE_MAX_SIZE || h > IMAGE_MAX_SIZE || depth > IMAGE_MAX_LAYERS)
+    goto error;
 
-    if (image_type == CL_MEM_OBJECT_IMAGE1D_BUFFER) {
-      /* w is the size of the whole buffer here, the caller checked the size
-         of the image. This is an image1d buffer which exceeds normal image size restrication
-         We have to use a 2D image to simulate this 1D image. */
-      h = (w + IMAGE_MAX_SIZE - 1) / IMAGE_MAX_SIZE;
-      w = w > IMAGE_MAX_SIZE ? IMAGE_MAX_SIZE : w;
-      tiling = CL_NO_TILE;
-    } else if (image_type == CL_MEM_OBJECT_IMAGE2D && buffer != NULL && !IS_IMAGE(buffer)) {
-      tiling = CL_NO_TILE;
-    } else {
-      tiling = CL_TILE_X;
-    }
+  if (data) {
+    if (pitch == 0) pitch = bpp * w;
+    if (has_slices && slice_pitch == 0) slice_pitch = pitch * h;
+    if (pitch < bpp * w || (has_slices && slice_pitch < pitch * h) ||
+        (image_type == CL_MEM_OBJECT_IMAGE1D && slice_pitch % pitch != 0))
+      goto error;
+  } else if ((pitch != 0 && (buffer == NULL || pitch < bpp * w)) ||
+             (slice_pitch != 0 && image_type != CL_MEM_OBJECT_IMAGE2D))
+    goto error;
+  err = CL_SUCCESS;
 
-    size_t min_pitch = bpp * w;
-    if (data && pitch == 0) pitch = min_pitch;
-
-    if (UNLIKELY(w > IMAGE_MAX_SIZE)) DO_IMAGE_ERROR;
-    if (UNLIKELY(h > IMAGE_MAX_SIZE)) DO_IMAGE_ERROR;
-    if (UNLIKELY(data && min_pitch > pitch)) DO_IMAGE_ERROR;
-    if (UNLIKELY(!data && pitch != 0 && buffer == NULL)) DO_IMAGE_ERROR;
-
-    depth = 1;
-  } else if (image_type == CL_MEM_OBJECT_IMAGE3D || image_type == CL_MEM_OBJECT_IMAGE1D_ARRAY ||
-             image_type == CL_MEM_OBJECT_IMAGE2D_ARRAY) {
-    if (image_type == CL_MEM_OBJECT_IMAGE1D_ARRAY) {
-      h = 1;
-      tiling = CL_NO_TILE;
-    } else
-      tiling = CL_TILE_X;
-
-    size_t min_pitch = bpp * w;
-    if (data && pitch == 0) pitch = min_pitch;
-    size_t min_slice_pitch = pitch * h;
-    if (data && slice_pitch == 0) slice_pitch = min_slice_pitch;
-    if (UNLIKELY(w > IMAGE_MAX_SIZE)) DO_IMAGE_ERROR;
-    if (UNLIKELY(h > IMAGE_MAX_SIZE)) DO_IMAGE_ERROR;
-    if (image_type == CL_MEM_OBJECT_IMAGE3D && (UNLIKELY(depth > IMAGE_MAX_LAYERS)))
-      DO_IMAGE_ERROR
-    else if (UNLIKELY(depth > IMAGE_MAX_LAYERS))
-      DO_IMAGE_ERROR;
-    if (UNLIKELY(data && min_pitch > pitch)) DO_IMAGE_ERROR;
-    if (UNLIKELY(data && min_slice_pitch > slice_pitch)) DO_IMAGE_ERROR;
-    if (UNLIKELY(!data && pitch != 0)) DO_IMAGE_ERROR;
-    if (UNLIKELY(!data && slice_pitch != 0)) DO_IMAGE_ERROR;
-
-  } else
-    assert(0);
-
-#undef DO_IMAGE_ERROR
   if (fmt->image_channel_order == CL_NV12_INTEL) {
     h += h / 2;
   }
 
-  /* Tiling requires to align both pitch and height */
-  if (tiling == CL_NO_TILE) {
-    aligned_pitch = w * bpp;
-    //no need align the height if 2d image from buffer.
-    //the pitch should be same with buffer's pitch as they share same bo.
-    if (image_type == CL_MEM_OBJECT_IMAGE2D && buffer != NULL && !IS_IMAGE(buffer)) {
-      if (aligned_pitch < pitch) {
-        aligned_pitch = pitch;
-      }
-      aligned_h = h;
-    } else
-      aligned_h = ALIGN(h, cl_buffer_get_tiling_align(CL_NO_TILE, 1));
-  } else if (tiling == CL_TILE_X) {
-    aligned_pitch = ALIGN(w * bpp, cl_buffer_get_tiling_align(CL_TILE_X, 0));
-    aligned_h = ALIGN(h, cl_buffer_get_tiling_align(CL_TILE_X, 1));
-  } else if (tiling == CL_TILE_Y) {
-    aligned_pitch = ALIGN(w * bpp, cl_buffer_get_tiling_align(CL_TILE_Y, 0));
-    aligned_h = ALIGN(h, cl_buffer_get_tiling_align(CL_TILE_Y, 1));
+  if (is_view_of_buffer) { /* the rows lie as the program put them */
+    aligned_pitch = MAX(w * bpp, pitch);
+    aligned_h = h;
+  } else {
+    aligned_pitch = tiling == CL_NO_TILE ? w * bpp : ALIGN(w * bpp, cl_buffer_get_tiling_align(tiling, 0));
+    aligned_h = ALIGN(h, cl_buffer_get_tiling_align(tiling, 1));
   }
 
   sz = aligned_pitch * aligned_h * depth;
-  if (image_type == CL_MEM_OBJECT_IMAGE2D && buffer != NULL && !IS_IMAGE(buffer)) {
-    //image 2d created from buffer: per spec, the buffer sz maybe larger than the image 2d.
-    if (buffer->size >= sz)
-      sz = buffer->size;
-    else {
+  if (is_view_of_buffer) {
+    if (buffer->size < sz) {
       err = CL_INVALID_IMAGE_SIZE;
       goto error;
     }
+    sz = buffer->size;
   }
 
   if (image_type == CL_MEM_OBJECT_IMAGE1D_BUFFER) {
@@ -524,16 +439,8 @@ static cl_mem _cl_mem_new_image(cl_context ctx, cl_mem_flags flags, const cl_ima
     goto error;
   }
 
-  if (!(image_type == CL_MEM_OBJECT_IMAGE2D && buffer != NULL)) {
-    //no need set tiling if image 2d created from buffer since share same bo.
-    cl_buffer_set_tiling(mem->bo, tiling, aligned_pitch);
-  }
-
-  if (image_type == CL_MEM_OBJECT_IMAGE1D || image_type == CL_MEM_OBJECT_IMAGE2D ||
-      image_type == CL_MEM_OBJECT_IMAGE1D_BUFFER)
-    aligned_slice_pitch = 0;
-  else
-    aligned_slice_pitch = aligned_pitch * ALIGN(h, cl_buffer_get_tiling_align(tiling, 2));
+  if (buffer == NULL) cl_buffer_set_tiling(mem->bo, tiling, aligned_pitch);
+  aligned_slice_pitch = has_slices ? aligned_pitch * ALIGN(h, cl_buffer_get_tiling_align(tiling, 2)) : 0;
 
   cl_mem_image_init(cl_mem_image(mem), w, h, image_type, depth, *fmt, intel_fmt, bpp, aligned_pitch,
                     aligned_slice_pitch, tiling, 0);
@@ -554,233 +461,92 @@ error:
   goto exit;
 }
 
+/* The brightness (image_depth 0) or the colours (1) of an NV12 image */
 static cl_mem _cl_mem_new_image_from_nv12_image(cl_context ctx, cl_mem_flags flags, const cl_image_format *image_format,
                                                 const cl_image_desc *image_desc, cl_int *errcode_ret) {
-  cl_mem image = NULL;
-  cl_mem imageIn = image_desc->mem_object;
-  cl_int err = CL_SUCCESS;
-  *errcode_ret = err;
-  uint32_t bpp;
-  uint32_t intel_fmt = INTEL_UNSUPPORTED_FORMAT;
-  size_t width = 0;
-  size_t height = 0;
-  size_t depth = 0;
+  cl_mem parent = image_desc->mem_object;
+  const struct _cl_mem_image *nv12 = cl_mem_image(parent);
+  const bool colours = image_desc->image_depth == 1;
 
-  /* Get the size of each pixel */
-  if (UNLIKELY((err = cl_image_byte_per_pixel(image_format, &bpp)) != CL_SUCCESS)) goto error;
-
-  /* Only a sub-set of the formats are supported */
-  intel_fmt = cl_image_get_intel_format(image_format);
-  if (UNLIKELY(intel_fmt == INTEL_UNSUPPORTED_FORMAT)) {
-    err = CL_INVALID_IMAGE_FORMAT_DESCRIPTOR;
-    goto error;
-  }
-
-  if (imageIn == NULL) {
-    err = CL_INVALID_IMAGE_DESCRIPTOR;
-    goto error;
-  }
-
-  if (cl_mem_image(imageIn)->fmt.image_channel_order != CL_NV12_INTEL ||
+  *errcode_ret = CL_INVALID_IMAGE_DESCRIPTOR;
+  if (nv12->fmt.image_channel_order != CL_NV12_INTEL || image_desc->image_depth > 1 ||
       (image_format->image_channel_order != CL_R && image_format->image_channel_order != CL_RG) ||
-      image_format->image_channel_data_type != CL_UNORM_INT8) {
-    err = CL_INVALID_IMAGE_DESCRIPTOR;
-    goto error;
-  }
+      image_format->image_channel_data_type != CL_UNORM_INT8)
+    return NULL;
+  *errcode_ret = CL_INVALID_VALUE;
+  if (flags & HOST_PTR_FLAGS ||
+      (!(parent->flags & CL_MEM_ACCESS_FLAGS_UNRESTRICTED_INTEL) &&
+       (!is_access_allowed(parent->flags, flags) || (flags & ACCESS_FLAGS && parent->flags & CL_MEM_NO_ACCESS_INTEL))))
+    return NULL;
 
-  width = cl_mem_image(imageIn)->w;
-  if (image_desc->image_depth == 0) {
-    height = cl_mem_image(imageIn)->h * 2 / 3;
-  } else if (image_desc->image_depth == 1) {
-    width = cl_mem_image(imageIn)->w / 2;
-    height = cl_mem_image(imageIn)->h / 3;
-  } else {
-    err = CL_INVALID_IMAGE_DESCRIPTOR;
-    goto error;
-  }
-
-  //flags check here.
-  if ((flags & CL_MEM_USE_HOST_PTR) || (flags & CL_MEM_ALLOC_HOST_PTR) || (flags & CL_MEM_COPY_HOST_PTR)) {
-    err = CL_INVALID_VALUE;
-    goto error;
-  }
-
-  if (!(imageIn->flags & CL_MEM_ACCESS_FLAGS_UNRESTRICTED_INTEL)) {
-    if (((flags & CL_MEM_READ_WRITE) || (flags & CL_MEM_READ_ONLY)) && (imageIn->flags & CL_MEM_WRITE_ONLY)) {
-      err = CL_INVALID_VALUE;
-      goto error;
-    }
-    if (((flags & CL_MEM_READ_WRITE) || (flags & CL_MEM_WRITE_ONLY)) && (imageIn->flags | CL_MEM_READ_ONLY)) {
-      err = CL_INVALID_VALUE;
-      goto error;
-    }
-    if (((flags & CL_MEM_READ_WRITE) || (flags & CL_MEM_WRITE_ONLY) || (flags & CL_MEM_READ_ONLY)) &&
-        (imageIn->flags & CL_MEM_NO_ACCESS_INTEL)) {
-      err = CL_INVALID_VALUE;
-      goto error;
-    }
-    if ((flags & CL_MEM_HOST_READ_ONLY) && (imageIn->flags & CL_MEM_HOST_WRITE_ONLY)) {
-      err = CL_INVALID_VALUE;
-      goto error;
-    }
-    if ((flags & CL_MEM_HOST_WRITE_ONLY) && (imageIn->flags & CL_MEM_HOST_READ_ONLY)) {
-      err = CL_INVALID_VALUE;
-      goto error;
-    }
-    if (((flags & CL_MEM_HOST_READ_ONLY) || (flags & CL_MEM_HOST_WRITE_ONLY)) &&
-        (imageIn->flags & CL_MEM_HOST_NO_ACCESS)) {
-      err = CL_INVALID_VALUE;
-      goto error;
-    }
-  }
-
-  image = _cl_mem_new_image(ctx, flags, image_format, image_desc->image_type, width, height, depth,
-                            cl_mem_image(imageIn)->row_pitch, 0, NULL, imageIn, errcode_ret);
+  const size_t height = colours ? nv12->h / 3 : nv12->h * 2 / 3;
+  cl_mem image = _cl_mem_new_image(ctx, flags, image_format, image_desc->image_type, colours ? nv12->w / 2 : nv12->w,
+                                   height, 0, nv12->row_pitch, 0, NULL, parent, errcode_ret);
   if (image == NULL) return NULL;
-
-  if (image_desc->image_depth == 1) {
-    cl_mem_image(image)->offset = cl_mem_image(imageIn)->row_pitch * height * 2;
-  }
-  cl_mem_image(image)->nv12_image = imageIn;
-  cl_mem_add_ref(imageIn);
-  return image;
-
-error:
-  if (image) cl_mem_delete(image);
-  image = NULL;
-  *errcode_ret = err;
+  if (colours) cl_mem_image(image)->offset = nv12->row_pitch * height * 2;
+  cl_mem_image(image)->nv12_image = parent;
+  cl_mem_add_ref(parent);
   return image;
 }
 
+/* An image for the memory of a buffer or of a part of a buffer */
 static cl_mem _cl_mem_new_image_from_buffer(cl_context ctx, cl_mem_flags flags, const cl_image_format *image_format,
                                             const cl_image_desc *image_desc, cl_int *errcode_ret) {
-  cl_mem image = NULL;
-  cl_mem buffer = image_desc->buffer;
-  cl_int err = CL_SUCCESS;
-  *errcode_ret = err;
+  cl_mem image, buffer = image_desc->buffer;
   uint32_t bpp;
-  uint32_t intel_fmt = INTEL_UNSUPPORTED_FORMAT;
-  size_t offset = 0;
 
-  /* Get the size of each pixel */
-  if (UNLIKELY((err = cl_image_byte_per_pixel(image_format, &bpp)) != CL_SUCCESS)) goto error;
+  *errcode_ret = cl_image_byte_per_pixel(image_format, &bpp);
+  if (*errcode_ret != CL_SUCCESS) return NULL;
+  *errcode_ret = CL_INVALID_IMAGE_DESCRIPTOR;
+  if (!buffer || flags & HOST_PTR_FLAGS || image_desc->image_width > IMAGE_MAX_BUFFER_SIZE ||
+      image_desc->image_width * bpp > buffer->size)
+    return NULL;
+  *errcode_ret = CL_INVALID_VALUE;
+  if (!is_access_allowed(buffer->flags, flags)) return NULL;
 
-  /* Only a sub-set of the formats are supported */
-  intel_fmt = cl_image_get_intel_format(image_format);
-  if (UNLIKELY(intel_fmt == INTEL_UNSUPPORTED_FORMAT)) {
-    err = CL_INVALID_IMAGE_FORMAT_DESCRIPTOR;
-    goto error;
-  }
+  flags = add_parent_access(buffer->flags, flags);
 
-  if (!buffer) {
-    err = CL_INVALID_IMAGE_DESCRIPTOR;
-    goto error;
-  }
-
-  if (flags & (CL_MEM_USE_HOST_PTR | CL_MEM_ALLOC_HOST_PTR | CL_MEM_COPY_HOST_PTR)) {
-    err = CL_INVALID_IMAGE_DESCRIPTOR;
-    goto error;
-  }
-
-  /* access check. */
-  if ((buffer->flags & CL_MEM_WRITE_ONLY) && (flags & (CL_MEM_READ_WRITE | CL_MEM_READ_ONLY))) {
-    err = CL_INVALID_VALUE;
-    goto error;
-  }
-  if ((buffer->flags & CL_MEM_READ_ONLY) && (flags & (CL_MEM_READ_WRITE | CL_MEM_WRITE_ONLY))) {
-    err = CL_INVALID_VALUE;
-    goto error;
-  }
-  if ((buffer->flags & CL_MEM_HOST_WRITE_ONLY) && (flags & CL_MEM_HOST_READ_ONLY)) {
-    err = CL_INVALID_VALUE;
-    goto error;
-  }
-  if ((buffer->flags & CL_MEM_HOST_READ_ONLY) && (flags & CL_MEM_HOST_WRITE_ONLY)) {
-    err = CL_INVALID_VALUE;
-    goto error;
-  }
-  if ((buffer->flags & CL_MEM_HOST_NO_ACCESS) && (flags & (CL_MEM_HOST_READ_ONLY | CL_MEM_HOST_WRITE_ONLY))) {
-    err = CL_INVALID_VALUE;
-    goto error;
-  }
-
-  if (image_desc->image_width > IMAGE_MAX_BUFFER_SIZE) {
-    err = CL_INVALID_IMAGE_DESCRIPTOR;
-    goto error;
-  }
-
-  if (image_desc->image_width * bpp > buffer->size) {
-    err = CL_INVALID_IMAGE_DESCRIPTOR;
-    goto error;
-  }
-
-  /* Without own access flags the image has those of the buffer */
-  const cl_mem_flags access = CL_MEM_READ_WRITE | CL_MEM_READ_ONLY | CL_MEM_WRITE_ONLY;
-  const cl_mem_flags host_access = CL_MEM_HOST_WRITE_ONLY | CL_MEM_HOST_READ_ONLY | CL_MEM_HOST_NO_ACCESS;
-  if (!(flags & access)) flags |= buffer->flags & access;
-  if (!(flags & host_access)) flags |= buffer->flags & host_access;
-
-  struct _cl_mem_buffer *mem_buffer = (struct _cl_mem_buffer *)buffer;
-  if (buffer->type == CL_MEM_SUBBUFFER_TYPE) {
-    offset = ((struct _cl_mem_buffer *)buffer)->sub_offset;
-    mem_buffer = mem_buffer->parent;
-  }
+  struct _cl_mem_buffer *whole = (struct _cl_mem_buffer *)buffer;
+  const size_t offset = whole->sub_offset;
+  if (buffer->type == CL_MEM_SUBBUFFER_TYPE) whole = whole->parent;
 
   if (image_desc->image_type == CL_MEM_OBJECT_IMAGE2D) {
-    image = _cl_mem_new_image(ctx, flags, image_format, image_desc->image_type, image_desc->image_width,
-                              image_desc->image_height, image_desc->image_depth, image_desc->image_row_pitch,
-                              image_desc->image_slice_pitch, NULL, image_desc->buffer, errcode_ret);
-  } else if (image_desc->image_type == CL_MEM_OBJECT_IMAGE1D_BUFFER) {
-    // Per bspec, a image should has a at least 2 line vertical alignment,
-    // thus we can't simply attach a buffer to a 1d image surface which has the same size.
-    // We have to create a new image, and copy the buffer data to this new image.
-    // And replace all the buffer object's reference to this image.
-    image = _cl_mem_new_image(ctx, flags, image_format, image_desc->image_type, mem_buffer->base.size / bpp, 0, 0, 0, 0,
-                              NULL, NULL, errcode_ret);
-  } else
-    assert(0);
-
-  if (image == NULL) return NULL;
-
-  if (image_desc->image_type == CL_MEM_OBJECT_IMAGE1D_BUFFER) {
-    // FIXME, we could use copy buffer to image to do this on GPU latter.
-    // currently the copy buffer to image function doesn't support 1D image.
-    //
-    // There is a potential risk that this buffer was mapped and the caller
-    // still hold the pointer and want to access it again. This scenario is
-    // not explicitly forbidden in the spec, although it should not be permitted.
-    const char *src = (const char *)cl_mem_map(buffer, 0) + mem_buffer->base.offset;
-    void *dst = cl_mem_map(image, 1);
-    memcpy(dst, src, mem_buffer->base.size);
+    image = _cl_mem_new_image(ctx, flags, image_format, CL_MEM_OBJECT_IMAGE2D, image_desc->image_width,
+                              image_desc->image_height, 1, image_desc->image_row_pitch, image_desc->image_slice_pitch,
+                              NULL, buffer, errcode_ret);
+    if (image == NULL) return NULL;
+  } else {
+    /* The GPU reads at least two rows of an image, so it cannot simply use the memory of the buffer. The buffer moves
+     * into the memory of the new image. The program must not have mapped it */
+    assert(image_desc->image_type == CL_MEM_OBJECT_IMAGE1D_BUFFER);
+    image = _cl_mem_new_image(ctx, flags, image_format, CL_MEM_OBJECT_IMAGE1D_BUFFER, whole->base.size / bpp, 0, 0, 0,
+                              0, NULL, NULL, errcode_ret);
+    if (image == NULL) return NULL;
+    memcpy(cl_mem_map(image, 1), (const char *)cl_mem_map(buffer, 0) + whole->base.offset, whole->base.size);
     cl_mem_unmap(image);
     cl_mem_unmap(buffer);
-    struct _cl_mem_buffer1d_image *image_buffer = (struct _cl_mem_buffer1d_image *)image;
-    image_buffer->descbuffer = buffer;
-    /* The image can be smaller than the buffer. */
-    image_buffer->size = image_desc->image_width;
+    replace_memory(whole, image->bo);
+
+    struct _cl_mem_buffer1d_image *of_buffer = (struct _cl_mem_buffer1d_image *)image;
+    of_buffer->descbuffer = buffer;
+    of_buffer->size = image_desc->image_width; /* it can be smaller than the buffer */
     cl_mem_image(image)->host_row_pitch = image_desc->image_width * bpp;
     if (cl_mem_image(image)->h == 1) cl_mem_image(image)->w = image_desc->image_width;
   }
 
-  // Now replace buffer's bo to this new bo, need to take care of sub buffer
-  // case.
-  if (image_desc->image_type == CL_MEM_OBJECT_IMAGE1D_BUFFER) replace_memory(mem_buffer, image->bo);
-  /* Now point to the right offset if buffer is a SUB_BUFFER. */
-  if (buffer->flags & CL_MEM_USE_HOST_PTR) image->host_ptr = buffer->host_ptr + offset;
+  if (buffer->flags & CL_MEM_USE_HOST_PTR) image->host_ptr = (char *)buffer->host_ptr + offset;
   cl_mem_image(image)->offset = offset;
   cl_mem_add_ref(buffer);
   cl_mem_image(image)->buffer_1d = buffer;
-  return image;
-
-error:
-  if (image) cl_mem_delete(image);
-  image = NULL;
-  *errcode_ret = err;
   return image;
 }
 
 cl_mem cl_mem_new_image(cl_context context, cl_mem_flags flags, const cl_image_format *image_format,
                         const cl_image_desc *image_desc, void *host_ptr, cl_int *errcode_ret) {
+  if (!are_flags_valid(flags, CL_MEM_ACCESS_FLAGS_UNRESTRICTED_INTEL | CL_MEM_NO_ACCESS_INTEL)) {
+    *errcode_ret = CL_INVALID_VALUE;
+    return NULL;
+  }
   switch (image_desc->image_type) {
   case CL_MEM_OBJECT_IMAGE1D:
   case CL_MEM_OBJECT_IMAGE3D:
@@ -813,7 +579,9 @@ cl_mem cl_mem_new_image(cl_context context, cl_mem_flags flags, const cl_image_f
 
 /* Tell the user that the object is gone. Only once, whoever comes first */
 static void run_destructor_callbacks(cl_mem mem) {
-  if (__atomic_exchange_n(&mem->dstr_cb_done, true, __ATOMIC_SEQ_CST)) return;
+  if (__atomic_exchange_n(&mem->dstr_cb_done, true, __ATOMIC_SEQ_CST) || list_empty(&mem->dstr_cb_head)) return;
+  /* They may free host_ptr */
+  if (mem->is_userptr) drm_intel_bo_wait_rendering(mem->bo);
   while (!list_empty(&mem->dstr_cb_head)) {
     cl_mem_dstr_cb cb = list_entry(mem->dstr_cb_head.head_node.n, _cl_mem_dstr_cb, node);
     list_node_del(&cb->node);
@@ -833,8 +601,6 @@ void cl_mem_delete_kernel_ref(cl_mem mem) {
 }
 
 void cl_mem_delete(cl_mem mem) {
-  cl_int i;
-
   if (UNLIKELY(mem == NULL)) return;
   const cl_int kernel_refs = __atomic_load_n(&mem->kernel_refs, __ATOMIC_SEQ_CST);
   const cl_int left = CL_OBJECT_DEC_REF(mem) - 1;
@@ -858,16 +624,7 @@ void cl_mem_delete(cl_mem mem) {
   }
 
   /* Someone still mapped, unmap */
-  if (mem->map_ref > 0) {
-    assert(mem->mapped_ptr);
-    for (i = 0; i < mem->mapped_ptr_sz; i++) {
-      if (mem->mapped_ptr[i].ptr != NULL) {
-        mem->map_ref--;
-        cl_mem_end_map(mem, &mem->mapped_ptr[i]);
-      }
-    }
-    assert(mem->map_ref == 0);
-  }
+  while (mem->map_ref > 0) cl_mem_end_map(mem, &mem->mapped_ptr[--mem->map_ref]);
 
   free(mem->mapped_ptr);
   free(mem->properties.list);
@@ -1314,67 +1071,46 @@ cl_mem cl_mem_new_shared_image(cl_context ctx, cl_buffer bo, const cl_image_form
   return mem;
 }
 
-static cl_int get_mapped_address(cl_mem mem) {
-  cl_int slot = -1;
-  if (!mem->mapped_ptr_sz) {
-    mem->mapped_ptr_sz = 16;
-    mem->mapped_ptr = (cl_mapped_ptr *)malloc(sizeof(cl_mapped_ptr) * mem->mapped_ptr_sz);
-    if (!mem->mapped_ptr) {
-      cl_mem_unmap_auto(mem);
-      return slot;
-    }
-    memset(mem->mapped_ptr, 0, mem->mapped_ptr_sz * sizeof(cl_mapped_ptr));
-    slot = 0;
-  } else {
-    int i = 0;
-    for (; i < mem->mapped_ptr_sz; i++) {
-      if (mem->mapped_ptr[i].ptr == NULL) {
-        slot = i;
-        break;
-      }
-    }
-    if (i == mem->mapped_ptr_sz) {
-      cl_mapped_ptr *new_ptr = (cl_mapped_ptr *)malloc(sizeof(cl_mapped_ptr) * mem->mapped_ptr_sz * 2);
-      if (!new_ptr) {
-        cl_mem_unmap_auto(mem);
-        return slot;
-      }
-      memset(new_ptr, 0, 2 * mem->mapped_ptr_sz * sizeof(cl_mapped_ptr));
-      memcpy(new_ptr, mem->mapped_ptr, mem->mapped_ptr_sz * sizeof(cl_mapped_ptr));
-      slot = mem->mapped_ptr_sz;
-      mem->mapped_ptr_sz *= 2;
-      free(mem->mapped_ptr);
-      mem->mapped_ptr = new_ptr;
-    }
-  }
+cl_int cl_mem_record_map(cl_mem mem, const cl_mapped_ptr *map) {
+  cl_int err = CL_SUCCESS;
 
-  assert(slot != -1);
-  return slot;
+  CL_OBJECT_LOCK(mem);
+  if (mem->map_ref == mem->mapped_ptr_sz) {
+    const int sz = mem->mapped_ptr_sz ? 2 * mem->mapped_ptr_sz : 4;
+    cl_mapped_ptr *more = realloc(mem->mapped_ptr, sz * sizeof(cl_mapped_ptr));
+    if (more) {
+      mem->mapped_ptr = more;
+      mem->mapped_ptr_sz = sz;
+    } else
+      err = CL_OUT_OF_HOST_MEMORY;
+  }
+  if (err == CL_SUCCESS) mem->mapped_ptr[mem->map_ref++] = *map;
+  CL_OBJECT_UNLOCK(mem);
+  return err;
 }
 
 cl_int cl_mem_record_map_mem(cl_mem mem, void *ptr, void **mem_ptr, size_t offset, size_t size) {
-  // TODO: Need to add MT safe logic.
-  *mem_ptr = NULL;
   if (mem->type == CL_MEM_SUBBUFFER_TYPE) offset += ((struct _cl_mem_buffer *)mem)->sub_offset;
-  const cl_int slot = get_mapped_address(mem);
-  if (slot == -1) return CL_OUT_OF_HOST_MEMORY;
-
   assert(!(mem->flags & CL_MEM_USE_HOST_PTR) || mem->host_ptr);
   *mem_ptr = (char *)(mem->flags & CL_MEM_USE_HOST_PTR ? mem->host_ptr : ptr) + offset;
-  mem->mapped_ptr[slot] = (cl_mapped_ptr){.ptr = *mem_ptr, .v_ptr = (char *)ptr + offset, .size = size};
-  mem->map_ref++;
-  return CL_SUCCESS;
+  return cl_mem_record_map(mem, &(cl_mapped_ptr){.ptr = *mem_ptr, .v_ptr = (char *)ptr + offset, .size = size});
 }
 
-cl_int cl_mem_record_map_image(struct _cl_mem_image *image, const cl_mapped_ptr *map) {
-  const cl_int slot = get_mapped_address(&image->base);
-  if (slot == -1) return CL_OUT_OF_HOST_MEMORY;
-  image->base.mapped_ptr[slot] = *map;
-  image->base.map_ref++;
-  return CL_SUCCESS;
+bool cl_mem_take_map(cl_mem mem, const void *ptr, cl_mapped_ptr *map) {
+  bool found = false;
+
+  CL_OBJECT_LOCK(mem);
+  for (int i = 0; i < mem->map_ref && !found; i++)
+    if (mem->mapped_ptr[i].ptr == ptr) {
+      *map = mem->mapped_ptr[i];
+      mem->mapped_ptr[i] = mem->mapped_ptr[--mem->map_ref];
+      found = true;
+    }
+  CL_OBJECT_UNLOCK(mem);
+  return found;
 }
 
-cl_int cl_mem_end_map(cl_mem mem, cl_mapped_ptr *map) {
+cl_int cl_mem_end_map(cl_mem mem, const cl_mapped_ptr *map) {
   cl_int err = CL_SUCCESS;
   if (!map->transfer)
     err = cl_mem_unmap_auto(mem);
@@ -1382,7 +1118,6 @@ cl_int cl_mem_end_map(cl_mem mem, cl_mapped_ptr *map) {
     err = cl_mem_transfer_image(cl_mem_image(mem), map->origin, map->region, map->ptr, map->row_pitch, map->slice_pitch,
                                 CL_TRUE);
   free(map->copy);
-  *map = (cl_mapped_ptr){};
   return err;
 }
 

@@ -53,111 +53,54 @@ cl_int clSetUserEventStatus(cl_event event, cl_int execution_status) {
   return err;
 }
 
+static cl_int enqueue_marker_or_barrier(cl_command_queue queue, bool is_barrier, cl_uint num_events,
+                                        const cl_event *wait_list, cl_event *event) {
+  cl_int err;
+
+  if (!CL_OBJECT_IS_COMMAND_QUEUE(queue)) return CL_INVALID_COMMAND_QUEUE;
+  err = cl_event_check_waitlist(num_events, wait_list, event, queue->ctx);
+  if (err != CL_SUCCESS) return err;
+  if (!is_barrier && event == NULL) return CL_SUCCESS; /* Nobody can wait for it */
+
+  cl_event e = cl_event_create_marker_or_barrier(queue, num_events, wait_list, is_barrier, &err);
+  if (err != CL_SUCCESS) return err;
+  const cl_int status = cl_event_is_ready(e);
+  if (status < CL_COMPLETE) {
+    cl_event_delete(e);
+    return CL_EXEC_STATUS_ERROR_FOR_EVENTS_IN_WAIT_LIST;
+  }
+  if (is_barrier) cl_command_queue_insert_barrier_event(queue, e);
+  if (status == CL_COMPLETE)
+    err = cl_event_exec(e, CL_COMPLETE, CL_FALSE);
+  else {
+    cl_event_exec(e, CL_QUEUED, CL_TRUE); /* the status and time of the queue */
+    cl_command_queue_enqueue_event(queue, e);
+  }
+  if (err == CL_SUCCESS && event)
+    *event = e;
+  else
+    cl_event_delete(e);
+  return err;
+}
+
+cl_int clEnqueueMarkerWithWaitList(cl_command_queue command_queue, cl_uint num_events_in_wait_list,
+                                   const cl_event *event_wait_list, cl_event *event) {
+  return enqueue_marker_or_barrier(command_queue, false, num_events_in_wait_list, event_wait_list, event);
+}
+
+cl_int clEnqueueBarrierWithWaitList(cl_command_queue command_queue, cl_uint num_events_in_wait_list,
+                                    const cl_event *event_wait_list, cl_event *event) {
+  return enqueue_marker_or_barrier(command_queue, true, num_events_in_wait_list, event_wait_list, event);
+}
+
 /* 1.1 API, depreciated */
 cl_int clEnqueueMarker(cl_command_queue command_queue, cl_event *event) {
   return clEnqueueMarkerWithWaitList(command_queue, 0, NULL, event);
 }
 
-cl_int clEnqueueMarkerWithWaitList(cl_command_queue command_queue, cl_uint num_events_in_wait_list,
-                                   const cl_event *event_wait_list, cl_event *event) {
-  cl_int err = CL_SUCCESS;
-  cl_event e = NULL;
-  cl_int e_status;
-
-  do {
-    if (!CL_OBJECT_IS_COMMAND_QUEUE(command_queue)) {
-      err = CL_INVALID_COMMAND_QUEUE;
-      break;
-    }
-
-    err = cl_event_check_waitlist(num_events_in_wait_list, event_wait_list, event, command_queue->ctx);
-    if (err != CL_SUCCESS) {
-      break;
-    }
-
-    if (event == NULL) { /* Create a anonymous event, it can not be waited on and useless. */
-      return CL_SUCCESS;
-    }
-
-    e = cl_event_create_marker_or_barrier(command_queue, num_events_in_wait_list, event_wait_list, CL_FALSE, &err);
-    if (err != CL_SUCCESS) {
-      return err;
-    }
-
-    e_status = cl_event_is_ready(e);
-    if (e_status < CL_COMPLETE) { // Error happend, cancel.
-      err = CL_EXEC_STATUS_ERROR_FOR_EVENTS_IN_WAIT_LIST;
-      break;
-    } else if (e_status == CL_COMPLETE) {
-      err = cl_event_exec(e, CL_COMPLETE, CL_FALSE);
-      if (err != CL_SUCCESS) {
-        break;
-      }
-    } else {
-      cl_event_exec(e, CL_QUEUED, CL_TRUE); /* the status and time of the queue */
-      cl_command_queue_enqueue_event(command_queue, e);
-    }
-  } while (0);
-
-  if (event) {
-    *event = e;
-  } else {
-    cl_event_delete(e);
-  }
-  return err;
-}
-
 /* 1.1 API, depreciated */
 cl_int clEnqueueBarrier(cl_command_queue command_queue) {
   return clEnqueueBarrierWithWaitList(command_queue, 0, NULL, NULL);
-}
-
-cl_int clEnqueueBarrierWithWaitList(cl_command_queue command_queue, cl_uint num_events_in_wait_list,
-                                    const cl_event *event_wait_list, cl_event *event) {
-  cl_int err = CL_SUCCESS;
-  cl_event e = NULL;
-  cl_int e_status;
-
-  do {
-    if (!CL_OBJECT_IS_COMMAND_QUEUE(command_queue)) {
-      err = CL_INVALID_COMMAND_QUEUE;
-      break;
-    }
-
-    err = cl_event_check_waitlist(num_events_in_wait_list, event_wait_list, event, command_queue->ctx);
-    if (err != CL_SUCCESS) {
-      break;
-    }
-
-    e = cl_event_create_marker_or_barrier(command_queue, num_events_in_wait_list, event_wait_list, CL_TRUE, &err);
-    if (err != CL_SUCCESS) {
-      break;
-    }
-
-    e_status = cl_event_is_ready(e);
-    if (e_status < CL_COMPLETE) { // Error happend, cancel.
-      err = CL_EXEC_STATUS_ERROR_FOR_EVENTS_IN_WAIT_LIST;
-      break;
-    } else if (e_status == CL_COMPLETE) {
-      cl_command_queue_insert_barrier_event(command_queue, e);
-      err = cl_event_exec(e, CL_COMPLETE, CL_FALSE);
-      if (err != CL_SUCCESS) {
-        break;
-      }
-      /* Already a completed barrier, no need to insert to queue. */
-    } else {
-      cl_command_queue_insert_barrier_event(command_queue, e);
-      cl_event_exec(e, CL_QUEUED, CL_TRUE); /* the status and time of the queue */
-      cl_command_queue_enqueue_event(command_queue, e);
-    }
-  } while (0);
-
-  if (err == CL_SUCCESS && event) {
-    *event = e;
-  } else {
-    cl_event_delete(e);
-  }
-  return err;
 }
 
 cl_int clWaitForEvents(cl_uint num_events, const cl_event *event_list) {

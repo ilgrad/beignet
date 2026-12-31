@@ -78,62 +78,25 @@ void cl_command_queue_delete(cl_command_queue queue) {
 void cl_command_queue_add_ref(cl_command_queue queue) { CL_OBJECT_INC_REF(queue); }
 
 void cl_command_queue_insert_barrier_event(cl_command_queue queue, cl_event event) {
-  cl_int i = 0;
-
   cl_event_add_ref(event);
-
-  assert(queue != NULL);
   CL_OBJECT_LOCK(queue);
-
-  if (queue->barrier_events == NULL) {
-    queue->barrier_events_size = 4;
-    queue->barrier_events = calloc(queue->barrier_events_size, sizeof(cl_event));
+  if (queue->barrier_events_num == queue->barrier_events_size) {
+    queue->barrier_events_size = queue->barrier_events_size ? 2 * queue->barrier_events_size : 4;
+    queue->barrier_events = realloc(queue->barrier_events, queue->barrier_events_size * sizeof(cl_event));
     assert(queue->barrier_events);
   }
-
-  for (i = 0; i < queue->barrier_events_num; i++) {
-    assert(queue->barrier_events[i] != event);
-  }
-
-  if (queue->barrier_events_num < queue->barrier_events_size) {
-    queue->barrier_events[queue->barrier_events_num++] = event;
-    CL_OBJECT_UNLOCK(queue);
-    return;
-  }
-
-  /* Array is full, double expand. */
-  queue->barrier_events_size *= 2;
-  queue->barrier_events = realloc(queue->barrier_events, queue->barrier_events_size * sizeof(cl_event));
-  assert(queue->barrier_events);
-
   queue->barrier_events[queue->barrier_events_num++] = event;
   CL_OBJECT_UNLOCK(queue);
-  return;
 }
 
 void cl_command_queue_remove_barrier_event(cl_command_queue queue, cl_event event) {
-  cl_int i = 0;
-  assert(queue != NULL);
+  cl_uint i = 0;
 
   CL_OBJECT_LOCK(queue);
-
-  assert(queue->barrier_events_num > 0);
-  assert(queue->barrier_events);
-
-  for (i = 0; i < queue->barrier_events_num; i++) {
-    if (queue->barrier_events[i] == event) break;
-  }
-  assert(i < queue->barrier_events_num); // Must find it.
-
-  if (i == queue->barrier_events_num - 1) { // The last one.
-    queue->barrier_events[i] = NULL;
-  } else {
-    for (; i < queue->barrier_events_num - 1; i++) { // Move forward.
-      queue->barrier_events[i] = queue->barrier_events[i + 1];
-    }
-  }
-  queue->barrier_events_num -= 1;
+  while (i < queue->barrier_events_num && queue->barrier_events[i] != event) i++;
+  assert(i < queue->barrier_events_num);
+  queue->barrier_events_num--;
+  for (; i < queue->barrier_events_num; i++) queue->barrier_events[i] = queue->barrier_events[i + 1];
   CL_OBJECT_UNLOCK(queue);
-
   cl_event_delete(event);
 }

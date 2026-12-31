@@ -27,7 +27,7 @@ cl_accelerator_intel cl_accelerator_intel_new(cl_context ctx, cl_accelerator_typ
 }
 
 void cl_accelerator_intel_delete(cl_accelerator_intel accel) {
-  if (CL_OBJECT_DEC_REF(accel) > 1) return;
+  if (accel == NULL || CL_OBJECT_DEC_REF(accel) > 1) return;
   cl_context_delete(accel->ctx);
   CL_OBJECT_DESTROY_BASE(accel);
   free(accel);

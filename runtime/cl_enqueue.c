@@ -17,7 +17,6 @@
  * Author: Rong Yang <rong.r.yang@intel.com>
  */
 
-//#include "cl_context.h"
 #include "cl_kernel.h"
 #include "cl_mem.h"
 #include "cl_image.h"
@@ -32,154 +31,52 @@
 #include <assert.h>
 #include <pthread.h>
 
-static cl_int cl_enqueue_read_buffer(enqueue_data *data, cl_int status) {
-  cl_int err = CL_SUCCESS;
-  cl_mem mem = data->mem_obj;
-
-  if (status != CL_COMPLETE) return err;
-
-  assert(mem->type == CL_MEM_BUFFER_TYPE || mem->type == CL_MEM_SUBBUFFER_TYPE);
-  struct _cl_mem_buffer *buffer = (struct _cl_mem_buffer *)mem;
-  //drm_intel_bo_get_subdata sometime is very very very slow in linux kernel, in skl and chv,
-  //and it is randomly. So temporary disable it, use map/copy/unmap to read.
-  //Should re-enable it after find root cause.
-  if (0 && !mem->is_userptr) {
-    if (drm_intel_bo_get_subdata(mem->bo, data->offset + buffer->sub_offset, data->size, data->ptr) != 0)
-      err = CL_MAP_FAILURE;
-  } else {
-    void *src_ptr = cl_mem_map_auto(mem, 0);
-    if (src_ptr == NULL)
-      err = CL_MAP_FAILURE;
-    else {
-      //sometimes, application invokes read buffer, instead of map buffer, even if userptr is enabled
-      //memcpy is not necessary for this case
-      if (data->ptr != (char *)src_ptr + data->offset + buffer->sub_offset)
-        memcpy(data->ptr, (char *)src_ptr + data->offset + buffer->sub_offset, data->size);
-      cl_mem_unmap_auto(mem);
-    }
-  }
-  return err;
+/* The address of the data of a buffer, also of a part of another one */
+static char *map_buffer(cl_mem mem, bool write) {
+  assert(!IS_IMAGE(mem));
+  char *ptr = cl_mem_map_auto(mem, write);
+  return ptr ? ptr + ((struct _cl_mem_buffer *)mem)->sub_offset : NULL;
 }
 
-static cl_int cl_enqueue_read_buffer_rect(enqueue_data *data, cl_int status) {
-  cl_int err = CL_SUCCESS;
-  void *src_ptr;
-  void *dst_ptr;
+static cl_int cl_enqueue_transfer_buffer(enqueue_data *data, cl_int status) {
+  const bool write = data->type == EnqueueWriteBuffer;
 
-  const size_t *origin = data->origin;
-  const size_t *host_origin = data->host_origin;
-  const size_t *region = data->region;
-
-  cl_mem mem = data->mem_obj;
-
-  if (status != CL_COMPLETE) return err;
-
-  assert(mem->type == CL_MEM_BUFFER_TYPE || mem->type == CL_MEM_SUBBUFFER_TYPE);
-  struct _cl_mem_buffer *buffer = (struct _cl_mem_buffer *)mem;
-
-  if (!(src_ptr = cl_mem_map_auto(mem, 0))) {
-    err = CL_MAP_FAILURE;
-    goto error;
-  }
-
-  size_t offset = origin[0] + data->row_pitch * origin[1] + data->slice_pitch * origin[2];
-  src_ptr = (char *)src_ptr + offset + buffer->sub_offset;
-
-  offset = host_origin[0] + data->host_row_pitch * host_origin[1] + data->host_slice_pitch * host_origin[2];
-  dst_ptr = (char *)data->ptr + offset;
-
-  if (data->row_pitch == region[0] && data->row_pitch == data->host_row_pitch &&
-      (region[2] == 1 || (data->slice_pitch == region[0] * region[1] && data->slice_pitch == data->host_slice_pitch))) {
-    memcpy(dst_ptr, src_ptr, region[2] == 1 ? data->row_pitch * region[1] : data->slice_pitch * region[2]);
-  } else {
-    cl_uint y, z;
-    for (z = 0; z < region[2]; z++) {
-      const char *src = src_ptr;
-      char *dst = dst_ptr;
-      for (y = 0; y < region[1]; y++) {
-        memcpy(dst, src, region[0]);
-        src += data->row_pitch;
-        dst += data->host_row_pitch;
-      }
-      src_ptr = (char *)src_ptr + data->slice_pitch;
-      dst_ptr = (char *)dst_ptr + data->host_slice_pitch;
-    }
-  }
-
-  err = cl_mem_unmap_auto(mem);
-
-error:
-  return err;
+  if (status != CL_COMPLETE) return CL_SUCCESS;
+  char *buffer = map_buffer(data->mem_obj, write);
+  if (buffer == NULL) return CL_MAP_FAILURE;
+  buffer += data->offset;
+  /* With CL_MEM_USE_HOST_PTR both can be the same memory */
+  if (buffer != data->ptr) memcpy(write ? buffer : data->ptr, write ? data->ptr : buffer, data->size);
+  return cl_mem_unmap_auto(data->mem_obj);
 }
 
-static cl_int cl_enqueue_write_buffer(enqueue_data *data, cl_int status) {
-  cl_int err = CL_SUCCESS;
-  cl_mem mem = data->mem_obj;
-  assert(mem->type == CL_MEM_BUFFER_TYPE || mem->type == CL_MEM_SUBBUFFER_TYPE);
-  struct _cl_mem_buffer *buffer = (struct _cl_mem_buffer *)mem;
+static cl_int cl_enqueue_transfer_rect(enqueue_data *data, cl_int status) {
+  const bool write = data->type == EnqueueWriteBufferRect;
+  const size_t *origin = data->origin, *host_origin = data->host_origin, *region = data->region;
+  size_t size = region[0], rows = region[1], slices = region[2];
 
-  if (status != CL_COMPLETE) return err;
+  if (status != CL_COMPLETE) return CL_SUCCESS;
+  char *buffer = map_buffer(data->mem_obj, write);
+  if (buffer == NULL) return CL_MAP_FAILURE;
+  buffer += origin[0] + data->row_pitch * origin[1] + data->slice_pitch * origin[2];
+  char *host = (char *)data->ptr + host_origin[0] + data->host_row_pitch * host_origin[1] +
+               data->host_slice_pitch * host_origin[2];
 
-  /* drm_intel_bo_subdata() is slower, up to 3 times with a new buffer */
-  void *dst_ptr = cl_mem_map_auto(mem, 1);
-  if (dst_ptr == NULL)
-    err = CL_MAP_FAILURE;
-  else {
-    memcpy((char *)dst_ptr + data->offset + buffer->sub_offset, data->const_ptr, data->size);
-    cl_mem_unmap_auto(mem);
-  }
-
-  return err;
-}
-
-static cl_int cl_enqueue_write_buffer_rect(enqueue_data *data, cl_int status) {
-  cl_int err = CL_SUCCESS;
-  void *src_ptr;
-  void *dst_ptr;
-
-  const size_t *origin = data->origin;
-  const size_t *host_origin = data->host_origin;
-  const size_t *region = data->region;
-
-  cl_mem mem = data->mem_obj;
-  assert(mem->type == CL_MEM_BUFFER_TYPE || mem->type == CL_MEM_SUBBUFFER_TYPE);
-  struct _cl_mem_buffer *buffer = (struct _cl_mem_buffer *)mem;
-
-  if (status != CL_COMPLETE) return err;
-
-  if (!(dst_ptr = cl_mem_map_auto(mem, 1))) {
-    err = CL_MAP_FAILURE;
-    goto error;
-  }
-
-  size_t offset = origin[0] + data->row_pitch * origin[1] + data->slice_pitch * origin[2];
-  dst_ptr = (char *)dst_ptr + offset + buffer->sub_offset;
-
-  offset = host_origin[0] + data->host_row_pitch * host_origin[1] + data->host_slice_pitch * host_origin[2];
-  src_ptr = (char *)data->const_ptr + offset;
-
-  if (data->row_pitch == region[0] && data->row_pitch == data->host_row_pitch &&
-      (region[2] == 1 || (data->slice_pitch == region[0] * region[1] && data->slice_pitch == data->host_slice_pitch))) {
-    memcpy(dst_ptr, src_ptr, region[2] == 1 ? data->row_pitch * region[1] : data->slice_pitch * region[2]);
-  } else {
-    cl_uint y, z;
-    for (z = 0; z < region[2]; z++) {
-      const char *src = src_ptr;
-      char *dst = dst_ptr;
-      for (y = 0; y < region[1]; y++) {
-        memcpy(dst, src, region[0]);
-        src += data->host_row_pitch;
-        dst += data->row_pitch;
-      }
-      src_ptr = (char *)src_ptr + data->host_slice_pitch;
-      dst_ptr = (char *)dst_ptr + data->slice_pitch;
+  if (size == data->row_pitch && size == data->host_row_pitch) { /* no gaps */
+    size *= rows;
+    rows = 1;
+    if (size == data->slice_pitch && size == data->host_slice_pitch) {
+      size *= slices;
+      slices = 1;
     }
   }
-
-  err = cl_mem_unmap_auto(mem);
-
-error:
-  return err;
+  for (size_t z = 0; z < slices; z++)
+    for (size_t y = 0; y < rows; y++) {
+      char *in_buffer = buffer + z * data->slice_pitch + y * data->row_pitch;
+      char *in_host = host + z * data->host_slice_pitch + y * data->host_row_pitch;
+      memcpy(write ? in_buffer : in_host, write ? in_host : in_buffer, size);
+    }
+  return cl_mem_unmap_auto(data->mem_obj);
 }
 
 static cl_int cl_enqueue_transfer_image(enqueue_data *data, cl_int status) {
@@ -194,30 +91,16 @@ error:
 }
 
 static cl_int cl_enqueue_map_buffer(enqueue_data *data, cl_int status) {
-  void *ptr = NULL;
-  cl_int err = CL_SUCCESS;
   cl_mem mem = data->mem_obj;
-  assert(mem->type == CL_MEM_BUFFER_TYPE || mem->type == CL_MEM_SUBBUFFER_TYPE);
-  struct _cl_mem_buffer *buffer = (struct _cl_mem_buffer *)mem;
 
-  if (status == CL_SUBMITTED) {
-    if (!(data->ptr = cl_mem_get_address(mem))) err = CL_MAP_FAILURE;
-  } else if (status == CL_COMPLETE) {
-    ptr = cl_mem_map_auto(mem, data->write_map);
-    if (ptr == NULL) {
-      err = CL_MAP_FAILURE;
-      return err;
-    }
-    data->ptr = ptr;
-
-    if ((mem->flags & CL_MEM_USE_HOST_PTR) && !mem->is_userptr) {
-      assert(mem->host_ptr);
-      ptr = (char *)ptr + data->offset + buffer->sub_offset;
-      memcpy(mem->host_ptr + data->offset + buffer->sub_offset, ptr, data->size);
-    }
+  if (status != CL_COMPLETE) return CL_SUCCESS;
+  const char *ptr = map_buffer(mem, data->write_map);
+  if (ptr == NULL) return CL_MAP_FAILURE;
+  if (mem->flags & CL_MEM_USE_HOST_PTR && !mem->is_userptr) {
+    const size_t offset = data->offset + ((struct _cl_mem_buffer *)mem)->sub_offset;
+    memcpy((char *)mem->host_ptr + offset, ptr + data->offset, data->size);
   }
-
-  return err;
+  return CL_SUCCESS;
 }
 
 static cl_int cl_enqueue_map_image(enqueue_data *data, cl_int status) {
@@ -235,76 +118,30 @@ error:
 }
 
 static cl_int cl_enqueue_unmap_mem_object(enqueue_data *data, cl_int status) {
-  cl_int err = CL_SUCCESS;
-  int i;
-  void *mapped_ptr = data->ptr;
-  cl_mem memobj = data->mem_obj;
+  cl_mem mem = data->mem_obj;
+  cl_mapped_ptr map;
 
-  if (status != CL_COMPLETE) return err;
-
-  assert(memobj->mapped_ptr_sz >= memobj->map_ref);
-  INVALID_VALUE_IF(!mapped_ptr);
-  for (i = 0; i < memobj->mapped_ptr_sz && memobj->mapped_ptr[i].ptr != mapped_ptr; i++);
-  /* can not find a mapped address? */
-  INVALID_VALUE_IF(i == memobj->mapped_ptr_sz);
-
-  cl_mapped_ptr *map = &memobj->mapped_ptr[i];
-  if (!IS_IMAGE(memobj) && memobj->flags & CL_MEM_USE_HOST_PTR) {
-    assert(mapped_ptr >= memobj->host_ptr && mapped_ptr + map->size <= memobj->host_ptr + memobj->size);
-    /* Sync the data. */
-    if (!memobj->is_userptr) memcpy(map->v_ptr, mapped_ptr, map->size);
-  }
-  err = cl_mem_end_map(memobj, map);
-  memobj->map_ref--;
-
-  /* shrink the mapped slot. */
-  if (memobj->mapped_ptr_sz / 2 > memobj->map_ref) {
-    int j = 0;
-    cl_mapped_ptr *new_ptr = (cl_mapped_ptr *)malloc(sizeof(cl_mapped_ptr) * (memobj->mapped_ptr_sz / 2));
-    if (!new_ptr) {
-      /* Just do nothing. */
-      goto error;
-    }
-    memset(new_ptr, 0, (memobj->mapped_ptr_sz / 2) * sizeof(cl_mapped_ptr));
-
-    for (i = 0; i < memobj->mapped_ptr_sz; i++) {
-      if (memobj->mapped_ptr[i].ptr) {
-        new_ptr[j] = memobj->mapped_ptr[i];
-        j++;
-        assert(j < memobj->mapped_ptr_sz / 2);
-      }
-    }
-    memobj->mapped_ptr_sz = memobj->mapped_ptr_sz / 2;
-    free(memobj->mapped_ptr);
-    memobj->mapped_ptr = new_ptr;
-  }
-
-error:
-  return err;
+  if (status != CL_COMPLETE) return CL_SUCCESS;
+  if (!cl_mem_take_map(mem, data->ptr, &map)) return CL_INVALID_VALUE;
+  if (!IS_IMAGE(mem) && mem->flags & CL_MEM_USE_HOST_PTR && !mem->is_userptr) memcpy(map.v_ptr, map.ptr, map.size);
+  return cl_mem_end_map(mem, &map);
 }
 
 static cl_int cl_enqueue_native_kernel(enqueue_data *data, cl_int status) {
   cl_int err = CL_SUCCESS;
-  cl_uint num_mem_objects = (cl_uint)data->offset;
-  const cl_mem *mem_list = data->mem_list;
-  const void **args_mem_loc = (const void **)data->const_ptr;
-  cl_uint i;
+  size_t mapped = 0;
 
-  if (status != CL_COMPLETE) return err;
-
-  for (i = 0; i < num_mem_objects; ++i) {
-    const cl_mem buffer = mem_list[i];
-    CHECK_MEM(buffer);
-
-    *((void **)args_mem_loc[i]) = cl_mem_map_auto(buffer, 0);
+  if (status != CL_COMPLETE) return CL_SUCCESS;
+  for (; mapped < data->size; mapped++) {
+    void *ptr = map_buffer(data->mem_list[mapped], true);
+    if (ptr == NULL) {
+      err = CL_MAP_FAILURE;
+      break;
+    }
+    *data->mem_loc[mapped] = ptr;
   }
-  data->user_func(data->ptr);
-
-  for (i = 0; i < num_mem_objects; ++i) {
-    cl_mem_unmap_auto(mem_list[i]);
-  }
-
-error:
+  if (err == CL_SUCCESS) data->user_func(data->ptr);
+  for (size_t i = 0; i < mapped; i++) cl_mem_unmap_auto(data->mem_list[i]);
   return err;
 }
 
@@ -319,23 +156,37 @@ static cl_int cl_enqueue_ndrange(enqueue_data *data, cl_int status) {
   return CL_SUCCESS;
 }
 
+void cl_enqueue_set_mem(enqueue_data *data, enqueue_type type, cl_mem mem) {
+  cl_mem_add_ref(mem);
+  data->type = type;
+  data->mem_obj = mem;
+}
+
+void cl_enqueue_release_mem(enqueue_data *data) {
+  cl_mem_delete(data->mem_obj);
+  data->mem_obj = NULL;
+  for (size_t i = 0; data->mem_list && i < data->size; i++) cl_mem_delete(data->mem_list[i]);
+  free(data->mem_list);
+  data->mem_list = NULL;
+}
+
 void cl_enqueue_delete(enqueue_data *data) {
+  cl_enqueue_release_mem(data);
   cl_gpgpu_delete(data->gpgpu);
   data->gpgpu = NULL;
   if (data->type == EnqueueNativeKernel) {
-    free((void *)data->mem_list);
     free(data->ptr);
-    free((void *)data->const_ptr);
+    free(data->mem_loc);
   }
 }
 
 cl_int cl_enqueue_handle(enqueue_data *data, cl_int status) {
   switch (data->type) {
   case EnqueueReturnSuccesss: return CL_SUCCESS;
-  case EnqueueReadBuffer: return cl_enqueue_read_buffer(data, status);
-  case EnqueueReadBufferRect: return cl_enqueue_read_buffer_rect(data, status);
-  case EnqueueWriteBuffer: return cl_enqueue_write_buffer(data, status);
-  case EnqueueWriteBufferRect: return cl_enqueue_write_buffer_rect(data, status);
+  case EnqueueReadBuffer:
+  case EnqueueWriteBuffer: return cl_enqueue_transfer_buffer(data, status);
+  case EnqueueReadBufferRect:
+  case EnqueueWriteBufferRect: return cl_enqueue_transfer_rect(data, status);
   case EnqueueReadImage:
   case EnqueueWriteImage: return cl_enqueue_transfer_image(data, status);
   case EnqueueMapBuffer: return cl_enqueue_map_buffer(data, status);
@@ -352,4 +203,57 @@ cl_int cl_enqueue_handle(enqueue_data *data, cl_int status) {
   case EnqueueNativeKernel: return cl_enqueue_native_kernel(data, status);
   default: return CL_SUCCESS;
   }
+}
+
+/* The end of every enqueue function: the program gets the event if it wants it and nothing went wrong */
+static cl_int finish_enqueue(cl_event e, cl_int err, cl_event *event) {
+  if (err == CL_SUCCESS && event)
+    *event = e;
+  else
+    cl_event_delete(e);
+  return err;
+}
+
+cl_int cl_enqueue_new_event(cl_command_queue queue, cl_command_type type, bool blocking, cl_uint num_events,
+                            const cl_event *wait_list, cl_event *event, cl_event *e) {
+  cl_int err = cl_event_check_waitlist(num_events, wait_list, event, queue->ctx);
+
+  if (err != CL_SUCCESS) return err;
+  *e = cl_event_create(queue->ctx, queue, num_events, wait_list, type, &err);
+  if (err != CL_SUCCESS) return err;
+  if (blocking) {
+    err = cl_event_wait_for_event_ready(*e);
+    if (err == CL_SUCCESS) err = cl_command_queue_wait_flush(queue);
+  }
+  if (err == CL_SUCCESS && cl_event_is_ready(*e) < CL_COMPLETE) err = CL_EXEC_STATUS_ERROR_FOR_EVENTS_IN_WAIT_LIST;
+  if (err != CL_SUCCESS) {
+    cl_event_delete(*e);
+    *e = NULL;
+  }
+  return err;
+}
+
+static bool can_run_now(cl_event e) {
+  return cl_command_queue_allow_bypass_submit(e->queue) && cl_event_is_ready(e) == CL_COMPLETE;
+}
+
+cl_int cl_enqueue_later(cl_event e, bool blocking, cl_event *event) {
+  cl_int err = cl_event_exec(e, CL_QUEUED, CL_FALSE);
+  if (err == CL_SUCCESS) {
+    cl_command_queue_enqueue_event(e->queue, e);
+    if (blocking) err = cl_event_wait_for_events_list(1, &e);
+  }
+  return finish_enqueue(e, err, event);
+}
+
+cl_int cl_enqueue_on_host(cl_event e, bool blocking, cl_event *event) {
+  if (can_run_now(e)) return finish_enqueue(e, cl_event_exec(e, CL_COMPLETE, CL_FALSE), event);
+  return cl_enqueue_later(e, blocking, event);
+}
+
+cl_int cl_enqueue_on_gpu(cl_event e, cl_int err, cl_event *event) {
+  if (err == CL_SUCCESS) err = cl_event_exec(e, can_run_now(e) ? CL_SUBMITTED : CL_QUEUED, CL_FALSE);
+  /* The thread of the queue waits for the end */
+  if (err == CL_SUCCESS) cl_command_queue_enqueue_event(e->queue, e);
+  return finish_enqueue(e, err, event);
 }

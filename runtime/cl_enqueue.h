@@ -44,8 +44,7 @@ typedef enum {
   EnqueueBarrier,
   EnqueueFillBuffer,
   EnqueueFillImage,
-  EnqueueMigrateMemObj,
-  EnqueueInvalid
+  EnqueueMigrateMemObj
 } enqueue_type;
 
 typedef struct _enqueue_data {
@@ -61,18 +60,32 @@ typedef struct _enqueue_data {
   size_t slice_pitch;        /* Slice pitch */
   size_t host_row_pitch;     /* Host row pitch, used in read/write buffer rect */
   size_t host_slice_pitch;   /* Host slice pitch, used in read/write buffer rect */
-  const void *const_ptr;     /* Const ptr for memory read */
-  void *ptr;                 /* Ptr for write and return value */
-  const cl_mem *mem_list;    /* mem_list of clEnqueueNativeKernel */
+  void *ptr;                 /* Memory of the program */
+  cl_mem *mem_list;          /* The size objects of clEnqueueNativeKernel */
+  void ***mem_loc;           /* Where their addresses belong in the arguments at ptr */
   cl_bool direct_map;        /* The program gets the address of the image itself */
   cl_bool discard;           /* The program does not need the old pixels */
-  uint8_t write_map;         /* Indicate if the clEnqueueMapBuffer is write enable */
+  cl_bool write_map;         /* The program may change the mapped memory */
   void (*user_func)(void *); /* pointer to a host-callable user function */
   cl_gpgpu gpgpu;
 } enqueue_data;
 
 /* Do real enqueue commands */
 extern cl_int cl_enqueue_handle(enqueue_data *data, cl_int status);
+/* The command does not need its memory objects any more */
+extern void cl_enqueue_release_mem(enqueue_data *data);
 extern void cl_enqueue_delete(enqueue_data *data);
+/* Keep the object until the command is done, the program may release it before */
+extern void cl_enqueue_set_mem(enqueue_data *data, enqueue_type type, cl_mem mem);
+
+/* Check the wait list and make the event of a command. A blocking one also waits here for the commands before it */
+extern cl_int cl_enqueue_new_event(cl_command_queue queue, cl_command_type type, bool blocking, cl_uint num_events,
+                                   const cl_event *wait_list, cl_event *event, cl_event *e);
+/* Leave the command to the thread of the queue. This and the next two give the event to the program or delete it */
+extern cl_int cl_enqueue_later(cl_event e, bool blocking, cl_event *event);
+/* The processor does the work, here and now if nothing is before it */
+extern cl_int cl_enqueue_on_host(cl_event e, bool blocking, cl_event *event);
+/* The GPU does the work. "err" is the result of its preparation */
+extern cl_int cl_enqueue_on_gpu(cl_event e, cl_int err, cl_event *event);
 
 #endif /* __CL_ENQUEUE_H__ */

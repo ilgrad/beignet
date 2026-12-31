@@ -115,43 +115,21 @@ cl_mem clCreateImage(cl_context context, cl_mem_flags flags, const cl_image_form
   CHECK_CONTEXT(context);
   /* A kernel cannot both read and write an image */
   INVALID_VALUE_IF(flags & CL_MEM_KERNEL_READ_AND_WRITE);
-  if (image_format == NULL) {
+  if (image_format == NULL || image_format->image_channel_order < CL_R ||
+      (image_format->image_channel_order > CL_sBGRA && image_format->image_channel_order != CL_NV12_INTEL) ||
+      image_format->image_channel_data_type < CL_SNORM_INT8 || image_format->image_channel_data_type > CL_FLOAT) {
     err = CL_INVALID_IMAGE_FORMAT_DESCRIPTOR;
     goto error;
   }
-  if (image_format->image_channel_order < CL_R ||
-      (image_format->image_channel_order > CL_sBGRA && image_format->image_channel_order != CL_NV12_INTEL)) {
-    err = CL_INVALID_IMAGE_FORMAT_DESCRIPTOR;
-    goto error;
-  }
-  if (image_format->image_channel_data_type < CL_SNORM_INT8 || image_format->image_channel_data_type > CL_FLOAT) {
-    err = CL_INVALID_IMAGE_FORMAT_DESCRIPTOR;
-    goto error;
-  }
-
-  if (image_desc == NULL) {
-    err = CL_INVALID_IMAGE_DESCRIPTOR;
-    goto error;
-  }
-  if (image_desc->image_type <= CL_MEM_OBJECT_BUFFER || image_desc->image_type > CL_MEM_OBJECT_IMAGE1D_BUFFER) {
-    err = CL_INVALID_IMAGE_DESCRIPTOR;
-    goto error;
-  }
-  /* buffer refers to a valid buffer memory object if image_type is
-     CL_MEM_OBJECT_IMAGE1D_BUFFER or CL_MEM_OBJECT_IMAGE2D. Otherwise it must be NULL. */
-  if (image_desc->image_type != CL_MEM_OBJECT_IMAGE1D_BUFFER && image_desc->image_type != CL_MEM_OBJECT_IMAGE2D &&
-      image_desc->buffer) {
-    err = CL_INVALID_IMAGE_DESCRIPTOR;
-    goto error;
-  }
-  if (image_desc->num_mip_levels || image_desc->num_samples) {
-    err = CL_INVALID_IMAGE_DESCRIPTOR;
-    goto error;
-  }
-
-  if (image_format->image_channel_order == CL_NV12_INTEL &&
-      (image_format->image_channel_data_type != CL_UNORM_INT8 || image_desc->image_width % 4 ||
-       image_desc->image_height % 4)) {
+  if (image_desc == NULL || image_desc->image_type <= CL_MEM_OBJECT_BUFFER ||
+      image_desc->image_type > CL_MEM_OBJECT_IMAGE1D_BUFFER || image_desc->num_mip_levels || image_desc->num_samples ||
+      /* Only these two can use the memory of another object */
+      (image_desc->mem_object &&
+       (!CL_OBJECT_IS_MEM(image_desc->mem_object) ||
+        (image_desc->image_type != CL_MEM_OBJECT_IMAGE1D_BUFFER && image_desc->image_type != CL_MEM_OBJECT_IMAGE2D))) ||
+      (image_format->image_channel_order == CL_NV12_INTEL &&
+       (image_format->image_channel_data_type != CL_UNORM_INT8 || image_desc->image_width % 4 ||
+        image_desc->image_height % 4))) {
     err = CL_INVALID_IMAGE_DESCRIPTOR;
     goto error;
   }
@@ -365,19 +343,20 @@ error:
   return err;
 }
 
+/* The arguments that clBuildProgram(), clCompileProgram() and clLinkProgram() have in common */
+static cl_int check_build_target(cl_uint num_devices, const cl_device_id *device_list, bool has_notify,
+                                 const void *user_data) {
+  if (num_devices > 1 || (num_devices == 0) != (device_list == NULL) || (!has_notify && user_data != NULL))
+    return CL_INVALID_VALUE;
+  return num_devices ? cl_devices_list_check(num_devices, device_list) : CL_SUCCESS;
+}
+
 cl_int clBuildProgram(cl_program program, cl_uint num_devices, const cl_device_id *device_list, const char *options,
                       void(CL_CALLBACK *pfn_notify)(cl_program, void *), void *user_data) {
   cl_int err = CL_SUCCESS;
   CHECK_PROGRAM(program);
-  INVALID_VALUE_IF(num_devices > 1);
-  INVALID_VALUE_IF(num_devices == 0 && device_list != NULL);
-  INVALID_VALUE_IF(num_devices != 0 && device_list == NULL);
-  INVALID_VALUE_IF(pfn_notify == 0 && user_data != NULL);
-
-  if (num_devices != 0) {
-    err = cl_devices_list_check(num_devices, device_list);
-    if (err != CL_SUCCESS) goto error;
-  }
+  err = check_build_target(num_devices, device_list, pfn_notify != NULL, user_data);
+  if (err != CL_SUCCESS) goto error;
 
   err = cl_program_build(program, options);
   if (pfn_notify) pfn_notify(program, user_data);
@@ -391,17 +370,11 @@ cl_int clCompileProgram(cl_program program, cl_uint num_devices, const cl_device
                         void(CL_CALLBACK *pfn_notify)(cl_program, void *), void *user_data) {
   cl_int err = CL_SUCCESS;
   CHECK_PROGRAM(program);
-  INVALID_VALUE_IF(num_devices > 1);
-  INVALID_VALUE_IF(num_devices == 0 && device_list != NULL);
-  INVALID_VALUE_IF(num_devices != 0 && device_list == NULL);
-  INVALID_VALUE_IF(pfn_notify == 0 && user_data != NULL);
-  INVALID_VALUE_IF(num_input_headers == 0 && input_headers != NULL);
-  INVALID_VALUE_IF(num_input_headers != 0 && input_headers == NULL);
-
-  if (num_devices != 0) {
-    err = cl_devices_list_check(num_devices, device_list);
-    if (err != CL_SUCCESS) goto error;
-  }
+  err = check_build_target(num_devices, device_list, pfn_notify != NULL, user_data);
+  if (err != CL_SUCCESS) goto error;
+  INVALID_VALUE_IF((num_input_headers == 0) != (input_headers == NULL));
+  INVALID_VALUE_IF((num_input_headers == 0) != (header_include_names == NULL));
+  for (cl_uint i = 0; i < num_input_headers; i++) CHECK_PROGRAM(input_headers[i]);
 
   err = cl_program_compile(program, num_input_headers, input_headers, header_include_names, options);
   if (pfn_notify) pfn_notify(program, user_data);
@@ -417,13 +390,10 @@ cl_program clLinkProgram(cl_context context, cl_uint num_devices, const cl_devic
   cl_int err = CL_SUCCESS;
   cl_program program = NULL;
   CHECK_CONTEXT(context);
-  INVALID_VALUE_IF(num_devices > 1);
-  INVALID_VALUE_IF(num_devices == 0 && device_list != NULL);
-  INVALID_VALUE_IF(num_devices != 0 && device_list == NULL);
-  INVALID_VALUE_IF(pfn_notify == 0 && user_data != NULL);
-  INVALID_VALUE_IF(num_input_programs == 0 && input_programs != NULL);
-  INVALID_VALUE_IF(num_input_programs != 0 && input_programs == NULL);
-  INVALID_VALUE_IF(num_input_programs == 0 && input_programs == NULL);
+  err = check_build_target(num_devices, device_list, pfn_notify != NULL, user_data);
+  if (err != CL_SUCCESS) goto error;
+  INVALID_VALUE_IF(num_input_programs == 0 || input_programs == NULL);
+  for (cl_uint i = 0; i < num_input_programs; i++) CHECK_PROGRAM(input_programs[i]);
 
   program = cl_program_link(context, num_input_programs, input_programs, options, &err);
 

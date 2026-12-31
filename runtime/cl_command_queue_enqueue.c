@@ -136,10 +136,7 @@ static void *worker_thread_function(void *Arg) {
 }
 
 void cl_command_queue_notify(cl_command_queue queue) {
-  if (CL_OBJECT_GET_REF(queue) < 1) {
-    return;
-  }
-
+  /* The program may have released the queue already, but its thread still waits for the last commands */
   assert(queue && (((cl_base_object)queue)->magic == CL_OBJECT_COMMAND_QUEUE_MAGIC));
   CL_OBJECT_LOCK(queue);
   queue->worker.cookie++;
@@ -213,7 +210,7 @@ cl_event *cl_command_queue_record_in_queue_events(cl_command_queue queue, cl_uin
   list_node *pos;
   cl_command_queue_enqueue_worker worker = &queue->worker;
   cl_event *enqueued_list = NULL;
-  int i;
+  cl_uint i;
   cl_event tmp_e = NULL;
 
   list_for_each (pos, &worker->enqueued_events) {
@@ -262,7 +259,7 @@ cl_int cl_command_queue_wait_flush(cl_command_queue queue) {
   cl_event *enqueued_list = NULL;
   cl_event *stuck = NULL;
   cl_uint enqueued_num = 0, stuck_num = 0;
-  int i;
+  cl_uint i;
 
   CL_OBJECT_LOCK(queue);
 
@@ -317,7 +314,7 @@ cl_int cl_command_queue_wait_finish(cl_command_queue queue) {
   cl_command_queue_enqueue_worker worker = &queue->worker;
   cl_event *enqueued_list = NULL;
   cl_uint enqueued_num = 0;
-  int i;
+  cl_uint i;
 
   CL_OBJECT_LOCK(queue);
 

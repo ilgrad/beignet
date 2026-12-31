@@ -36,6 +36,7 @@ void cl_kernel_delete(cl_kernel k) {
   free(k->args);
   free(k->curbe);
   free(k->images);
+  cl_accelerator_intel_delete(k->accel);
   if (k->ref_its_program) cl_program_delete(k->program);
   CL_OBJECT_DESTROY_BASE(k);
   free(k);
@@ -102,6 +103,7 @@ cl_kernel cl_kernel_clone(cl_kernel from) {
   memcpy(k->curbe, from->curbe, k->curbe_sz);
   memcpy(k->samplers, from->samplers, sizeof(k->samplers));
   k->accel = from->accel;
+  if (k->accel) CL_OBJECT_INC_REF(k->accel);
   return k;
 }
 
@@ -131,6 +133,8 @@ cl_int cl_kernel_set_arg(cl_kernel k, cl_uint index, size_t size, const void *va
     if (value == NULL) return CL_INVALID_ARG_VALUE;
     const cl_accelerator_intel accel = *(const cl_accelerator_intel *)value;
     if (!CL_OBJECT_IS_ACCELERATOR_INTEL(accel)) return CL_INVALID_ACCELERATOR_INTEL;
+    CL_OBJECT_INC_REF(accel);
+    cl_accelerator_intel_delete(k->accel);
     k->accel = accel;
     set_value(k, index, &accel->desc.me, arg_size);
     arg->is_set = true;
@@ -146,6 +150,7 @@ cl_int cl_kernel_set_arg(cl_kernel k, cl_uint index, size_t size, const void *va
 
   case GBE_ARG_LOCAL_PTR:
     if (value != NULL) return CL_INVALID_ARG_VALUE;
+    if (size == 0) return CL_INVALID_ARG_SIZE;
     arg->local_sz = size;
     break;
 

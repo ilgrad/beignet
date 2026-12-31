@@ -379,6 +379,8 @@ cl_int cl_program_compile(cl_program p, cl_uint num_headers, const cl_program *h
     return CL_SUCCESS;
   }
 
+  for (cl_uint i = 0; i < num_headers; i++)
+    if (headers[i]->source == NULL || header_names[i] == NULL) return CL_INVALID_VALUE;
   err = start_build(p, options, CL_INVALID_COMPILER_OPTIONS);
   if (err != CL_SUCCESS) return err;
   if (mkdtemp(dir) == NULL) return CL_OUT_OF_RESOURCES;

@@ -175,7 +175,6 @@ cl_event cl_event_create(cl_context ctx, cl_command_queue queue, cl_uint num_eve
   cl_event *depend_events = NULL;
   cl_int err = CL_SUCCESS;
   cl_uint total_events = 0;
-  int i;
 
   assert(ctx);
 
@@ -206,7 +205,7 @@ cl_event cl_event_create(cl_context ctx, cl_command_queue queue, cl_uint num_eve
       }
 
       /* Add all the barrier events as depend events. */
-      for (i = 0; i < queue->barrier_events_num; i++) {
+      for (cl_uint i = 0; i < queue->barrier_events_num; i++) {
         assert(CL_EVENT_IS_BARRIER(queue->barrier_events[i]));
         cl_event_add_ref(queue->barrier_events[i]);
         depend_events[num_events + i] = queue->barrier_events[i];
@@ -214,7 +213,7 @@ cl_event cl_event_create(cl_context ctx, cl_command_queue queue, cl_uint num_eve
 
       CL_OBJECT_UNLOCK(queue);
 
-      for (i = 0; i < num_events; i++) {
+      for (cl_uint i = 0; i < num_events; i++) {
         assert(event_list && event_list[i]);
         assert(event_list[i]->ctx == ctx);
         assert(CL_OBJECT_IS_EVENT(event_list[i]));
@@ -235,7 +234,7 @@ cl_event cl_event_create(cl_context ctx, cl_command_queue queue, cl_uint num_eve
 
   if (err != CL_SUCCESS) {
     if (depend_events) {
-      for (i = 0; i < total_events; i++) {
+      for (cl_uint i = 0; i < total_events; i++) {
         cl_event_delete(depend_events[i]);
       }
       free(depend_events);
@@ -395,11 +394,10 @@ cl_int cl_event_wait_for_event_ready(const cl_event event) {
 }
 
 cl_int cl_event_wait_for_events_list(cl_uint num_events, const cl_event *event_list) {
-  int i;
   cl_event e;
   cl_int ret = CL_SUCCESS;
 
-  for (i = 0; i < num_events; i++) {
+  for (cl_uint i = 0; i < num_events; i++) {
     e = event_list[i];
     assert(e);
     assert(CL_OBJECT_IS_EVENT(e));
@@ -422,48 +420,15 @@ cl_int cl_event_wait_for_events_list(cl_uint num_events, const cl_event *event_l
 
 cl_int cl_event_check_waitlist(cl_uint num_events_in_wait_list, const cl_event *event_wait_list, cl_event *event,
                                cl_context ctx) {
-  cl_int err = CL_SUCCESS;
-  cl_int i;
+  if ((event_wait_list == NULL) != (num_events_in_wait_list == 0)) return CL_INVALID_EVENT_WAIT_LIST;
 
-  do {
-    /* check the event_wait_list and num_events_in_wait_list */
-    if ((event_wait_list == NULL) && (num_events_in_wait_list > 0)) {
-      err = CL_INVALID_EVENT_WAIT_LIST;
-      break;
-    }
-
-    if ((event_wait_list != NULL) && (num_events_in_wait_list == 0)) {
-      err = CL_INVALID_EVENT_WAIT_LIST;
-      break;
-    }
-
-    /* check the event and context */
-    for (i = 0; i < num_events_in_wait_list; i++) {
-      if (!CL_OBJECT_IS_EVENT(event_wait_list[i])) {
-        err = CL_INVALID_EVENT_WAIT_LIST;
-        break;
-      }
-
-      if (event == event_wait_list + i) { /* Pointer of element of the wait list */
-        err = CL_INVALID_EVENT_WAIT_LIST;
-        break;
-      }
-
-      /* check all belong to same context. */
-      if (ctx == NULL) {
-        ctx = event_wait_list[i]->ctx;
-      }
-      if (event_wait_list[i]->ctx != ctx) {
-        err = CL_INVALID_CONTEXT;
-        break;
-      }
-    }
-
-    if (err != CL_SUCCESS) break;
-
-  } while (0);
-
-  return err;
+  for (cl_uint i = 0; i < num_events_in_wait_list; i++) {
+    /* The new event must not replace an element of the wait list */
+    if (!CL_OBJECT_IS_EVENT(event_wait_list[i]) || event == event_wait_list + i) return CL_INVALID_EVENT_WAIT_LIST;
+    if (ctx == NULL) ctx = event_wait_list[i]->ctx;
+    if (event_wait_list[i]->ctx != ctx) return CL_INVALID_CONTEXT;
+  }
+  return CL_SUCCESS;
 }
 
 /* When we call this function, all the events it depends
@@ -485,7 +450,8 @@ cl_uint cl_event_exec(cl_event event, cl_int exec_to_status, cl_bool ignore_depe
   depend_status = cl_event_is_ready(event);
   assert(depend_status <= CL_COMPLETE || ignore_depends || exec_to_status == CL_QUEUED);
   if (depend_status < CL_COMPLETE) { // Error happend, cancel exec.
-    ret = cl_event_set_status(event, depend_status);
+    cl_enqueue_release_mem(&event->exec_data);
+    cl_event_set_status(event, depend_status);
     cl_event_delete_depslist(event);
     return depend_status;
   }
@@ -504,6 +470,7 @@ cl_uint cl_event_exec(cl_event event, cl_int exec_to_status, cl_bool ignore_depe
     if (s == CL_COMPLETE)
       for (size_t i = 0; i < event->part_n && ret == CL_SUCCESS; i++) ret = cl_event_get_status(event->parts[i]);
 
+    if (ret != CL_SUCCESS || s == CL_COMPLETE) cl_enqueue_release_mem(&event->exec_data);
     if (ret != CL_SUCCESS) {
       assert(ret < 0);
       DEBUGP("Exec event %p error, type is %d, error status is %d", event, event->event_type, ret);
@@ -528,11 +495,10 @@ cl_uint cl_event_exec(cl_event event, cl_int exec_to_status, cl_bool ignore_depe
 
 /* 0 means ready, >0 means not ready, <0 means error. */
 cl_int cl_event_is_ready(cl_event event) {
-  int i;
   int status;
   int ret_status = CL_COMPLETE;
 
-  for (i = 0; i < event->depend_event_num; i++) {
+  for (cl_uint i = 0; i < event->depend_event_num; i++) {
     status = cl_event_get_status(event->depend_events[i]);
 
     if (status > CL_COMPLETE) { // Find some not ready, just OK

@@ -68,7 +68,7 @@ typedef struct _cl_mem {
   void *host_ptr;            /* Pointer of the host mem specified by CL_MEM_ALLOC_HOST_PTR, CL_MEM_USE_HOST_PTR */
   cl_mapped_ptr *mapped_ptr; /* Store the mapped addresses and size by caller. */
   int mapped_ptr_sz;         /* The array size of mapped_ptr. */
-  int map_ref;               /* The mapped count. */
+  int map_ref;               /* The mapped count, so many entries of mapped_ptr are used. */
   uint8_t mapped_gtt;        /* This object has mapped gtt, for unmap. */
   list_head dstr_cb_head;    /* All destroy callbacks. */
   bool dstr_cb_done;
@@ -248,9 +248,11 @@ extern cl_mem cl_mem_new_shared_image(cl_context, cl_buffer bo, const cl_image_f
                                       size_t row_pitch, size_t offset, cl_int *err);
 
 extern cl_int cl_mem_record_map_mem(cl_mem mem, void *ptr, void **mem_ptr, size_t offset, size_t size);
-extern cl_int cl_mem_record_map_image(struct _cl_mem_image *, const cl_mapped_ptr *);
+extern cl_int cl_mem_record_map(cl_mem mem, const cl_mapped_ptr *map);
+/* Find a mapping by the address that the program has and remove it from the list. False if there is none */
+extern bool cl_mem_take_map(cl_mem mem, const void *ptr, cl_mapped_ptr *map);
 /* Release a mapping, write the pixels back if there is a copy of them */
-extern cl_int cl_mem_end_map(cl_mem mem, cl_mapped_ptr *map);
+extern cl_int cl_mem_end_map(cl_mem mem, const cl_mapped_ptr *map);
 
 /* For the arguments of kernels */
 extern void cl_mem_add_kernel_ref(cl_mem);
