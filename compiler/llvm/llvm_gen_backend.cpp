@@ -2493,10 +2493,15 @@ void GenWriter::emitCondBrInst(CondBrInst &I) {
   GBE_ASSERT(labelMap.find(taken) != labelMap.end());
   const ir::LabelIndex index = labelMap[taken];
   const ir::Register reg = this->getRegister(condition);
+  BasicBlock *bb = I.getParent();
+  // The labels are in the order of the blocks
+  if (std::next(Function::iterator(bb)) == Function::iterator(taken) && labelMap[nonTaken] > index) {
+    ctx.BRA(labelMap[nonTaken], reg, true);
+    return;
+  }
   ctx.BRA(index, reg);
 
   // If non-taken target is the next block, there is nothing to do
-  BasicBlock *bb = I.getParent();
   if (std::next(Function::iterator(bb)) == Function::iterator(nonTaken)) return;
 
   // This is slightly more complicated here. We need to issue one more

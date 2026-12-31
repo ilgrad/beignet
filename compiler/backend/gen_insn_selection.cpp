@@ -560,7 +560,9 @@ public:
   /*! ENDIF indexed instruction */
   void ENDIF(Reg src, ir::LabelIndex jip, ir::LabelIndex endifLabel = ir::LabelIndex(0));
   /*! WHILE indexed instruction */
-  void WHILE(Reg src, ir::LabelIndex jip);
+  /*! "place" is the label of this instruction for BREAK, or 0 */
+  void WHILE(Reg src, ir::LabelIndex jip, ir::LabelIndex place);
+  void BREAK(Reg src, ir::LabelIndex loopEnd);
   /*! Compare instructions */
   void CMP(uint32_t conditional, Reg src0, Reg src1, Reg dst = GenRegister::null());
   /*! Select instruction with embedded comparison */
@@ -1163,10 +1165,17 @@ void Selection::Opaque::ENDIF(Reg src, ir::LabelIndex jip, ir::LabelIndex endifL
   insn->index = this->block->endifLabel.value();
 }
 
-void Selection::Opaque::WHILE(Reg src, ir::LabelIndex jip) {
+void Selection::Opaque::WHILE(Reg src, ir::LabelIndex jip, ir::LabelIndex place) {
   SelectionInstruction *insn = this->appendInsn(SEL_OP_WHILE, 0, 1);
   insn->src(0) = src;
   insn->index = jip.value();
+  insn->index1 = place.value();
+}
+
+void Selection::Opaque::BREAK(Reg src, ir::LabelIndex loopEnd) {
+  SelectionInstruction *insn = this->appendInsn(SEL_OP_BREAK, 0, 1);
+  insn->src(0) = src;
+  insn->index = insn->index1 = loopEnd.value();
 }
 
 void Selection::Opaque::CMP(uint32_t conditional, Reg src0, Reg src1, Reg dst) {
@@ -1941,7 +1950,8 @@ uint32_t Selection::Opaque::buildBasicBlockDAG(const ir::BasicBlock &bb) {
         // oprand other than BRA/SEL.
         if (getRegisterFamily(reg) == FAMILY_BOOL) {
           if ((insn.getOpcode() != OP_BRA &&
-               (!OCL_OPTIMIZE_BRANCH_FLAG || (insn.getOpcode() != OP_IF && insn.getOpcode() != OP_WHILE)) &&
+               (!OCL_OPTIMIZE_BRANCH_FLAG ||
+                (insn.getOpcode() != OP_IF && insn.getOpcode() != OP_WHILE && insn.getOpcode() != OP_BREAK)) &&
                (insn.getOpcode() != OP_SEL || (insn.getOpcode() == OP_SEL && srcID != 0))) ||
               (isScalarReg(reg)))
             child->computeBool = true;
@@ -4558,11 +4568,15 @@ DECL_PATTERN(LabelInstruction) {
     const GenRegister src0 = sel.getBlockIP();
     const GenRegister src1 = sel.getLabelImmReg(label);
     const uint32_t simdWidth = sel.ctx.getSimdWidth();
+    const LabelIndex loopLabel = insn.getParent()->loopLabel;
     GBE_ASSERTM(label < sel.ctx.getMaxLabel(),
                 "We reached the maximum label number which is reserved for barrier handling");
     sel.LABEL(label);
 
-    if (!insn.getParent()->needIf) return true;
+    if (!insn.getParent()->needIf) {
+      if (loopLabel != 0) sel.LABEL(loopLabel);
+      return true;
+    }
 
     // Do not emit any code for the "returning" block. There is no need for it
     if (insn.getParent() == &sel.ctx.getFunction().getBottomBlock()) return true;
@@ -4647,6 +4661,7 @@ DECL_PATTERN(LabelInstruction) {
         sel.IF(GenRegister::immd(0), sel.block->endifLabel, sel.block->endifLabel);
       sel.pop();
     }
+    if (loopLabel != 0) sel.LABEL(loopLabel);
 
     return true;
   }
@@ -5058,7 +5073,9 @@ public:
       sel.curr.physicalFlag = 0;
       sel.curr.flagIndex = pred.value();
       sel.curr.predicate = GEN_PREDICATE_NORMAL;
+      sel.curr.inversePredicate = insn.getInversePredicated();
       sel.setBlockIP(ip, dst.value());
+      sel.curr.inversePredicate = 0;
       sel.curr.predicate = GEN_PREDICATE_NONE;
       if (!sel.block->hasBarrier) sel.ENDIF(GenRegister::immd(0), nextLabel);
       sel.block->endifOffset = -1;
@@ -5102,6 +5119,7 @@ public:
     GBE_ASSERT(bb.getNextBlock() != NULL);
 
     if (insn.isPredicated() == true) {
+      GBE_ASSERT(!insn.getInversePredicated());
       const Register pred = insn.getPredicateIndex();
 
       // Update the PcIPs for all the branches. Just put the IPs of the next
@@ -5203,7 +5221,7 @@ public:
     } else if (opcode == OP_ELSE) {
       const LabelIndex label = insn.getLabelIndex();
       sel.ELSE(GenRegister::immd(0), label, insn.getParent()->thisElseLabel);
-    } else if (opcode == OP_WHILE) {
+    } else if (opcode == OP_WHILE || opcode == OP_BREAK) {
       const Register pred = insn.getPredicateIndex();
       const LabelIndex jip = insn.getLabelIndex();
       sel.push();
@@ -5213,7 +5231,10 @@ public:
       sel.curr.externFlag = !OCL_OPTIMIZE_BRANCH_FLAG || !this->inFlag(sel, dag, pred);
       sel.curr.inversePredicate = insn.getInversePredicated();
       sel.curr.predicate = GEN_PREDICATE_NORMAL;
-      sel.WHILE(GenRegister::immd(0), jip);
+      if (opcode == OP_WHILE)
+        sel.WHILE(GenRegister::immd(0), jip, insn.getParent()->whileLabel);
+      else
+        sel.BREAK(GenRegister::immd(0), jip);
       sel.curr.inversePredicate = 0;
       sel.pop();
     } else

@@ -787,6 +787,7 @@ ALU2_BRA(IF)
 ALU2_BRA(ELSE)
 ALU2_BRA(ENDIF)
 ALU2_BRA(WHILE)
+ALU2_BRA(BREAK)
 
 bool GenEncoder::jumpOutOfRange(uint32_t insnID, int32_t distance) {
   if (distance > -32769 && distance < 32768) return false;
@@ -804,7 +805,7 @@ void GenEncoder::patchJMPI(uint32_t insnID, int32_t jip, int32_t uip) {
   GBE_ASSERT(insnID < this->store.size());
   GBE_ASSERT(insn.header.opcode == GEN_OPCODE_JMPI || insn.header.opcode == GEN_OPCODE_ENDIF ||
              insn.header.opcode == GEN_OPCODE_IF || insn.header.opcode == GEN_OPCODE_WHILE ||
-             insn.header.opcode == GEN_OPCODE_ELSE);
+             insn.header.opcode == GEN_OPCODE_ELSE || insn.header.opcode == GEN_OPCODE_BREAK);
 
   if (insn.header.opcode == GEN_OPCODE_WHILE) {
     // if this WHILE instruction jump back to an ELSE instruction,

@@ -142,6 +142,8 @@ public:
   void ENDIF(GenRegister src);
   /*! WHILE indexed instruction */
   void WHILE(GenRegister src);
+  /*! Leave the loop */
+  void BREAK(GenRegister src);
   /*! Compare instructions */
   void CMP(uint32_t conditional, GenRegister src0, GenRegister src1, GenRegister dst = GenRegister::null());
   virtual bool needToSplitCmpBySrcType(GenEncoder *p, GenRegister src0, GenRegister src1);

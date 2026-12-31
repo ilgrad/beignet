@@ -144,9 +144,10 @@ public:
      * else node into all the basic blocks belong to 'then' part while the liveout is
      * calculated in structural_analysis.cpp:calculateNecessaryLiveout(); */
   std::set<Register> liveout;
-  /* selfLoop's label.
-     * */
+  /* The place of the WHILE at the end of this block, 0 if the loop has no BREAK */
   LabelIndex whileLabel;
+  /* The target of the WHILE instructions that jump back to this block, behind its IF. 0: no loop starts here */
+  LabelIndex loopLabel;
 
 private:
   friend class Function; //!< Owns the basic blocks

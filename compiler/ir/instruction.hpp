@@ -755,8 +755,8 @@ Instruction ATOMIC(AtomicOps opcode, Type, Register dst, AddressSpace space, Reg
                    Register);
 /*! bra labelIndex */
 Instruction BRA(LabelIndex labelIndex);
-/*! (pred) bra labelIndex */
-Instruction BRA(LabelIndex labelIndex, Register pred);
+/*! (pred) bra labelIndex. With "inv_pred" the lanes without the condition jump, only to a later block */
+Instruction BRA(LabelIndex labelIndex, Register pred, bool inv_pred = false);
 /*! (pred) if labelIndex */
 Instruction IF(LabelIndex labelIndex, Register pred, bool inv_pred = true);
 /*! else labelIndex */
@@ -765,6 +765,8 @@ Instruction ELSE(LabelIndex labelIndex);
 Instruction ENDIF(LabelIndex labelIndex);
 /*! (pred) while labelIndex */
 Instruction WHILE(LabelIndex labelIndex, Register pred);
+/*! (pred) break labelIndex, the label of the WHILE */
+Instruction BREAK(LabelIndex labelIndex, Register pred, bool inv_pred);
 /*! ret */
 Instruction RET(void);
 /*! load.type.space {dst1,...,dst_valueNum} offset value, {bti} */

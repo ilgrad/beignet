@@ -359,7 +359,7 @@ public:
 class ALIGNED_INSTRUCTION BranchInstruction : public BasePolicy, public NDstPolicy<BranchInstruction, 0> {
 public:
   INLINE BranchInstruction(Opcode op, LabelIndex labelIndex, Register predicate, bool inv_pred = false) {
-    GBE_ASSERT(op == OP_BRA || op == OP_IF || op == OP_WHILE);
+    GBE_ASSERT(op == OP_BRA || op == OP_IF || op == OP_WHILE || op == OP_BREAK);
     this->opcode = op;
     this->predicate = predicate;
     this->labelIndex = labelIndex;
@@ -1498,7 +1498,7 @@ INLINE void LabelInstruction::out(std::ostream &out, const Function &fn) const {
 
 INLINE void BranchInstruction::out(std::ostream &out, const Function &fn) const {
   this->outOpcode(out);
-  if (opcode == OP_IF && inversePredicate) out << " !";
+  if (hasPredicate && inversePredicate) out << " !";
   if (hasPredicate) out << "<%" << this->getSrc(fn, 0) << ">";
   if (hasLabel) out << " -> label$" << labelIndex;
 }
@@ -2115,8 +2115,8 @@ Instruction ATOMIC(AtomicOps atomicOp, Type type, Register dst, AddressSpace spa
 
 // BRA
 Instruction BRA(LabelIndex labelIndex) { return internal::BranchInstruction(OP_BRA, labelIndex).convert(); }
-Instruction BRA(LabelIndex labelIndex, Register pred) {
-  return internal::BranchInstruction(OP_BRA, labelIndex, pred).convert();
+Instruction BRA(LabelIndex labelIndex, Register pred, bool inv_pred) {
+  return internal::BranchInstruction(OP_BRA, labelIndex, pred, inv_pred).convert();
 }
 
 // IF
@@ -2132,6 +2132,11 @@ Instruction ENDIF(LabelIndex labelIndex) { return internal::BranchInstruction(OP
 // WHILE
 Instruction WHILE(LabelIndex labelIndex, Register pred) {
   return internal::BranchInstruction(OP_WHILE, labelIndex, pred).convert();
+}
+
+// BREAK
+Instruction BREAK(LabelIndex labelIndex, Register pred, bool inv_pred) {
+  return internal::BranchInstruction(OP_BREAK, labelIndex, pred, inv_pred).convert();
 }
 
 // RET

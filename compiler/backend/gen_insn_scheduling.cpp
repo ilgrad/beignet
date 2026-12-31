@@ -582,8 +582,9 @@ int32_t SelectionScheduler::buildDAG(SelectionBlock &bb) {
     ScheduleDAGNode *node = tracker.insnNodes[insnID];
     if (node->insn.isBranch() || node->insn.isLabel() || node->insn.opcode == SEL_OP_EOT ||
         node->insn.opcode == SEL_OP_IF || node->insn.opcode == SEL_OP_ELSE || node->insn.opcode == SEL_OP_ENDIF ||
-        node->insn.opcode == SEL_OP_WHILE || node->insn.opcode == SEL_OP_READ_ARF ||
-        node->insn.opcode == SEL_OP_BARRIER || node->insn.opcode == SEL_OP_WORKGROUP_OP)
+        node->insn.opcode == SEL_OP_WHILE || node->insn.opcode == SEL_OP_BREAK ||
+        node->insn.opcode == SEL_OP_READ_ARF || node->insn.opcode == SEL_OP_BARRIER ||
+        node->insn.opcode == SEL_OP_WORKGROUP_OP)
       barriers.push_back(insnID);
   }
   for (size_t i = 0; i < barriers.size(); ++i)

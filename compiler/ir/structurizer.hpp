@@ -147,6 +147,7 @@ private:
 /* Self loop Block*/
 class SelfLoopBlock : public Block {
 public:
+  std::vector<BasicBlock *> breaks; //!< Blocks that end with a jump out of the loop, without the last one
   SelfLoopBlock(Block *block) : Block(SelfLoopType, InitChildren(block)) {}
   virtual ~SelfLoopBlock() {}
   virtual BasicBlock *getEntry() { return (*(children.begin()))->getEntry(); }
@@ -186,12 +187,13 @@ private:
   void replace(Block *mergedBB, BlockSets serialSets);
   int loopPatternMatch(Block *block);
   Block *mergeLoopBlock(BlockList &loopSets);
+  int breakLoopPatternMatch(Block *header);
   int ifPatternMatch(Block *block);
   int patternMatch(Block *block);
   void collectInsnNum(Block *block, const BasicBlock *bb);
 
 private:
-  void handleSelfLoopBlock(Block *loopblock, LabelIndex &whileLabel);
+  void handleSelfLoopBlock(SelfLoopBlock *loopblock);
   void markNeedIf(Block *block, bool status);
   void markNeedEndif(Block *block, bool status);
   void markStructuredBlocks(Block *block, bool status);

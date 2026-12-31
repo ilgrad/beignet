@@ -268,18 +268,20 @@ void GenContext::emitUnaryInstruction(const SelectionInstruction &insn) {
     insertJumpPos(insn);
     p->ENDIF(src);
     break;
-  case SEL_OP_IF: {
+  case SEL_OP_IF:
+  case SEL_OP_BREAK: {
     const ir::LabelIndex label0(insn.index), label1(insn.index1);
     const LabelPair labelPair(label0, label1);
     const GenRegister src = ra->genReg(insn.src(0));
     this->branchPos3.push_back(std::make_pair(labelPair, p->store.size()));
-    p->IF(src);
+    insn.opcode == SEL_OP_IF ? p->IF(src) : p->BREAK(src);
   } break;
   case SEL_OP_ELSE: {
     insertJumpPos(insn);
     p->ELSE(src);
   } break;
   case SEL_OP_WHILE: {
+    if (insn.index1) this->labelPos.insert(std::make_pair(ir::LabelIndex(insn.index1), p->store.size()));
     insertJumpPos(insn);
     p->WHILE(src);
   } break;

@@ -114,7 +114,7 @@ void Function::sortLabels(void) {
 
     // Insert the patched branch instruction
     if (bra.isPredicated() == true) {
-      const Instruction newBra = BRA(newIndex, bra.getPredicateIndex());
+      const Instruction newBra = BRA(newIndex, bra.getPredicateIndex(), bra.getInversePredicated());
       newBra.replace(&insn);
     } else {
       const Instruction newBra = BRA(newIndex);
@@ -327,7 +327,7 @@ std::ostream &operator<<(std::ostream &out, const Function &fn) {
 BasicBlock::BasicBlock(Function &fn)
     : needEndif(true), needIf(true), endifLabel(0), matchingEndifLabel(0), matchingElseLabel(0), thisElseLabel(0),
       belongToStructure(false), isStructureExit(false), isLoopExit(false), hasExtraBra(false),
-      matchingStructureEntry(NULL), fn(fn) {
+      matchingStructureEntry(NULL), whileLabel(0), loopLabel(0), fn(fn) {
   this->nextBlock = this->prevBlock = NULL;
 }
 

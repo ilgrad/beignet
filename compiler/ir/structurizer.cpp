@@ -30,7 +30,7 @@ CFGStructurizer::~CFGStructurizer() {
   }
 }
 
-void CFGStructurizer::handleSelfLoopBlock(Block *loopblock, LabelIndex &whileLabel) {
+void CFGStructurizer::handleSelfLoopBlock(SelfLoopBlock *loopblock) {
   //BlockList::iterator child_iter = (*it)->children.begin();
   BasicBlock *pbb = loopblock->getExit();
   GBE_ASSERT(pbb->isLoopExit);
@@ -43,16 +43,24 @@ void CFGStructurizer::handleSelfLoopBlock(Block *loopblock, LabelIndex &whileLab
     std::cout << "WARNING:" << "endless loop detected!" << std::endl;
     return;
   }
+  GBE_ASSERT(!pinsn->getInversePredicated());
   Register reg = pinsn->getPredicateIndex();
   /* since this block is an while block, so we remove the BRA instruction at the bottom of the exit BB of 'block',
      * and insert WHILE instead
      */
-  whileLabel = pinsn->getLabelIndex();
-  Instruction insn = WHILE(whileLabel, reg);
+  BasicBlock *header = loopblock->getEntry();
+  if (header->loopLabel == 0) header->loopLabel = fn->newLabel();
+  Instruction insn = WHILE(header->loopLabel, reg);
   Instruction *p_new_insn = pbb->getParent().insnPool.create(insn);
   pbb->insertAt(it, *p_new_insn);
-  pbb->whileLabel = whileLabel;
   it->remove();
+
+  if (!loopblock->breaks.empty()) pbb->whileLabel = fn->newLabel();
+  for (BasicBlock *bb : loopblock->breaks) {
+    auto *jump = static_cast<BranchInstruction *>(bb->getLastInstruction());
+    const Instruction leave = BREAK(pbb->whileLabel, jump->getPredicateIndex(), jump->getInversePredicated());
+    leave.replace(jump);
+  }
 }
 
 /* recursive mark the bbs' variable needEndif*/
@@ -108,7 +116,7 @@ void CFGStructurizer::handleIfBlock(Block *block, LabelIndex &matchingEndifLabel
      * and insert IF instead
      */
   it->remove();
-  Instruction insn = IF(matchingElseLabel, reg, block->inversePredicate);
+  Instruction insn = IF(matchingElseLabel, reg, block->inversePredicate != pinsn->getInversePredicated());
   Instruction *p_new_insn = pbb->getParent().insnPool.create(insn);
   pbb->append(*p_new_insn);
   pbb->matchingEndifLabel = matchingEndifLabel;
@@ -319,8 +327,7 @@ void CFGStructurizer::handleStructuredBlocks() {
       } break;
 
       case SelfLoopType: {
-        LabelIndex whilelabel;
-        handleSelfLoopBlock(*it, whilelabel);
+        handleSelfLoopBlock(static_cast<SelfLoopBlock *>(*it));
       } break;
 
       default: break;
@@ -698,16 +705,16 @@ int CFGStructurizer::loopPatternMatch(Block *block) {
     }
   }
 
-  if (loopBBs.empty()) return 0;
+  if (loopBBs.empty()) return breakLoopPatternMatch(block);
 
   if (loopSets.size() == 1) {
     //self loop header should have a successor to itself, check this before merged.
     Block *lblock = *loopSets.begin();
-    if (lblock->successors().find(lblock) == lblock->successors().end()) return 0;
+    if (lblock->successors().find(lblock) == lblock->successors().end()) return breakLoopPatternMatch(block);
   }
 
   Block *mergedBB = mergeLoopBlock(loopBBs);
-  if (mergedBB == NULL) return 0;
+  if (mergedBB == NULL) return breakLoopPatternMatch(block);
 
   cfgUpdate(mergedBB, loopSets);
   replace(mergedBB, loopSets);
@@ -715,6 +722,40 @@ int CFGStructurizer::loopPatternMatch(Block *block) {
   if (OCL_OUTPUT_STRUCTURIZE) printOrderedBlocks();
   ++numLoopPatternMatch;
   if (loopSets.find(blocks_entry) != loopSets.end()) blocks_entry = mergedBB;
+  return 1;
+}
+
+/*! Match blocks in a row that all end with the choice to go on or to leave the loop, always to the block behind it:
+ *  while (a) { ...; if (b) break; ... } */
+int CFGStructurizer::breakLoopPatternMatch(Block *header) {
+  BlockList body;
+  BlockSets blocksOfLoop;
+  Block *exit = NULL;
+  for (Block *block = header;; block = block->fallthrough()) {
+    if (block->succ_size() != 2 || block->hasBarrier() || (block != header && block->pred_size() != 1)) return 0;
+    auto *jump = static_cast<BranchInstruction *>(block->getExit()->getLastInstruction());
+    if (jump->getOpcode() != OP_BRA || !jump->isPredicated()) return 0;
+    const bool isLast = block->successors().contains(header);
+    Block *next = isLast ? header : block->fallthrough();
+    if (!block->successors().contains(next)) return 0;
+    Block *leave = *block->succ_begin() == next ? *std::next(block->succ_begin()) : *block->succ_begin();
+    if (exit == NULL) exit = leave;
+    if (leave != exit || leave == header) return 0;
+    body.push_back(block);
+    blocksOfLoop.insert(block);
+    if (isLast) break;
+  }
+  if (body.size() == 1 || body.back()->fallthrough() != exit) return 0;
+
+  BlockList serial = {mergeSerialBlock(body)};
+  auto *loop = static_cast<SelfLoopBlock *>(mergeLoopBlock(serial));
+  for (Block *block : body)
+    if (block != body.back()) loop->breaks.push_back(block->getExit());
+  cfgUpdate(loop, blocksOfLoop);
+  replace(loop, blocksOfLoop);
+  if (OCL_OUTPUT_STRUCTURIZE) printOrderedBlocks();
+  ++numLoopPatternMatch;
+  if (blocksOfLoop.contains(blocks_entry)) blocks_entry = loop;
   return 1;
 }
 
