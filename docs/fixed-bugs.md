@@ -85,6 +85,7 @@ rows compare the LLVM 14 version. Its image checks are fewer because a failed co
 | Vectors and compiler | Reads and writes at constant offsets could go to a wrong place | The step that removes copies took the constant 48 for the register with the number 48 |
 | Vectors and compiler | The same program could give different code each time | The order of some steps depended on memory addresses |
 | Vectors and compiler | The short names of `intel_sub_group_*` functions did not exist | A misspelled word |
+| Vectors and compiler | The compiler never came to an end for loops with `copysign(x, constant)` | An optimization of LLVM 23 repeats the same change for ever |
 | Math | Comparisons with NaN were wrong, seen in `frexp` | `FCMP_UEQ` was lowered incorrectly |
 | Math | `frexp`, `cbrt`, `pow`, `nextafter` failed for denormal numbers | LLVM did not know that the hardware flushes them to zero |
 | Math | `clamp` with a NaN was wrong | Minimum and maximum were taken in the wrong order |

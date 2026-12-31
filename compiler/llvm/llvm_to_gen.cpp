@@ -53,6 +53,31 @@ using namespace llvm;
 
 BVAR(OCL_OUTPUT_LLVM_PASSES, false); // the module after each step
 
+/*! InstCombine of LLVM 23 never ends if a loop variable is a "copysign" with a known sign: it sets the sign to the same
+ *  constant again and again. LLVM 24 looks at the old one first. */
+struct FoldCopysignPass : OptionalPassInfoMixin<FoldCopysignPass> {
+  PreservedAnalyses run(Function &function, FunctionAnalysisManager &) {
+    bool changed = false;
+    for (Instruction &insn : make_early_inc_range(instructions(function))) {
+      auto *call = dyn_cast<IntrinsicInst>(&insn);
+      if (!call || call->getIntrinsicID() != Intrinsic::copysign) continue;
+      const auto negative =
+          computeKnownFPSignBit(call->getArgOperand(1), SimplifyQuery(function.getDataLayout(), call));
+      if (!negative) continue;
+      IRBuilder<> builder(call);
+      Value *value = builder.CreateUnaryIntrinsic(Intrinsic::fabs, call->getArgOperand(0), call);
+      if (*negative) value = builder.CreateFNegFMF(value, call);
+      call->replaceAllUsesWith(value);
+      call->eraseFromParent();
+      changed = true;
+    }
+    if (!changed) return PreservedAnalyses::all();
+    PreservedAnalyses preserved;
+    preserved.preserveSet<CFGAnalyses>();
+    return preserved;
+  }
+};
+
 /* LLVM 17 dropped the old pass manager for optimizations, but still runs
    * legacy passes. The standard optimizations go through PassRunner::opt, the
    * passes of this backend through PassRunner::legacy. */
@@ -73,6 +98,11 @@ public:
     ModuleAnalysisManager MAM;
     PassBuilder PB = makePassBuilder(mod.getContext());
     FAM.registerPass([&] { return TargetLibraryAnalysis(libraryInfo); });
+    PB.registerPipelineParsingCallback([](StringRef name, FunctionPassManager &FPM, auto) {
+      const bool known = name == "fold-copysign";
+      if (known) FPM.addPass(FoldCopysignPass());
+      return known;
+    });
     PB.registerModuleAnalyses(MAM);
     PB.registerCGSCCAnalyses(CGAM);
     PB.registerFunctionAnalyses(FAM);
@@ -115,7 +145,7 @@ private:
   TargetLibraryInfoImpl libraryInfo;
 };
 
-static const char *instcombine = "instcombine<no-verify-fixpoint>";
+static const char *instcombine = "fold-copysign,instcombine<no-verify-fixpoint>";
 
 /*! A read of an image needs no test of a sampler that is a constant */
 static void foldConstantSamplers(Function &samplerToInt) {
