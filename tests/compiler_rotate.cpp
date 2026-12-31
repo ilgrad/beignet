@@ -34,3 +34,19 @@ void compiler_rotate(void) {
 }
 
 MAKE_UTEST_FROM_FUNCTION(compiler_rotate)
+
+/* LLVM turns the rotation of a single bit into a reversal of all bits of a type with 2 to 32 bits */
+static void compiler_rotate_bit(void) {
+  const uint32_t n = 16;
+  OCL_CREATE_KERNEL_FROM_FILE("compiler_rotate", "compiler_rotate_bit");
+  OCL_CREATE_BUFFER(buf[0], 0, n * 32 * sizeof(uint32_t), NULL);
+  OCL_SET_ARG(0, sizeof(cl_mem), &buf[0]);
+  globals[0] = n;
+  locals[0] = n;
+  OCL_NDRANGE(1);
+  OCL_MAP_BUFFER(0);
+  for (uint32_t i = 0; i < n * 32; ++i) OCL_ASSERT(((uint32_t *)buf_data[0])[i] == (i / 32 & 1) << (i & 31));
+  OCL_UNMAP_BUFFER(0);
+}
+
+MAKE_UTEST_FROM_FUNCTION(compiler_rotate_bit)

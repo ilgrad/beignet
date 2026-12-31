@@ -61,6 +61,7 @@ rows compare the LLVM 14 version. Its image checks are fewer because a failed co
 | Integers | `hadd`, `rhadd`, `abs`, `abs_diff`, `mad_hi`, `mul_hi`, `clz`, `ctz` failed at the edges of their range | Overflow in their own steps, undefined upper halves |
 | Integers | `mul_hi`, `mad_hi`, `convert_float` of `long` were wrong inside branches | Only half of the lanes were computed |
 | Integers | `mul_hi` and `mad_hi` of `ulong` were too small by 2^32 for some large numbers | The carry of the third addition was dropped |
+| Integers | The rotation of a single bit gave 0 | LLVM makes a reversal of 5 bits from it; the driver only knew widths like 8, 16, 32 |
 | Integers | `mul24`, `mad24` were wrong if the product overflows | They were computed as signed numbers, which must not overflow in C |
 | Integers | `0x80000000` was taken for zero, signs were lost | Negations moved into operations that read them differently |
 | Integers | A 64-bit product with a constant like `0x500000004` was wrong | Only its low half was tested for a power of two |

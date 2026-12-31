@@ -276,7 +276,7 @@ class LowerUnaryOps : public FunctionPass {
     if (Ty->isVectorTy()) return true;
     // scalar i32 ctpop/ctlz/cttz and i8/i16 ctlz/cttz are native
     if (II->getIntrinsicID() == Intrinsic::ctpop) return w != 32;
-    return w == 64;
+    return w != 32 && w != 16 && w != 8;
   }
   /* Test the bits of a float against the classes in "test" */
   static Value *lowerFPClass(IRBuilder<> &B, Value *x, FPClassTest test) {
@@ -443,13 +443,15 @@ class LowerUnaryOps : public FunctionPass {
                             B.CreateSelect(lt, Constant::getAllOnesValue(Ty), Constant::getNullValue(Ty)));
     }
     case Intrinsic::bitreverse: {
-      Type *Ty = a->getType();
-      const unsigned w = Ty->getScalarSizeInBits();
+      // LLVM also makes other widths, like 5 for the rotation of a single bit
+      const unsigned narrow = a->getType()->getScalarSizeInBits(), w = PowerOf2Ceil(narrow);
+      Type *Ty = a->getType()->getWithNewBitWidth(w);
+      a = B.CreateZExt(a, Ty);
       for (unsigned step = 1; step < w; step *= 2) {
         Constant *mask = ConstantInt::get(Ty, APInt::getSplat(w, APInt::getLowBitsSet(2 * step, step)));
         a = B.CreateOr(B.CreateAnd(B.CreateLShr(a, step), mask), B.CreateShl(B.CreateAnd(a, mask), step));
       }
-      return a;
+      return B.CreateTrunc(B.CreateLShr(a, w - narrow), II->getType());
     }
     case Intrinsic::vector_reduce_add:
     case Intrinsic::vector_reduce_mul:
