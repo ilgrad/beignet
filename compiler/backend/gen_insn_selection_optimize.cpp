@@ -583,8 +583,170 @@ void SelDoublePackOpt::removeUnused() {
   for (SelectionInstruction *insn : unused) bb.insnList.erase(insn);
 }
 
+/* Bytes and words of a 32-bit value are used where they are, without a copy into a register of their own:
+ *
+ *   UNPACK_BYTE a, b, c, d <- x              MOV y:F <- x.1<32,8,4>:UB
+ *   MOV y:F <- b                      ==>
+ *
+ * PACK_BYTE converts its first two sources itself. The hardware can not write the results of a conversion to the
+ * other two bytes. */
+class SelBytePackOpt : public SelOptimizer {
+public:
+  SelBytePackOpt(const GenContext &ctx, const ir::Liveness::LiveOut &liveout, SelectionBlock &bb)
+      : SelOptimizer(ctx), bb(bb), liveout(liveout) {}
+  virtual void run();
+
+private:
+  /*! The same value in another register */
+  struct Value {
+    GenRegister dst, src;
+    GenInstructionState state;
+  };
+  typedef map<ir::Register, Value> Values;
+  static bool isWholeRegister(const GenRegister &reg) {
+    return reg.file == GEN_GENERAL_REGISTER_FILE && !reg.physical && !reg.subphysical && !reg.quarter &&
+           !reg.negation && !reg.absolute && reg.address_mode == GEN_ADDRESS_DIRECT;
+  }
+  static const Value *find(const Values &values, const SelectionInstruction &insn, const GenRegister &reg);
+  static void forget(Values &values, ir::Register reg);
+  void add(const SelectionInstruction &insn, const GenRegister &dst, const GenRegister &src);
+  void replace(const SelectionInstruction &insn, GenRegister &reg);
+  void convertInPack(SelectionInstruction &insn);
+  void removeUnused();
+  SelectionBlock &bb;
+  const ir::Liveness::LiveOut &liveout;
+  Values parts;     //!< copies of bytes and words
+  Values converted; //!< 32-bit registers with a converted value in their lowest bytes
+  set<ir::Register> replaced;
+};
+
+const SelBytePackOpt::Value *SelBytePackOpt::find(const Values &values, const SelectionInstruction &insn,
+                                                  const GenRegister &reg) {
+  if (reg.file != GEN_GENERAL_REGISTER_FILE || reg.physical) return nullptr;
+  const auto it = values.find(reg.reg());
+  if (it == values.end()) return nullptr;
+  const GenInstructionState &state = it->second.state;
+  if (state.execWidth != insn.state.execWidth || state.quarterControl != insn.state.quarterControl) return nullptr;
+  if (insn.state.noMask && !state.noMask) return nullptr; // reads lanes that were not written
+  return &it->second;
+}
+
+void SelBytePackOpt::forget(Values &values, ir::Register reg) {
+  for (auto it = values.begin(); it != values.end();)
+    if (it->second.dst.reg() == reg || it->second.src.reg() == reg)
+      it = values.erase(it);
+    else
+      ++it;
+}
+
+void SelBytePackOpt::add(const SelectionInstruction &insn, const GenRegister &dst, const GenRegister &src) {
+  if (!isWholeRegister(dst) || src.file != GEN_GENERAL_REGISTER_FILE || src.physical || src.quarter || src.negation ||
+      src.absolute || src.reg() == dst.reg() || insn.state.predicate != GEN_PREDICATE_NONE || insn.state.modFlag)
+    return;
+  const uint32_t size = typeSize(dst.type);
+  if (size < 4 && size == typeSize(src.type) && (dst.type == src.type || !insn.state.saturate))
+    parts[dst.reg()] = {dst, src, insn.state};
+  else if (dst.type == GEN_TYPE_UB && dst.hstride == GEN_HORIZONTAL_STRIDE_4 && src.type == GEN_TYPE_F &&
+           isWholeRegister(src))
+    converted[dst.reg()] = {dst, src, insn.state};
+}
+
+void SelBytePackOpt::replace(const SelectionInstruction &insn, GenRegister &reg) {
+  const Value *value = find(parts, insn, reg);
+  if (!value || reg.subphysical || reg.quarter || reg.hstride != value->dst.hstride ||
+      typeSize(reg.type) != typeSize(value->dst.type))
+    return;
+  GenRegister part = value->src;
+  part.type = reg.type;
+  part.negation = reg.negation;
+  part.absolute = reg.absolute;
+  replaced.insert(reg.reg());
+  reg = part;
+}
+
+void SelBytePackOpt::convertInPack(SelectionInstruction &insn) {
+  if (insn.extra.elem != 4 || insn.state.saturate) return;
+  const Value *values[2] = {};
+  for (uint32_t i = 0; i < 2 && i < insn.srcNum; ++i) {
+    const GenRegister &src = insn.src(i);
+    if (src.subphysical && src.nr * GEN_REG_SIZE + src.subnr != 0) continue;
+    if (src.type == GEN_TYPE_UB && src.hstride == GEN_HORIZONTAL_STRIDE_4) values[i] = find(converted, insn, src);
+  }
+  // One flag for all sources. It does not change those that are bytes already.
+  if (values[0] && values[1] && values[0]->state.saturate != values[1]->state.saturate) values[1] = nullptr;
+  for (uint32_t i = 0; i < 2; ++i)
+    if (values[i]) {
+      replaced.insert(insn.src(i).reg());
+      insn.src(i) = values[i]->src;
+      insn.state.saturate = values[i]->state.saturate;
+    }
+}
+
+void SelBytePackOpt::run() {
+  for (SelectionInstruction &insn : bb.insnList) {
+    switch (insn.opcode) {
+    case SEL_OP_MOV:
+      if (typeSize(insn.dst(0).type) <= 4) replace(insn, insn.src(0));
+      break;
+    case SEL_OP_PACK_BYTE:
+      for (uint32_t i = 0; i < insn.srcNum; ++i) replace(insn, insn.src(i));
+      convertInPack(insn);
+      break;
+    case SEL_OP_LABEL: // other lanes are active after these
+    case SEL_OP_ELSE:
+    case SEL_OP_ENDIF:
+      parts.clear();
+      converted.clear();
+      break;
+    default: break;
+    }
+    for (uint32_t i = 0; i < insn.dstNum; ++i)
+      if (insn.dst(i).file == GEN_GENERAL_REGISTER_FILE && !insn.dst(i).physical) {
+        forget(parts, insn.dst(i).reg());
+        forget(converted, insn.dst(i).reg());
+      }
+    if (insn.opcode == SEL_OP_MOV) add(insn, insn.dst(0), insn.src(0));
+    if (insn.opcode == SEL_OP_UNPACK_BYTE)
+      for (uint32_t i = 0; i < insn.dstNum; ++i) {
+        GenRegister part = GenRegister::splitReg(insn.src(0), insn.extra.elem, i);
+        part.subphysical = 1;
+        add(insn, insn.dst(i), part);
+      }
+  }
+  removeUnused();
+}
+
+void SelBytePackOpt::removeUnused() {
+  set<ir::Register> read;
+  vector<SelectionInstruction *> unused;
+  for (auto it = bb.insnList.rbegin(); it != bb.insnList.rend(); --it) {
+    SelectionInstruction &insn = *it;
+    if (insn.opcode == SEL_OP_MOV || insn.opcode == SEL_OP_UNPACK_BYTE) {
+      bool used = false, wasReplaced = false;
+      for (uint32_t i = 0; i < insn.dstNum; ++i) {
+        const GenRegister &dst = insn.dst(i);
+        if (dst.file != GEN_GENERAL_REGISTER_FILE || dst.physical) {
+          used = true;
+          continue;
+        }
+        used |= read.contains(dst.reg()) || liveout.contains(dst.reg());
+        wasReplaced |= replaced.contains(dst.reg());
+      }
+      used |= !wasReplaced || insn.state.modFlag;
+      if (!used) {
+        unused.push_back(&insn);
+        continue;
+      }
+    }
+    for (uint32_t i = 0; i < insn.srcNum; ++i)
+      if (insn.src(i).file == GEN_GENERAL_REGISTER_FILE && !insn.src(i).physical) read.insert(insn.src(i).reg());
+  }
+  for (SelectionInstruction *insn : unused) bb.insnList.erase(insn);
+}
+
 BVAR(OCL_GLOBAL_IMM_OPTIMIZATION, true);
 BVAR(OCL_OPTIMIZE_DOUBLE_PACK, true);
+BVAR(OCL_OPTIMIZE_BYTE_PACK, true);
 
 void Selection::optimize() {
   //do global imm opt first to make more local opt
@@ -598,6 +760,7 @@ void Selection::optimize() {
     SelBasicBlockOptimizer bbopt(getCtx(), getCtx().getLiveOut(block.bb), block);
     bbopt.run();
     if (OCL_OPTIMIZE_DOUBLE_PACK) SelDoublePackOpt(getCtx(), getCtx().getLiveOut(block.bb), block).run();
+    if (OCL_OPTIMIZE_BYTE_PACK) SelBytePackOpt(getCtx(), getCtx().getLiveOut(block.bb), block).run();
   }
 
   //do global optimization
