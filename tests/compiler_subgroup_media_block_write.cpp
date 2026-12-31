@@ -103,9 +103,8 @@ template <class T> static void subgroup_generic_media(T *input, T *expected, siz
   desc.image_type = CL_MEM_OBJECT_IMAGE2D;
   desc.image_width = WG_GLOBAL_SIZE_X;
   desc.image_height = VEC_SIZE * WG_GLOBAL_SIZE_Y;
-  desc.image_row_pitch = WG_GLOBAL_SIZE_X * sizeof(uint32_t);
 
-  OCL_CREATE_IMAGE(buf[0], CL_MEM_COPY_HOST_PTR, &format, &desc, input);
+  OCL_CREATE_IMAGE(buf[0], 0, &format, &desc, NULL);
   OCL_CREATE_BUFFER(buf[1], 0, buf_sz * sizeof(T), NULL);
 
   /* set input data for GPU */

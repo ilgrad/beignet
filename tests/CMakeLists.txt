@@ -3,7 +3,8 @@
 file(GLOB sources CONFIGURE_DEPENDS *.cpp)
 add_executable(utest ${sources})
 target_compile_definitions(utest PRIVATE TEST_KERNELS="${CMAKE_CURRENT_SOURCE_DIR}/kernels")
-target_compile_options(utest PRIVATE -Wno-deprecated-declarations -Wno-sign-compare)
+# The results of the CPU have to wrap around like those of the GPU
+target_compile_options(utest PRIVATE -Wno-deprecated-declarations -Wno-sign-compare -fwrapv)
 target_precompile_headers(utest PRIVATE utest.hpp)
 target_link_libraries(utest PRIVATE beignet beignet_flags Threads::Threads)
 if(GL_FOUND)

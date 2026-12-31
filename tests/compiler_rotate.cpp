@@ -1,6 +1,5 @@
 #include "utest.hpp"
-
-int cpu(int src, int y) { return (src << y) | (src >> (32 - y)); }
+#include <bit>
 
 void compiler_rotate(void) {
   const int n = 32;
@@ -29,7 +28,7 @@ void compiler_rotate(void) {
   OCL_NDRANGE(1);
 
   OCL_MAP_BUFFER(1);
-  for (int i = 0; i < n; ++i) OCL_ASSERT(((int *)buf_data[1])[i] == cpu(src[i], y[i]));
+  for (int i = 0; i < n; ++i) OCL_ASSERT(((int *)buf_data[1])[i] == (int)std::rotl((uint32_t)src[i], y[i]));
   OCL_UNMAP_BUFFER(1);
 }
 

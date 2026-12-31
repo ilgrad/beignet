@@ -53,8 +53,7 @@ template <typename U> void test(const char *kernel_name, int s_type) {
 
   OCL_MAP_BUFFER(0);
   for (uint32_t i = 0; i < n; ++i) {
-    ((U *)buf_data[0])[i] = max >> i;
-    if (i == sizeof(U) * 8) ((U *)buf_data[0])[i] = min;
+    ((U *)buf_data[0])[i] = i < sizeof(U) * 8 ? max >> i : min;
   }
 
   OCL_UNMAP_BUFFER(0);
