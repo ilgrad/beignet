@@ -562,7 +562,7 @@ public:
   /*! WHILE indexed instruction */
   /*! "place" is the label of this instruction for BREAK, or 0 */
   void WHILE(Reg src, ir::LabelIndex jip, ir::LabelIndex place);
-  void BREAK(Reg src, ir::LabelIndex loopEnd);
+  void BREAK(Reg src, ir::LabelIndex loopEnd, bool isForAll);
   /*! Compare instructions */
   void CMP(uint32_t conditional, Reg src0, Reg src1, Reg dst = GenRegister::null());
   /*! Select instruction with embedded comparison */
@@ -1172,10 +1172,11 @@ void Selection::Opaque::WHILE(Reg src, ir::LabelIndex jip, ir::LabelIndex place)
   insn->index1 = place.value();
 }
 
-void Selection::Opaque::BREAK(Reg src, ir::LabelIndex loopEnd) {
+void Selection::Opaque::BREAK(Reg src, ir::LabelIndex loopEnd, bool isForAll) {
   SelectionInstruction *insn = this->appendInsn(SEL_OP_BREAK, 0, 1);
   insn->src(0) = src;
-  insn->index = insn->index1 = loopEnd.value();
+  insn->index = loopEnd.value();
+  insn->extra.isForAll = isForAll;
 }
 
 void Selection::Opaque::CMP(uint32_t conditional, Reg src0, Reg src1, Reg dst) {
@@ -5307,7 +5308,7 @@ public:
       if (opcode == OP_WHILE)
         sel.WHILE(GenRegister::immd(0), jip, insn.getParent()->whileLabel);
       else
-        sel.BREAK(GenRegister::immd(0), jip);
+        sel.BREAK(GenRegister::immd(0), jip, !insn.getParent()->isSplit);
       sel.curr.inversePredicate = 0;
       sel.pop();
     } else

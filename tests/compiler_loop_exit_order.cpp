@@ -87,3 +87,16 @@ static void compiler_loop_exit_goto(void) {
 }
 
 MAKE_UTEST_FROM_FUNCTION(compiler_loop_exit_goto)
+
+/* All work items leave the loop together, from within an "if" with an "else" */
+static void compiler_loop_exit_uniform(void) {
+  run("compiler_loop_exit_uniform");
+  for (uint32_t i = 0; i < n; ++i) {
+    OCL_ASSERT(result[i * 4] == z + 2);
+    OCL_ASSERT(result[i * 4 + 1] == x[(z + 1) & 255]);
+    OCL_ASSERT(result[i * 4 + 2] == (std::popcount(x[i]) ^ z));
+    OCL_ASSERT(result[i * 4 + 3] == y[i] + 1);
+  }
+}
+
+MAKE_UTEST_FROM_FUNCTION(compiler_loop_exit_uniform)

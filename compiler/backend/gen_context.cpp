@@ -287,7 +287,11 @@ void GenContext::emitUnaryInstruction(const SelectionInstruction &insn) {
     p->ENDIF(src);
     break;
   case SEL_OP_BREAK:
-    this->breakPos.push_back(std::make_pair(ir::LabelIndex(insn.index), p->store.size()));
+    // The instructions without mask behind an "if" around it must not run for lanes that have left
+    if (insn.extra.isForAll)
+      this->branchPos3.push_back({{ir::LabelIndex(insn.index), ir::LabelIndex(insn.index)}, p->store.size()});
+    else
+      this->breakPos.push_back(std::make_pair(ir::LabelIndex(insn.index), p->store.size()));
     p->BREAK(ra->genReg(insn.src(0)));
     break;
   case SEL_OP_IF: {

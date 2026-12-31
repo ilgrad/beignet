@@ -148,6 +148,8 @@ public:
   LabelIndex whileLabel;
   /* The target of the WHILE instructions that jump back to this block, behind its IF. 0: no loop starts here */
   LabelIndex loopLabel;
+  /* Some lanes may wait elsewhere while others run this block, see uniform.cpp */
+  bool isSplit = true;
 
 private:
   friend class Function; //!< Owns the basic blocks

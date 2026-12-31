@@ -66,3 +66,20 @@ out:
   o[i * 4 + 1] = b;
   o[i * 4 + 2] = c;
 }
+
+kernel void compiler_loop_exit_uniform(global uint *restrict o, global const uint *x, global const uint *y, uint z) {
+  uint i = get_global_id(0), b = y[i], c = z, u = z;
+  for (uint n = 0, m = 0;;) {
+    if (n++ < 1) {
+      b++;
+      continue;
+    }
+    u++;
+    if (++m > 1) break;
+    c ^= popcount(x[i]);
+  }
+  o[i * 4] = u;
+  o[i * 4 + 1] = x[(u - 1) & 255];
+  o[i * 4 + 2] = c;
+  o[i * 4 + 3] = b;
+}

@@ -145,6 +145,7 @@ public:
     };
     uint32_t barrierType;
     bool longjmp;
+    bool isForAll; //!< BREAK: all lanes leave the loop together
     uint32_t indirect_offset;
     struct {
       uint32_t printfNum : 16;

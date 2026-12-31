@@ -106,6 +106,7 @@ public:
     }
     for (uint32_t reg = 0; reg < candidate.size(); ++reg)
       if (candidate[reg]) fn.setRegisterUniform(Register(reg), true);
+    for (size_t block = 0; block < blocks.size(); ++block) blocks[block]->isSplit = split[block];
   }
 
 private:
