@@ -20,31 +20,31 @@
 <text x="238.0" y="135.5" fill="#efefef" text-anchor="end">262,144</text>
 <path d="M250 117.0h299.8a4.0 4.0 0 0 1 4.0 4.0v5.0a4.0 4.0 0 0 1 -4.0 4.0h-299.8z" fill="#777777"/>
 <text x="560.8" y="128.0" fill="#efefef" >2.43</text>
-<path d="M250 132.0h386.2a4.0 4.0 0 0 1 4.0 4.0v5.0a4.0 4.0 0 0 1 -4.0 4.0h-386.2z" fill="#338ced"/>
-<text x="647.2" y="143.0" fill="#efefef" >3.12</text>
+<path d="M250 132.0h352.5a4.0 4.0 0 0 1 4.0 4.0v5.0a4.0 4.0 0 0 1 -4.0 4.0h-352.5z" fill="#338ced"/>
+<text x="613.5" y="143.0" fill="#efefef" >2.85</text>
 <text x="238.0" y="181.5" fill="#efefef" text-anchor="end">100,000</text>
 <path d="M250 163.0h202.5a4.0 4.0 0 0 1 4.0 4.0v5.0a4.0 4.0 0 0 1 -4.0 4.0h-202.5z" fill="#777777"/>
 <text x="463.5" y="174.0" fill="#efefef" >1.65</text>
-<path d="M250 178.0h418.9a4.0 4.0 0 0 1 4.0 4.0v5.0a4.0 4.0 0 0 1 -4.0 4.0h-418.9z" fill="#338ced"/>
-<text x="679.9" y="189.0" fill="#efefef" >3.38</text>
+<path d="M250 178.0h412.5a4.0 4.0 0 0 1 4.0 4.0v5.0a4.0 4.0 0 0 1 -4.0 4.0h-412.5z" fill="#338ced"/>
+<text x="673.5" y="189.0" fill="#efefef" >3.33</text>
 <text x="238.0" y="227.5" fill="#efefef" text-anchor="end">100,003 (prime)</text>
 <path d="M250 209.0h5.1a4.0 4.0 0 0 1 4.0 4.0v5.0a4.0 4.0 0 0 1 -4.0 4.0h-5.1z" fill="#777777"/>
 <text x="266.1" y="220.0" fill="#efefef" >0.07</text>
-<path d="M250 224.0h419.2a4.0 4.0 0 0 1 4.0 4.0v5.0a4.0 4.0 0 0 1 -4.0 4.0h-419.2z" fill="#338ced"/>
-<text x="680.2" y="235.0" fill="#efefef" >3.39</text>
+<path d="M250 224.0h412.4a4.0 4.0 0 0 1 4.0 4.0v5.0a4.0 4.0 0 0 1 -4.0 4.0h-412.4z" fill="#338ced"/>
+<text x="673.4" y="235.0" fill="#efefef" >3.33</text>
 <text x="238.0" y="273.5" fill="#efefef" text-anchor="end">1,021 x 257</text>
 <path d="M250 255.0h5.2a4.0 4.0 0 0 1 4.0 4.0v5.0a4.0 4.0 0 0 1 -4.0 4.0h-5.2z" fill="#777777"/>
 <text x="266.2" y="266.0" fill="#efefef" >0.07</text>
-<path d="M250 270.0h201.8a4.0 4.0 0 0 1 4.0 4.0v5.0a4.0 4.0 0 0 1 -4.0 4.0h-201.8z" fill="#338ced"/>
-<text x="462.8" y="281.0" fill="#efefef" >1.65</text>
+<path d="M250 270.0h383.6a4.0 4.0 0 0 1 4.0 4.0v5.0a4.0 4.0 0 0 1 -4.0 4.0h-383.6z" fill="#338ced"/>
+<text x="644.6" y="281.0" fill="#efefef" >3.10</text>
 <text x="238.0" y="319.5" fill="#efefef" text-anchor="end">640 x 480</text>
 <path d="M250 301.0h306.2a4.0 4.0 0 0 1 4.0 4.0v5.0a4.0 4.0 0 0 1 -4.0 4.0h-306.2z" fill="#777777"/>
 <text x="567.2" y="312.0" fill="#efefef" >2.48</text>
-<path d="M250 316.0h369.0a4.0 4.0 0 0 1 4.0 4.0v5.0a4.0 4.0 0 0 1 -4.0 4.0h-369.0z" fill="#338ced"/>
-<text x="630.0" y="327.0" fill="#efefef" >2.98</text>
+<path d="M250 316.0h361.9a4.0 4.0 0 0 1 4.0 4.0v5.0a4.0 4.0 0 0 1 -4.0 4.0h-361.9z" fill="#338ced"/>
+<text x="622.9" y="327.0" fill="#efefef" >2.93</text>
 <text x="238.0" y="365.5" fill="#efefef" text-anchor="end">1,366 x 768</text>
 <path d="M250 347.0h337.1a4.0 4.0 0 0 1 4.0 4.0v5.0a4.0 4.0 0 0 1 -4.0 4.0h-337.1z" fill="#777777"/>
 <text x="598.1" y="358.0" fill="#efefef" >2.73</text>
-<path d="M250 362.0h425.4a4.0 4.0 0 0 1 4.0 4.0v5.0a4.0 4.0 0 0 1 -4.0 4.0h-425.4z" fill="#338ced"/>
-<text x="686.4" y="373.0" fill="#efefef" >3.44</text>
+<path d="M250 362.0h408.0a4.0 4.0 0 0 1 4.0 4.0v5.0a4.0 4.0 0 0 1 -4.0 4.0h-408.0z" fill="#338ced"/>
+<text x="669.0" y="373.0" fill="#efefef" >3.30</text>
 </svg>

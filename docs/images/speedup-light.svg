@@ -18,26 +18,26 @@
 <path d="M750.0 84V322" stroke="#e7e7e7"/>
 <text x="750.0" y="342.0" fill="#666666" text-anchor="middle">12x</text>
 <text x="238.0" y="105.5" fill="#191919" text-anchor="end">rotate</text>
-<path d="M250 92.0h460.8a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-460.8z" fill="#257de0"/>
-<text x="721.8" y="105.5" fill="#191919" >11.2x</text>
+<path d="M250 92.0h466.6a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-466.6z" fill="#257de0"/>
+<text x="727.6" y="105.5" fill="#191919" >11.3x</text>
 <text x="238.0" y="139.5" fill="#191919" text-anchor="end">ulong / ulong</text>
-<path d="M250 126.0h318.0a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-318.0z" fill="#257de0"/>
-<text x="579.0" y="139.5" fill="#191919" >7.7x</text>
+<path d="M250 126.0h317.3a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-317.3z" fill="#257de0"/>
+<text x="578.3" y="139.5" fill="#191919" >7.7x</text>
 <text x="238.0" y="173.5" fill="#191919" text-anchor="end">long / long</text>
-<path d="M250 160.0h278.4a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-278.4z" fill="#257de0"/>
-<text x="539.4" y="173.5" fill="#191919" >6.8x</text>
+<path d="M250 160.0h293.6a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-293.6z" fill="#257de0"/>
+<text x="554.6" y="173.5" fill="#191919" >7.1x</text>
 <text x="238.0" y="207.5" fill="#191919" text-anchor="end">uint * uint → ulong</text>
-<path d="M250 194.0h115.9a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-115.9z" fill="#257de0"/>
-<text x="376.9" y="207.5" fill="#191919" >2.9x</text>
+<path d="M250 194.0h115.3a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-115.3z" fill="#257de0"/>
+<text x="376.3" y="207.5" fill="#191919" >2.9x</text>
 <text x="238.0" y="241.5" fill="#191919" text-anchor="end">ulong shift by a constant</text>
-<path d="M250 228.0h116.0a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-116.0z" fill="#257de0"/>
-<text x="377.0" y="241.5" fill="#191919" >2.9x</text>
+<path d="M250 228.0h106.6a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-106.6z" fill="#257de0"/>
+<text x="367.6" y="241.5" fill="#191919" >2.7x</text>
 <text x="238.0" y="275.5" fill="#191919" text-anchor="end">ulong add, subtract</text>
-<path d="M250 262.0h75.9a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-75.9z" fill="#257de0"/>
-<text x="336.9" y="275.5" fill="#191919" >1.9x</text>
+<path d="M250 262.0h71.1a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-71.1z" fill="#257de0"/>
+<text x="332.1" y="275.5" fill="#191919" >1.8x</text>
 <text x="238.0" y="309.5" fill="#191919" text-anchor="end">ulong * ulong</text>
-<path d="M250 296.0h56.6a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-56.6z" fill="#257de0"/>
-<text x="317.6" y="309.5" fill="#191919" >1.5x</text>
+<path d="M250 296.0h56.3a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-56.3z" fill="#257de0"/>
+<text x="317.3" y="309.5" fill="#191919" >1.4x</text>
 <path d="M291.7 78V322" stroke="#666666" stroke-width="1.5" stroke-dasharray="6 4"/>
 <text x="297.7" y="80.0" fill="#666666" >1x: LLVM 14 version</text>
 </svg>
