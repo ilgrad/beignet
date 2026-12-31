@@ -58,6 +58,7 @@ The checks in `tests/python` need `pyopencl` and `numpy`, the random programs al
 | `check-atomics` | every atomic operation with and without a use of its result |
 | `check-math` | accuracy of all math functions and conversions (`check-math.py -s 1`: every float) |
 | `check-pown` | powers with constant exponents, which have short forms |
+| `check-divide` | `float` divided by constants |
 | `check-double` | operators, conversions and functions of `double`: exact, or within the limits of the specification |
 | `fuzz`, `fuzz-types` | random programs against gcc, also with relaxed math; `fuzz.py SECONDS SEED` |
 

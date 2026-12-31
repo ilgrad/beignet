@@ -342,6 +342,25 @@ class LowerUnaryOps : public FunctionPass {
                                           B.CreateICmpEQ(b, ConstantInt::get(Ty, APInt::getSignedMinValue(w)))));
     return {r, flag};
   }
+  /* The hardware rounds up to half of the quotients the wrong way and takes longer than two multiplications.
+   * x * high + x * low, where high + low is 1 / c with twice the precision, rounds nearly all of them right.
+   * Both parts have the same sign, so an infinity stays one. */
+  static bool isConstantDivision(const Instruction &I) {
+    const APFloat *c;
+    if (I.getOpcode() != Instruction::FDiv || !I.getType()->isFloatTy() || !match(I.getOperand(1), m_APFloat(c)))
+      return false;
+    return c->isFiniteNonZero() && std::abs(ilogb(*c)) < 64;
+  }
+  static Value *multiplyByInverse(Instruction *I) {
+    IRBuilder<> B(I);
+    Value *x = I->getOperand(0);
+    const APFloat &c = cast<ConstantFP>(I->getOperand(1))->getValueAPF();
+    APFloat high = APFloat::getOne(c.getSemantics());
+    high.divide(c, APFloat::rmTowardZero);
+    const double low = 1 / double(c.convertToFloat()) - high.convertToFloat();
+    Value *rest = B.CreateFMul(x, ConstantFP::get(I->getType(), low));
+    return B.CreateIntrinsic(Intrinsic::fma, {I->getType()}, {x, ConstantFP::get(I->getType(), high), rest});
+  }
   static Value *lowerIntrinsic(IntrinsicInst *II) {
     switch (II->getIntrinsicID()) {
     case Intrinsic::ctpop:
@@ -499,7 +518,7 @@ public:
         // the whole value. InstCombine forms it from (x & 1) != 0.
         else if (isa<TruncInst>(I) && I.getType()->isIntOrIntVectorTy(1))
           worklist.push_back(&I);
-        else if (I.getOpcode() == Instruction::PtrToAddr)
+        else if (I.getOpcode() == Instruction::PtrToAddr || isConstantDivision(I))
           worklist.push_back(&I);
         else if (IntrinsicInst *II = dyn_cast<IntrinsicInst>(&I)) {
           switch (II->getIntrinsicID()) {
@@ -562,6 +581,8 @@ public:
       } else if (I->getOpcode() == Instruction::PtrToAddr) {
         IRBuilder<> B(I);
         repl = B.CreatePtrToInt(I->getOperand(0), I->getType());
+      } else if (I->getOpcode() == Instruction::FDiv) {
+        repl = multiplyByInverse(I);
       } else if (isa<TruncInst>(I)) {
         IRBuilder<> B(I);
         Value *src = I->getOperand(0);
