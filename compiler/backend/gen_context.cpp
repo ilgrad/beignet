@@ -699,12 +699,6 @@ void GenContext::collectShifter(GenRegister dest, GenRegister src) {
   p->pop();
 }
 
-void GenContext::I64FullAdd(GenRegister high1, GenRegister low1, GenRegister high2, GenRegister low2) {
-  addWithCarry(low1, low1, low2);
-  addWithCarry(high1, high1, high2);
-  p->ADD(high1, high1, low2);
-}
-
 void GenContext::I64FullMult(GenRegister dst1, GenRegister dst2, GenRegister dst3, GenRegister dst4, GenRegister x_high,
                              GenRegister x_low, GenRegister y_high, GenRegister y_low) {
   GenRegister &e = dst1, &f = dst2, &g = dst3, &h = dst4, &a = x_high, &b = x_low, &c = y_high, &d = y_low;
@@ -713,9 +707,13 @@ void GenContext::I64FullMult(GenRegister dst1, GenRegister dst2, GenRegister dst
   addWithCarry(g, g, e);
   addWithCarry(f, f, e);
   I32FullMult(e, d, b, c);
-  I64FullAdd(f, g, e, d);
+  addWithCarry(g, g, d);
+  p->ADD(e, e, d);
   I32FullMult(b, d, a, c);
-  I64FullAdd(e, f, b, d);
+  addWithCarry(f, f, d);
+  p->ADD(b, b, d);
+  addWithCarry(f, f, e);
+  p->ADD(e, e, b);
 }
 
 void GenContext::I64Neg(GenRegister high, GenRegister low, GenRegister tmp) {

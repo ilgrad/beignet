@@ -113,7 +113,6 @@ public:
   void subWithBorrow(GenRegister dest, GenRegister src0, GenRegister src1);
   void I64Neg(GenRegister high, GenRegister low, GenRegister tmp);
   void I64ABS(GenRegister sign, GenRegister high, GenRegister low, GenRegister tmp, GenRegister flagReg);
-  void I64FullAdd(GenRegister high1, GenRegister low1, GenRegister high2, GenRegister low2);
   void I32FullMult(GenRegister high, GenRegister low, GenRegister src0, GenRegister src1);
   void I64FullMult(GenRegister dst1, GenRegister dst2, GenRegister dst3, GenRegister dst4, GenRegister x_high,
                    GenRegister x_low, GenRegister y_high, GenRegister y_low);

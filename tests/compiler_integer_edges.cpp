@@ -33,7 +33,9 @@ static void compiler_integer_edges(void) {
                                    0xffffffff80000000ull,
                                    0xffffffffffffffffull,
                                    0x0123456789abcdefull,
-                                   0xfedcba9876543210ull};
+                                   0xfedcba9876543210ull,
+                                   0x80000001fffffffeull,
+                                   0xfffffffe80000001ull};
   const uint32_t m = sizeof(edges) / sizeof(edges[0]), n = (m * m + 15) / 16 * 16, results = 24;
   const int bound = 3;
 
