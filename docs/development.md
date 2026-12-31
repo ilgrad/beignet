@@ -9,12 +9,12 @@
 | `compiler/llvm` | Clang call, LLVM passes, LLVM IR to Gen IR. **Only this folder, `gbe.cpp` and `backend/program.cpp` use LLVM** |
 | `compiler/ir` | Gen IR: a small language between LLVM and the hardware |
 | `compiler/backend` | Instruction selection, scheduling, registers, machine code |
-| `compiler/libocl` | The OpenCL C functions, `beignet.bc` in the package |
+| `compiler/libocl` | The OpenCL C functions, `beignet.a` in the package |
 | `runtime` | The OpenCL API; `runtime/intel` talks to the kernel driver |
 | `tests` | `utest` (C++), `python/` (exact comparisons, random programs), `kernels/` |
 | `bench` | Speed measurements and the script that draws the charts |
 
-The way of a kernel: `clBuildProgram` → Clang → LLVM IR → link with `beignet.bc` → LLVM passes → Gen IR →
+The way of a kernel: `clBuildProgram` → Clang → LLVM IR → link with `beignet.a` → LLVM passes → Gen IR →
 instruction selection → registers → machine code → `clEnqueueNDRangeKernel` sends it to the graphics unit.
 
 ## Build

@@ -1,8 +1,9 @@
-# The functions of OpenCL C: beignet.bc with their code, the headers and their
+# The functions of OpenCL C: beignet.a with their code, the headers and their
 # precompiled versions beignet-*.pch
 
 set(clang "${LLVM_TOOLS_BINARY_DIR}/clang")
-set(llvm_link "${LLVM_TOOLS_BINARY_DIR}/llvm-link")
+set(llvm_ar "${LLVM_TOOLS_BINARY_DIR}/llvm-ar")
+set(llvm_as "${LLVM_TOOLS_BINARY_DIR}/llvm-as")
 set(include "${BEIGNET_OUT}/include")
 set(work "${CMAKE_CURRENT_BINARY_DIR}")
 file(MAKE_DIRECTORY "${include}")
@@ -86,10 +87,16 @@ foreach(source IN LISTS sources)
   add_custom_command(OUTPUT "${work}/${name}.bc" COMMAND ${cc1} -cl-std=${standard} ${constants} -emit-llvm-bc -x cl "${source}" -o "${work}/${name}.bc"
                      DEPENDS "${source}" ${headers} src/ocl_double.h src/ocl_generic_space.h COMMENT "Compiling ${name}.cl" VERBATIM)
 endforeach()
-list(APPEND bitcode "${CMAKE_CURRENT_SOURCE_DIR}/src/ocl_sampler.ll") # not possible in OpenCL C
+# Not possible in OpenCL C
+list(APPEND bitcode "${work}/ocl_sampler.bc")
+add_custom_command(OUTPUT "${work}/ocl_sampler.bc"
+                   COMMAND "${llvm_as}" "${CMAKE_CURRENT_SOURCE_DIR}/src/ocl_sampler.ll" -o "${work}/ocl_sampler.bc"
+                   DEPENDS src/ocl_sampler.ll VERBATIM)
 
-add_custom_command(OUTPUT "${BEIGNET_OUT}/beignet.bc" COMMAND "${llvm_link}" ${bitcode} -o "${BEIGNET_OUT}/beignet.bc"
-                   DEPENDS ${bitcode} COMMENT "Linking beignet.bc" VERBATIM)
+add_custom_command(OUTPUT "${BEIGNET_OUT}/beignet.a"
+                   COMMAND "${CMAKE_COMMAND}" -E rm -f "${BEIGNET_OUT}/beignet.a"
+                   COMMAND "${llvm_ar}" rcsD "${BEIGNET_OUT}/beignet.a" ${bitcode}
+                   DEPENDS ${bitcode} COMMENT "Collecting beignet.a" VERBATIM)
 # One for each version that programs ask for. The others read the headers
 foreach(standard IN ITEMS CL1.2 CL3.0 CL3.1)
   set(pch "${BEIGNET_OUT}/beignet-${standard}.pch")
@@ -99,7 +106,7 @@ foreach(standard IN ITEMS CL1.2 CL3.0 CL3.1)
                              -x cl "${include}/ocl.h" -o "${pch}"
                      DEPENDS ${headers} COMMENT "Compiling the headers for ${standard}" VERBATIM)
 endforeach()
-add_custom_target(beignet_library ALL DEPENDS "${BEIGNET_OUT}/beignet.bc" ${precompiled})
+add_custom_target(beignet_library ALL DEPENDS "${BEIGNET_OUT}/beignet.a" ${precompiled})
 
 install(FILES ${headers} DESTINATION "${BEIGNET_DIR}/include")
-install(FILES "${BEIGNET_OUT}/beignet.bc" ${precompiled} DESTINATION "${BEIGNET_DIR}")
+install(FILES "${BEIGNET_OUT}/beignet.a" ${precompiled} DESTINATION "${BEIGNET_DIR}")
