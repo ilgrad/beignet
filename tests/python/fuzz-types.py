@@ -90,7 +90,7 @@ class Gen:
         if t == "double" and r.random() < .5:
             k = r.choice([1 / 3, 1e-9, -1e200, 5e-324, 2e-308, 4503599627370497.5, -2147483648.5]); return f"({ty(t, n)})({k!r})", lambda l: f"({k!r})"
         if t in FLOATS:
-            k = r.choice([0.5, 1.0, 2.0, -1.5, 3.25, 100.0, -0.125]); return f"({ty(t, n)})({k}f)", lambda l: f"({k}f)"
+            k = r.choice([0.5, 1.0, 2.0, -1.5, 3.25, 100.0, -0.125]); return f"({ty(t, n)})({k}f)", lambda l: f"(({t}){k})"
         lo, hi = LIM[t]; k = r.choice([0, 1, 2, 3, 7, hi, lo, hi // 2, r.randint(lo, hi), r.randint(0, 100)])
         s = f"{k}{'UL' if t[0] == 'u' else 'L'}" if k != LIM["long"][0] else "(-9223372036854775807L-1)"
         return f"({ty(t, n)})(({t}){s})", lambda l: f"(({t}){s})"
