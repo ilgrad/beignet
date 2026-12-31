@@ -1447,15 +1447,12 @@ void Selection::Opaque::BYTE_SCATTER(Reg addr, Reg src, uint32_t elemSize, GenRe
   unsigned dstNum = temps.size();
   SelectionInstruction *insn = this->appendInsn(SEL_OP_BYTE_SCATTER, dstNum, 3);
 
-  if (bti.file != GEN_IMMEDIATE_VALUE) {
+  if (dstNum) {
     insn->state.flag = 0;
     insn->state.subFlag = 1;
   }
 
-  if (temps.size()) {
-    insn->dst(0) = temps[0];
-    insn->dst(1) = temps[1];
-  }
+  for (unsigned i = 0; i < dstNum; i++) insn->dst(i) = temps[i];
   // Instruction to encode
   insn->src(0) = addr;
   insn->src(1) = src;
@@ -3736,8 +3733,11 @@ public:
                            GenRegister data, unsigned elemSize, ir::AddressSpace addrSpace) const {
     using namespace ir;
     AddressMode AM = insn.getAddressMode();
-    vector<GenRegister> btiTemp = sel.getBTITemps(AM);
-    sel.BYTE_SCATTER(address, data, elemSize, sel.surfaceOf(insn), btiTemp);
+    vector<GenRegister> temps = sel.getBTITemps(AM);
+    // the space that GenContext::contiguousWrite() needs
+    if (temps.empty() && elemSize <= GEN_BYTE_SCATTER_WORD)
+      temps.push_back(sel.selReg(sel.reg(FAMILY_QWORD), TYPE_U64));
+    sel.BYTE_SCATTER(address, data, elemSize, sel.surfaceOf(insn), temps);
   }
 
   void emitByteScatter(Selection::Opaque &sel, const ir::StoreInstruction &insn, const uint32_t elemSize,

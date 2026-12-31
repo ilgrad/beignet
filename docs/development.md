@@ -53,6 +53,7 @@ The checks in `tests/python` need `pyopencl` and `numpy`, the random programs al
 | `check-api` | buffers, queues, events, threads, binaries, error codes |
 | `check-images` | 25 formats, 6 image types, all samplers, copies, fills, maps |
 | `check-single-ops`, `check-integer-*`, `check-int64-div` | every integer operation with every type and difficult numbers |
+| `check-byte-writes` | `char` and `short` arrays written in order, with gaps, backwards and at odd addresses |
 | `check-math`, `check-pown` | accuracy of all math functions and conversions (`check-math.py -s 1`: every float) |
 | `check-double` | operators, conversions and functions of `double`: exact, or within the limits of the specification |
 | `fuzz`, `fuzz-types` | random programs against gcc, also with relaxed math; `fuzz.py SECONDS SEED` |
