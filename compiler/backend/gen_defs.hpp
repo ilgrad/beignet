@@ -286,6 +286,7 @@ enum GenMessageTarget {
 
 /* Data port render cache Message Type*/
 #define GEN_MEM_FENCE 7    //0111: Memory Fence
+#define GEN_TYPED_READ 5   //0101: Typed Surface Read
 #define GEN_TYPED_WRITE 13 //1101: Typed Surface Write
 
 /* For byte scatters and gathers, the element to write */
@@ -307,6 +308,7 @@ enum GenMessageTarget {
 #define GEN_SAMPLER_SIMD_MODE_SIMD4X2 0
 #define GEN_SAMPLER_SIMD_MODE_SIMD8 1
 #define GEN_SAMPLER_SIMD_MODE_SIMD16 2
+#define GEN_SAMPLER_SIMD_MODE_SIMD32_64 3
 
 #define GEN_MATH_FUNCTION_INV 1
 #define GEN_MATH_FUNCTION_LOG 2

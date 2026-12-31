@@ -587,6 +587,7 @@ public:
   // Emit workgroup instructions
   // Emit subgroup instructions
   void emitSubGroupInst(CallInst &I, ir::WorkGroupOps opcode);
+  uint32_t getFences(const Value *flags);
   // Emit subgroup instructions
   void emitBlockReadWriteMemInst(CallInst &I);
   void emitBlockReadWriteImageInst(CallInst &I);
@@ -594,6 +595,7 @@ public:
 
   uint8_t appendSampler(User::op_iterator AI);
   uint8_t getImageID(CallInst &I);
+  uint8_t getImageView(CallInst &I, uint8_t imageID, int32_t ImageInfo::*view, uint32_t surfaces);
 
   // These instructions are not supported at all
   void visitVAArgInst(VAArgInst &I) { reportUnsupported(I); }
@@ -2750,6 +2752,20 @@ void GenWriter::emitAtomicInst(CallInst &I, ir::AtomicOps opcode) {
   emitAtomicInstHelper(opcode, getType(ctx, I.getType()), this->getRegister(&I), I.getArgOperand(0), payloadTuple);
 }
 
+/*! The fences for a set of CLK_*_MEM_FENCE */
+uint32_t GenWriter::getFences(const Value *flags) {
+  const ConstantInt *constant = dyn_cast<ConstantInt>(flags);
+  const uint32_t set = constant ? constant->getZExtValue() : ~0u; // not known: all of them
+  uint32_t fences = 0;
+  if (set & 1) fences |= ir::SYNC_LOCAL_READ_FENCE | ir::SYNC_LOCAL_WRITE_FENCE;
+  if (set & 2) fences |= ir::SYNC_GLOBAL_READ_FENCE | ir::SYNC_GLOBAL_WRITE_FENCE;
+  // Only a kernel with read_write images can read what it has written
+  const ir::Function &fn = ctx.getFunction();
+  for (uint32_t i = 0; set & 4 && i < fn.argNum(); i++)
+    if (fn.getArg(i).isReadWriteImage()) fences |= ir::SYNC_IMAGE_FENCE;
+  return fences;
+}
+
 /*! The first argument of reductions and scans tells if the second one is signed */
 static ir::Type getOperandType(ir::Context &ctx, const CallInst &I) {
   Type *type = I.getArgOperand(1)->getType();
@@ -2853,6 +2869,13 @@ uint8_t GenWriter::appendSampler(User::op_iterator AI) {
 uint8_t GenWriter::getImageID(CallInst &I) {
   const ir::Register imageReg = this->getRegister(I.getOperand(0));
   return ctx.getFunction().getImageSet()->getIdx(imageReg);
+}
+
+uint8_t GenWriter::getImageView(CallInst &I, uint8_t imageID, int32_t ImageInfo::*view, uint32_t surfaces) {
+  ir::ImageSet *images = ctx.getFunction().getImageSet();
+  const uint8_t surface = images->appendView(imageID, view, surfaces);
+  if (images->getFirstView() < int32_t(btiBase)) Func->getContext().emitError(&I, "too many images in one kernel");
+  return surface;
 }
 
 void GenWriter::emitCallInst(CallInst &I) {
@@ -3099,28 +3122,10 @@ void GenWriter::emitCallInst(CallInst &I) {
       }
       case GEN_OCL_RSQ: this->emitUnaryCallInst(I, ir::OP_RSQ); break;
       case GEN_OCL_RCP: this->emitUnaryCallInst(I, ir::OP_RCP); break;
-      case GEN_OCL_BARRIER: {
-        Constant *CPV = dyn_cast<Constant>(*AI);
-        unsigned syncFlag = 0;
-        if (CPV) {
-          const ir::Immediate x = processConstantImm(CPV);
-          unsigned barrierArg = x.getIntegerValue();
-          if (barrierArg & 0x1) {
-            syncFlag |= ir::syncLocalBarrier;
-          }
-          if (barrierArg & 0x2) {
-            syncFlag |= ir::syncGlobalBarrier;
-          }
-        } else {
-          // FIXME we default it to do global fence and barrier.
-          // we need to do runtime check here.
-          syncFlag = ir::syncLocalBarrier | ir::syncGlobalBarrier;
-        }
-
-        ctx.SYNC(syncFlag);
+      case GEN_OCL_BARRIER: ctx.SYNC(ir::SYNC_WORKGROUP_EXEC | getFences(*AI)); break;
+      case GEN_OCL_FENCE:
+        ctx.SYNC(ir::SYNC_GLOBAL_READ_FENCE | ir::SYNC_GLOBAL_WRITE_FENCE | (getFences(*AI) & ir::SYNC_IMAGE_FENCE));
         break;
-      }
-      case GEN_OCL_FENCE: ctx.SYNC(ir::SYNC_GLOBAL_READ_FENCE | ir::SYNC_GLOBAL_WRITE_FENCE); break;
       case GEN_OCL_ATOMIC_ADD: this->emitAtomicInst(I, ir::ATOMIC_OP_ADD); break;
       case GEN_OCL_ATOMIC_SUB: this->emitAtomicInst(I, ir::ATOMIC_OP_SUB); break;
       case GEN_OCL_ATOMIC_AND: this->emitAtomicInst(I, ir::ATOMIC_OP_AND); break;
@@ -3152,7 +3157,7 @@ void GenWriter::emitCallInst(CallInst &I) {
       case GEN_OCL_READ_IMAGE_I:
       case GEN_OCL_READ_IMAGE_UI:
       case GEN_OCL_READ_IMAGE_F: {
-        const uint8_t imageID = getImageID(I);
+        uint8_t imageID = getImageID(I);
         ++AI;
 
         const uint8_t sampler = this->appendSampler(AI);
@@ -3172,6 +3177,7 @@ void GenWriter::emitCallInst(CallInst &I) {
         const ir::Immediate x = processConstantImm(CPV);
         GBE_ASSERTM(x.getType() == ir::TYPE_U32 || x.getType() == ir::TYPE_S32, "Invalid sampler type");
         samplerOffset = x.getIntegerValue();
+        if (samplerOffset == 2) imageID = getImageView(I, imageID, &ImageInfo::layers, 1);
         bool isFloatCoord = coordType == ir::TYPE_FLOAT;
         bool requiredFloatCoord = samplerOffset == 0;
 
@@ -3195,6 +3201,18 @@ void GenWriter::emitCallInst(CallInst &I) {
 
         ctx.SAMPLE(imageID, dstTuple, srcTuple, imageDim, dstType == ir::TYPE_FLOAT, requiredFloatCoord, sampler,
                    samplerOffset);
+        break;
+      }
+
+      case GEN_OCL_READ_IMAGE_WORD: {
+        const uint32_t view = cast<ConstantInt>(I.getArgOperand(2))->getZExtValue();
+        const uint8_t surface = getImageView(I, getImageID(I), &ImageInfo::words, 2) + view;
+        uint32_t coordNum;
+        (void)getVectorInfo(ctx, I.getArgOperand(1), coordNum);
+        vector<ir::Register> coords;
+        for (uint32_t i = 0; i < std::min(coordNum, 3u); ++i)
+          coords.push_back(this->getRegister(I.getArgOperand(1), i));
+        ctx.TYPED_READ(surface, this->getRegister(&I), ctx.arrayTuple(&coords[0], coords.size()), coords.size());
         break;
       }
 

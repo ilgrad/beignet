@@ -21,6 +21,7 @@
 #include "cl_command_queue.h"
 #include "cl_context.h"
 #include "cl_device_id.h"
+#include "cl_image.h"
 #include "cl_kernel.h"
 #include "cl_mem.h"
 #include "cl_program.h"
@@ -56,7 +57,6 @@ static cl_int bind_images(cl_kernel k, cl_gpgpu gpgpu) {
     const struct ImageInfo *info = &k->images[i];
     const struct _cl_mem_image *image = cl_mem_image(k->args[info->arg_idx].mem);
     const bool is_gray = image->fmt.image_channel_order == CL_R && image->fmt.image_channel_data_type == CL_UNORM_INT8;
-    const uint32_t second = info->idx + BTI_WORKAROUND_IMAGE_OFFSET;
     const struct {
       int32_t slot;
       uint32_t value;
@@ -78,11 +78,11 @@ static cl_int bind_images(cl_kernel k, cl_gpgpu gpgpu) {
       cl_gpgpu_bind_media_image(gpgpu, info->idx, image);
     } else
       cl_gpgpu_bind_image(gpgpu, info->idx, image);
-    /* See surface_type() */
-    if (image->image_type == CL_MEM_OBJECT_IMAGE1D_ARRAY)
-      cl_gpgpu_bind_image(gpgpu, second, image);
-    else if (is_gray)
-      cl_gpgpu_bind_media_image(gpgpu, second, image);
+    if (info->layers) cl_gpgpu_bind_image_layers(gpgpu, info->layers, image);
+    if (info->words) {
+      if (!cl_image_can_be_read_and_written(&image->fmt)) return CL_IMAGE_FORMAT_NOT_SUPPORTED;
+      cl_gpgpu_bind_image_words(gpgpu, info->words, image);
+    }
   }
   return CL_SUCCESS;
 }

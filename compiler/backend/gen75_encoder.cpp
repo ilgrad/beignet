@@ -67,10 +67,10 @@ void Gen75Encoder::setDPUntypedRW(GenNativeInstruction *insn, uint32_t bti, uint
     NOT_SUPPORTED;
 }
 
-void Gen75Encoder::setTypedWriteMessage(GenNativeInstruction *insn, unsigned char bti, unsigned char msg_type,
-                                        uint32_t msg_length, bool header_present) {
+void Gen75Encoder::setTypedMessage(GenNativeInstruction *insn, unsigned char bti, unsigned char msg_type,
+                                   uint32_t msg_length, uint32_t response_length) {
   const GenMessageTarget sfid = GEN_SFID_DATAPORT1_DATA;
-  setMessageDescriptor(insn, sfid, msg_length, 0, header_present);
+  setMessageDescriptor(insn, sfid, msg_length, response_length, true);
   insn->bits3.gen7_typed_rw.bti = bti;
   insn->bits3.gen7_typed_rw.msg_type = msg_type;
 

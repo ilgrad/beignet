@@ -38,12 +38,13 @@ void ImageSet::append(Register imageReg, Context *ctx, uint8_t bti) {
                     .depthSlot = -1,
                     .dataTypeSlot = -1,
                     .channelOrderSlot = -1,
-                    .dimOrderSlot = -1});
+                    .layers = 0,
+                    .words = 0});
 }
 
 Register ImageSet::appendInfo(ImageInfoKey key, Context *ctx) {
   if (const auto it = infoRegMap.find(key.data); it != infoRegMap.end()) return it->second;
-  const Register reg = ctx->reg(FAMILY_DWORD, false, GBE_CURBE_IMAGE_INFO, key.data);
+  const Register reg = ctx->reg(FAMILY_DWORD, true, GBE_CURBE_IMAGE_INFO, key.data);
   infoRegMap.insert({key.data, reg});
   return reg;
 }
@@ -65,6 +66,16 @@ void ImageSet::setInfoOffset(ImageInfoKey key, uint32_t offset) {
 void ImageSet::clearInfo() {
   for (ImageInfo &image : images)
     image.wSlot = image.hSlot = image.depthSlot = image.dataTypeSlot = image.channelOrderSlot = -1;
+}
+
+uint8_t ImageSet::appendView(uint8_t index, int32_t ImageInfo::*view, uint32_t surfaces) {
+  const auto it = std::ranges::find(images, index, &ImageInfo::idx);
+  GBE_ASSERT(it != images.end());
+  if ((*it).*view == 0) {
+    firstView -= surfaces;
+    (*it).*view = firstView;
+  }
+  return (*it).*view;
 }
 
 uint32_t ImageSet::getIdx(Register imageReg) const {

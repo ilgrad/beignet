@@ -126,7 +126,7 @@ cl_mem clCreateImage(cl_context context, cl_mem_flags flags, const cl_image_form
   cl_mem mem = NULL;
   cl_int err = CL_SUCCESS;
   CHECK_CONTEXT(context);
-  /* A kernel cannot both read and write an image */
+  /* This flag is only a question to clGetSupportedImageFormats() */
   INVALID_VALUE_IF(flags & CL_MEM_KERNEL_READ_AND_WRITE);
   if (image_format == NULL || image_format->image_channel_order < CL_R ||
       (image_format->image_channel_order > CL_sBGRA && image_format->image_channel_order != CL_NV12_INTEL) ||

@@ -192,6 +192,23 @@ uint32_t cl_image_get_intel_format(const cl_image_format *fmt) {
   };
 }
 
+/* The library converts the pixels of read_write images: __gen_read_pixel() in ocl_image.cl */
+bool cl_image_can_be_read_and_written(const cl_image_format *fmt) {
+  switch (fmt->image_channel_data_type) {
+  case CL_UNORM_SHORT_565:
+  case CL_UNORM_SHORT_555:
+  case CL_UNORM_INT_101010: return false;
+  }
+  switch (fmt->image_channel_order) {
+  case CL_R:
+  case CL_RG:
+  case CL_RGBA:
+  case CL_BGRA:
+  case CL_DEPTH: return true;
+  default: return false;
+  }
+}
+
 bool cl_image_can_have_depth(cl_mem_object_type type) {
   return type == CL_MEM_OBJECT_IMAGE2D || type == CL_MEM_OBJECT_IMAGE2D_ARRAY;
 }
@@ -211,18 +228,15 @@ static const size_t cl_image_type_n = ELEMENTS(cl_image_type);
 cl_int cl_image_get_supported_fmt(cl_context ctx, cl_mem_flags flags, cl_mem_object_type image_type,
                                   cl_uint num_entries, cl_image_format *image_formats, cl_uint *num_image_formats) {
   size_t i, j, n = 0;
-  /* read_write images are not supported */
-  if (flags & CL_MEM_KERNEL_READ_AND_WRITE) {
-    if (num_image_formats) *num_image_formats = 0;
-    return CL_SUCCESS;
-  }
+  const bool is_written = flags & (CL_MEM_WRITE_ONLY | CL_MEM_READ_WRITE | CL_MEM_KERNEL_READ_AND_WRITE);
   for (i = 0; i < cl_image_order_n; ++i)
     for (j = 0; j < cl_image_type_n; ++j) {
       const cl_image_format fmt = {.image_channel_order = cl_image_order[i],
                                    .image_channel_data_type = cl_image_type[j]};
       const uint32_t intel_fmt = cl_image_get_intel_format(&fmt);
-      if (cl_image_order[i] >= CL_sRGBA && ((flags & CL_MEM_WRITE_ONLY) || (flags & CL_MEM_READ_WRITE))) continue;
+      if (cl_image_order[i] >= CL_sRGBA && is_written) continue;
       if (intel_fmt == INTEL_UNSUPPORTED_FORMAT) continue;
+      if (flags & CL_MEM_KERNEL_READ_AND_WRITE && !cl_image_can_be_read_and_written(&fmt)) continue;
       if (cl_image_order[i] == CL_DEPTH && !cl_image_can_have_depth(image_type)) continue;
       if (n < num_entries && image_formats) image_formats[n] = fmt;
       n++;

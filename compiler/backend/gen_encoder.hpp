@@ -129,8 +129,11 @@ public:
   virtual void LOAD_INT64_IMM(GenRegister dest, GenRegister value);
   /*! Barrier message (to synchronize threads of a workgroup) */
   void BARRIER(GenRegister src);
-  /*! Memory fence message (to order loads and stores between threads) */
-  void FENCE(GenRegister dst);
+  /*! Memory fence of a data port. dst gets a value when the writes of this thread are done */
+  void FENCE(GenRegister dst, GenMessageTarget port);
+  /*! Empty the cache of the sampler. dst gets a value when this is done */
+  /*! 32 bits of an image for 8 lanes. msg: header, U, V, W, LOD */
+  void TYPED_READ(GenRegister dst, GenRegister msg, uint8_t bti);
   /*! Jump indexed instruction */
   virtual void JMPI(GenRegister src, bool longjmp = false);
   /*! IF indexed instruction */
@@ -184,7 +187,7 @@ public:
                    uint32_t vme_search_path_lut, uint32_t lut_sub);
 
   /*! TypedWrite instruction for texture */
-  virtual void TYPED_WRITE(GenRegister header, bool header_present, unsigned char bti);
+  void TYPED_WRITE(GenRegister msg, uint8_t bti);
   /*! Extended math function (2 sources) */
   void MATH(GenRegister dst, uint32_t function, GenRegister src0, GenRegister src1);
   /*! Extended math function (1 source) */
@@ -201,8 +204,8 @@ public:
                               uint32_t msg_length, uint32_t response_length);
   virtual void setDPUntypedRW(GenNativeInstruction *insn, uint32_t bti, uint32_t rgba, uint32_t msg_type,
                               uint32_t msg_length, uint32_t response_length);
-  virtual void setTypedWriteMessage(GenNativeInstruction *insn, unsigned char bti, unsigned char msg_type,
-                                    uint32_t msg_length, bool header_present);
+  virtual void setTypedMessage(GenNativeInstruction *insn, unsigned char bti, unsigned char msg_type,
+                               uint32_t msg_length, uint32_t response_length);
   void setMessageDescriptor(GenNativeInstruction *inst, enum GenMessageTarget sfid, unsigned msg_length,
                             unsigned response_length, bool header_present = false, bool end_of_thread = false);
   virtual unsigned setAtomicMessageDesc(GenNativeInstruction *insn, unsigned function, unsigned bti, unsigned srcNum,

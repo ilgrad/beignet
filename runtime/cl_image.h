@@ -32,6 +32,9 @@ extern cl_int cl_image_byte_per_pixel(const cl_image_format *fmt, uint32_t *bpp)
 /* Return the intel format for the given OCL format */
 extern uint32_t cl_image_get_intel_format(const cl_image_format *fmt);
 
+/* Can a kernel have a read_write image with it? */
+extern bool cl_image_can_be_read_and_written(const cl_image_format *fmt);
+
 /* Only 2D images and their arrays can have the channel order CL_DEPTH */
 extern bool cl_image_can_have_depth(cl_mem_object_type type);
 

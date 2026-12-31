@@ -267,12 +267,12 @@ cl_int cl_get_device_info(cl_device_id device, cl_device_info param_name, size_t
          "SPV_KHR_integer_dot_product", "SPV_KHR_linkonce_odr", "SPV_KHR_no_integer_wrap_decoration",
          "SPV_KHR_subgroup_rotate")
     LIST(CL_DEVICE_SPIRV_CAPABILITIES, cl_uint, 4 /* Addresses */, 5 /* Linkage */, 6 /* Kernel */, 7 /* Vector16 */,
-         8 /* Float16Buffer */, 10 /* Float64 */, 11 /* Int64 */, 13 /* ImageBasic */, 18 /* Groups */,
-         20 /* LiteralSampler */, 22 /* Int16 */, 38 /* GenericPointer */, 39 /* Int8 */, 43 /* Sampled1D */,
-         44 /* Image1D */, 46 /* SampledBuffer */, 58 /* SubgroupDispatch */, 65 /* GroupNonUniformShuffle */,
-         66 /* GroupNonUniformShuffleRelative */, 5629 /* ExpectAssumeKHR */, 6017 /* DotProductInput4x8Bit */,
-         6018 /* DotProductInput4x8BitPacked */, 6019 /* DotProduct */, 6025 /* BitInstructions */,
-         6026 /* GroupNonUniformRotateKHR */)
+         8 /* Float16Buffer */, 10 /* Float64 */, 11 /* Int64 */, 13 /* ImageBasic */, 14 /* ImageReadWrite */,
+         17 /* Pipes */, 18 /* Groups */, 20 /* LiteralSampler */, 22 /* Int16 */, 38 /* GenericPointer */,
+         39 /* Int8 */, 43 /* Sampled1D */, 44 /* Image1D */, 46 /* SampledBuffer */, 58 /* SubgroupDispatch */,
+         65 /* GroupNonUniformShuffle */, 66 /* GroupNonUniformShuffleRelative */, 5629 /* ExpectAssumeKHR */,
+         6017 /* DotProductInput4x8Bit */, 6018 /* DotProductInput4x8BitPacked */, 6019 /* DotProduct */,
+         6025 /* BitInstructions */, 6026 /* GroupNonUniformRotateKHR */)
 
     /* Execution */
     VALUE(CL_DEVICE_MAX_COMPUTE_UNITS, cl_uint, gpu.max_compute_unit)
@@ -374,7 +374,7 @@ cl_int cl_get_device_info(cl_device_id device, cl_device_info param_name, size_t
     VALUE(CL_DEVICE_PLANAR_YUV_MAX_HEIGHT_INTEL, size_t, IMAGE_MAX_SIZE)
     VALUE(CL_DEVICE_MAX_READ_IMAGE_ARGS, cl_uint, BTI_MAX_READ_IMAGE_ARGS)
     VALUE(CL_DEVICE_MAX_WRITE_IMAGE_ARGS, cl_uint, BTI_MAX_WRITE_IMAGE_ARGS)
-    VALUE(CL_DEVICE_MAX_READ_WRITE_IMAGE_ARGS, cl_uint, 0)
+    VALUE(CL_DEVICE_MAX_READ_WRITE_IMAGE_ARGS, cl_uint, BTI_MAX_READ_WRITE_IMAGE_ARGS)
     VALUE(CL_DEVICE_MAX_SAMPLERS, cl_uint, GEN_MAX_SAMPLERS)
 
     /* The device cannot be divided */

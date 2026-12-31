@@ -589,6 +589,31 @@ public:
   uint32_t dstNum;
 };
 
+class ALIGNED_INSTRUCTION TypedReadInstruction : public BasePolicy,
+                                                 public TupleSrcPolicy<TypedReadInstruction>,
+                                                 public NDstPolicy<TypedReadInstruction, 1> {
+public:
+  TypedReadInstruction(uint8_t surface, Register dst, Tuple src, uint8_t srcNum) {
+    this->opcode = OP_TYPED_READ;
+    this->dst[0] = dst;
+    this->src = src;
+    this->srcNum = srcNum;
+    this->surface = surface;
+  }
+  INLINE bool wellFormed(const Function &fn, std::string &why) const;
+  INLINE void out(std::ostream &out, const Function &fn) const {
+    this->outOpcode(out);
+    out << " surface " << (int)surface << " %" << this->getDst(fn, 0);
+    for (uint32_t i = 0; i < srcNum; ++i) out << " %" << this->getSrc(fn, i);
+  }
+  INLINE uint8_t getSurface(void) const { return surface; }
+
+  Tuple src;
+  Register dst[1];
+  uint8_t surface;
+  uint8_t srcNum;
+};
+
 class ALIGNED_INSTRUCTION TypedWriteInstruction : // TODO
                                                   public BasePolicy,
                                                   public TupleSrcPolicy<TypedWriteInstruction>,
@@ -1146,6 +1171,7 @@ INLINE bool StoreInstruction::wellFormed(const Function &fn, std::string &whyNot
 // TODO
 INLINE bool SampleInstruction::wellFormed(const Function &fn, std::string &why) const { return true; }
 INLINE bool VmeInstruction::wellFormed(const Function &fn, std::string &why) const { return true; }
+INLINE bool TypedReadInstruction::wellFormed(const Function &fn, std::string &why) const { return true; }
 INLINE bool TypedWriteInstruction::wellFormed(const Function &fn, std::string &why) const { return true; }
 INLINE bool GetImageInfoInstruction::wellFormed(const Function &fn, std::string &why) const { return true; }
 
@@ -1170,7 +1196,7 @@ INLINE bool LoadImmInstruction::wellFormed(const Function &fn, std::string &whyN
 
 INLINE bool SyncInstruction::wellFormed(const Function &fn, std::string &whyNot) const {
   const uint32_t maxParams = SYNC_WORKGROUP_EXEC | SYNC_LOCAL_READ_FENCE | SYNC_LOCAL_WRITE_FENCE |
-                             SYNC_GLOBAL_READ_FENCE | SYNC_GLOBAL_WRITE_FENCE;
+                             SYNC_GLOBAL_READ_FENCE | SYNC_GLOBAL_WRITE_FENCE | SYNC_IMAGE_FENCE;
   if (UNLIKELY(this->parameters > maxParams)) {
     whyNot = "Invalid parameters for sync instruction";
     return false;
@@ -1411,7 +1437,8 @@ INLINE void LoadImmInstruction::out(std::ostream &out, const Function &fn) const
   fn.outImmediate(out, immediateIndex);
 }
 
-static const char *syncStr[syncFieldNum] = {"workgroup", "local_read", "local_write", "global_read", "global_write"};
+static const char *syncStr[syncFieldNum] = {"workgroup",   "local_read",   "local_write",
+                                            "global_read", "global_write", "image"};
 
 INLINE void SyncInstruction::out(std::ostream &out, const Function &fn) const {
   this->outOpcode(out);
@@ -1525,6 +1552,10 @@ END_INTROSPECTION(BranchInstruction)
 START_INTROSPECTION(SampleInstruction)
 #include "ir/instruction.hxx"
 END_INTROSPECTION(SampleInstruction)
+
+START_INTROSPECTION(TypedReadInstruction)
+#include "ir/instruction.hxx"
+END_INTROSPECTION(TypedReadInstruction)
 
 START_INTROSPECTION(TypedWriteInstruction)
 #include "ir/instruction.hxx"
@@ -1775,6 +1806,7 @@ DECL_MEM_FN(VmeInstruction, Type, getSrcType(void), getSrcType())
 DECL_MEM_FN(VmeInstruction, Type, getDstType(void), getDstType())
 DECL_MEM_FN(VmeInstruction, uint8_t, getImageIndex(void), getImageIndex())
 DECL_MEM_FN(VmeInstruction, uint8_t, getMsgType(void), getMsgType())
+DECL_MEM_FN(TypedReadInstruction, uint8_t, getSurface(void), getSurface())
 DECL_MEM_FN(TypedWriteInstruction, Type, getSrcType(void), getSrcType())
 DECL_MEM_FN(TypedWriteInstruction, Type, getCoordType(void), getCoordType())
 DECL_MEM_FN(TypedWriteInstruction, uint8_t, getImageIndex(void), getImageIndex())
@@ -1956,6 +1988,10 @@ Instruction VME(uint8_t imageIndex, Tuple dst, Tuple src, uint32_t dstNum, uint3
                 int vme_search_path_lut, int lut_sub) {
   return internal::VmeInstruction(imageIndex, dst, src, dstNum, srcNum, msg_type, vme_search_path_lut, lut_sub)
       .convert();
+}
+
+Instruction TYPED_READ(uint8_t surface, Register dst, Tuple src, uint8_t srcNum) {
+  return internal::TypedReadInstruction(surface, dst, src, srcNum).convert();
 }
 
 Instruction TYPED_WRITE(uint8_t imageIndex, Tuple src, uint8_t srcNum, Type srcType, Type coordType) {

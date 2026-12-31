@@ -201,26 +201,24 @@ void cl_gpgpu_bind_buf(cl_gpgpu gpgpu, cl_buffer bo, int32_t curbe_offset, uint3
   bind_buffer(gpgpu, bo, offset, size, bti, I965_SURFACEFORMAT_RAW);
 }
 
-static uint32_t surface_type(cl_mem_object_type type, uint32_t bti) {
+static uint32_t surface_type(cl_mem_object_type type) {
   switch (type) {
-  case CL_MEM_OBJECT_IMAGE1D: return I965_SURFACE_1D;
-  case CL_MEM_OBJECT_IMAGE1D_ARRAY:
-    /* The sampler of Gen7 selects wrong layers of a 1D array with integers,
-     * clamping and the nearest filter. The compiler uses the second surface
-     * of the image then, which is a 2D array. */
-    return bti >= BTI_WORKAROUND_IMAGE_OFFSET + BTI_RESERVED_NUM ? I965_SURFACE_2D : I965_SURFACE_1D;
+  case CL_MEM_OBJECT_IMAGE1D:
+  case CL_MEM_OBJECT_IMAGE1D_ARRAY: return I965_SURFACE_1D;
   case CL_MEM_OBJECT_IMAGE3D: return I965_SURFACE_3D;
   default: return I965_SURFACE_2D;
   }
 }
 
-void cl_gpgpu_bind_image(cl_gpgpu gpgpu, uint32_t bti, const struct _cl_mem_image *image) {
+/* "skip" is a number of bytes in a row, whole tiles */
+static void bind_image(cl_gpgpu gpgpu, uint32_t bti, const struct _cl_mem_image *image, uint32_t type, uint32_t format,
+                       uint32_t width, uint32_t skip) {
   uint32_t offset = image->offset + image->base.offset;
   const size_t place = bind(gpgpu, bti);
   gen7_surface_state_t *ss = &state(gpgpu)->surfaces[bti].surface;
   memset(ss, 0, sizeof(*ss));
-  ss->ss0.surface_type = surface_type(image->image_type, bti);
-  ss->ss0.surface_format = image->intel_fmt;
+  ss->ss0.surface_type = type;
+  ss->ss0.surface_format = format;
   ss->ss0.surface_array = ss->ss0.surface_array_spacing = IS_IMAGE_ARRAY(image);
   ss->ss0.tiled_surface = image->tiling != CL_NO_TILE;
   ss->ss0.tile_walk = image->tiling == CL_TILE_Y ? I965_TILEWALK_YMAJOR : I965_TILEWALK_XMAJOR;
@@ -229,16 +227,41 @@ void cl_gpgpu_bind_image(cl_gpgpu gpgpu, uint32_t bti, const struct _cl_mem_imag
     /* The address selects a tile, the rest of the offset are rows */
     ss->ss5.y_offset = offset % 4096 / image->row_pitch / 2;
     offset -= offset % 4096;
+    skip *= image->tiling == CL_TILE_Y ? 32 : 8; /* rows of a tile */
   }
-  ss->ss2.width = image->w - 1;
+  ss->ss2.width = width - 1;
   ss->ss2.height = image->h - 1;
   ss->ss3.depth = image->depth - 1;
   ss->ss3.pitch = image->row_pitch - 1;
   ss->ss4.rt_view_extent = image->depth - 1;
   ss->ss5.cache_control = cache_control(gpgpu);
   if (gpgpu->drv->gen75) ss->ss7 = HSW_CHANNELS_RGBA;
-  state_reloc(gpgpu, place + offsetof(gen7_surface_state_t, ss1), image->base.bo, offset, I915_GEM_DOMAIN_RENDER,
+  state_reloc(gpgpu, place + offsetof(gen7_surface_state_t, ss1), image->base.bo, offset + skip, I915_GEM_DOMAIN_RENDER,
               I915_GEM_DOMAIN_RENDER);
+}
+
+void cl_gpgpu_bind_image(cl_gpgpu gpgpu, uint32_t bti, const struct _cl_mem_image *image) {
+  bind_image(gpgpu, bti, image, surface_type(image->image_type), image->intel_fmt, image->w, 0);
+}
+
+/* The sampler of Gen7 selects wrong layers of a 1D array with integers,
+ * clamping and the nearest filter, but not of a 2D array */
+void cl_gpgpu_bind_image_layers(cl_gpgpu gpgpu, uint32_t bti, const struct _cl_mem_image *image) {
+  bind_image(gpgpu, bti, image, I965_SURFACE_2D, image->intel_fmt, image->w, 0);
+}
+
+/* The data port writes all formats, but reads only one number of up to 32 bits.
+ * (The manual has 32 bits only. Mesa too reads 8 and 16 bits, the other bits
+ * are not defined then.) Larger pixels are 2 or 4 numbers, and a row with more
+ * of them than a surface can have goes on in the second surface */
+void cl_gpgpu_bind_image_words(cl_gpgpu gpgpu, uint32_t bti, const struct _cl_mem_image *image) {
+  const uint32_t type = surface_type(image->image_type), width = image->w * MAX(image->bpp / 4, 1);
+  const uint32_t format = image->bpp == 1   ? I965_SURFACEFORMAT_R8_UINT
+                          : image->bpp == 2 ? I965_SURFACEFORMAT_R16_UINT
+                                            : I965_SURFACEFORMAT_R32_UINT;
+  bind_image(gpgpu, bti, image, type, format, MIN(width, MAX_SURFACE_WIDTH), 0);
+  if (width > MAX_SURFACE_WIDTH)
+    bind_image(gpgpu, bti + 1, image, type, format, width - MAX_SURFACE_WIDTH, MAX_SURFACE_WIDTH * 4);
 }
 
 void cl_gpgpu_bind_media_image(cl_gpgpu gpgpu, uint32_t bti, const struct _cl_mem_image *image) {

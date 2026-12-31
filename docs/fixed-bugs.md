@@ -57,6 +57,7 @@ rows compare the LLVM 14 version. Its image checks are fewer because a failed co
 | Memory and work-groups | `sub_group_scan_*` of a number that is equal in all lanes gave every lane the same result | The result was taken for equal in all lanes too |
 | Memory and work-groups | `sub_group_*` functions inside an `if` changed variables of the lanes that do not take part | They wrote all lanes of their registers |
 | Memory and work-groups | `sub_group_broadcast` of a number that is equal in all lanes gave garbage | Such a number has only one lane in its register, others were read |
+| Memory and work-groups | `barrier(0)` and `barrier(CLK_IMAGE_MEM_FENCE)` did not wait for the other work items | Code was made only for the flags of buffers and local memory |
 | Memory and work-groups | Atomics failed if the buffer is chosen at run time | This was not implemented |
 | Memory and work-groups | Memory written with one type and read with another could give the old value | The compiler assumed that they are different places, but OpenCL C has the option `-cl-strict-aliasing` for that |
 | Integers | Arithmetic with overflow flags gave no code | It was not implemented |

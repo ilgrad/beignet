@@ -577,6 +577,9 @@ bool Scalarize::scalarizeFuncCall(CallInst *call) {
         extractFromVector(call);
         break;
       }
+      case GEN_OCL_READ_IMAGE_WORD:
+        if ((*CI)->getType()->isVectorTy()) *CI = InsertToVector(call, *CI);
+        break;
       case GEN_OCL_WRITE_IMAGE_I:
       case GEN_OCL_WRITE_IMAGE_UI:
       case GEN_OCL_WRITE_IMAGE_F: {

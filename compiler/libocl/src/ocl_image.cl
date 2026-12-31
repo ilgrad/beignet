@@ -29,29 +29,44 @@
 // Beignet builtin functions.
 ///////////////////////////////////////////////////////////////////////////////
 
+#ifdef __opencl_c_read_write_images
+#define FOR_READ_WRITE(...) __VA_ARGS__
+#else
+#define FOR_READ_WRITE(...)
+#endif
+
+#define DECL_GEN_OCL_READ_IMAGE(image_type, n) \
+  OVERLOADABLE int4 __gen_ocl_read_imagei(image_type image, sampler_t sampler, float##n coord, uint offset); \
+  OVERLOADABLE int4 __gen_ocl_read_imagei(image_type image, sampler_t sampler, int##n coord, uint offset); \
+  OVERLOADABLE uint4 __gen_ocl_read_imageui(image_type image, sampler_t sampler, float##n coord, uint offset); \
+  OVERLOADABLE uint4 __gen_ocl_read_imageui(image_type image, sampler_t sampler, int##n coord, uint offset); \
+  OVERLOADABLE float4 __gen_ocl_read_imagef(image_type image, sampler_t sampler, float##n coord, uint offset); \
+  OVERLOADABLE float4 __gen_ocl_read_imagef(image_type image, sampler_t sampler, int##n coord, uint offset);
+#define DECL_GEN_OCL_WRITE_IMAGE(image_type, n) \
+  OVERLOADABLE void __gen_ocl_write_imagei(image_type image, int##n coord, int4 color); \
+  OVERLOADABLE void __gen_ocl_write_imageui(image_type image, int##n coord, uint4 color); \
+  OVERLOADABLE void __gen_ocl_write_imagef(image_type image, int##n coord, float4 color);
 #define DECL_GEN_OCL_RW_IMAGE(image_type, n) \
-  OVERLOADABLE int4 __gen_ocl_read_imagei(read_only image_type image, sampler_t sampler,            \
-                                          float ##n coord, uint sampler_offset);          \
-  OVERLOADABLE int4 __gen_ocl_read_imagei(read_only image_type image, sampler_t sampler,            \
-                                          int ##n coord, uint sampler_offset);            \
-  OVERLOADABLE uint4 __gen_ocl_read_imageui(read_only image_type image, sampler_t sampler,          \
-                                            float ##n coord, uint sampler_offset);        \
-  OVERLOADABLE uint4 __gen_ocl_read_imageui(read_only image_type image, sampler_t sampler,          \
-                                            int ##n coord, uint sampler_offset);          \
-  OVERLOADABLE float4 __gen_ocl_read_imagef(read_only image_type image, sampler_t sampler,          \
-                                            float ##n coord, uint sampler_offset);        \
-  OVERLOADABLE float4 __gen_ocl_read_imagef(read_only image_type image, sampler_t sampler,          \
-                                            int ##n coord, uint sampler_offset);          \
-  OVERLOADABLE void __gen_ocl_write_imagei(write_only image_type image, int ##n coord , int4 color); \
-  OVERLOADABLE void __gen_ocl_write_imageui(write_only image_type image, int ##n coord, uint4 color);\
-  OVERLOADABLE void __gen_ocl_write_imagef(write_only image_type image, int ##n coord, float4 color);
+  DECL_GEN_OCL_READ_IMAGE(read_only image_type, n) \
+  DECL_GEN_OCL_WRITE_IMAGE(write_only image_type, n) \
+  FOR_READ_WRITE(OVERLOADABLE uint __gen_ocl_read_image_word(read_write image_type image, int##n coord, uint surface);) \
+  FOR_READ_WRITE(DECL_GEN_OCL_WRITE_IMAGE(read_write image_type, n))
 
 #define DECL_GEN_OCL_QUERY_IMAGE(image_type) \
-  OVERLOADABLE int __gen_ocl_get_image_width(image_type image);                           \
-  OVERLOADABLE int __gen_ocl_get_image_height(image_type image);                          \
-  OVERLOADABLE int __gen_ocl_get_image_channel_data_type(image_type image);               \
-  OVERLOADABLE int __gen_ocl_get_image_channel_order(image_type image);                   \
-  OVERLOADABLE int __gen_ocl_get_image_depth(image_type image);                           \
+  OVERLOADABLE int __gen_ocl_get_image_width(image_type image); \
+  OVERLOADABLE int __gen_ocl_get_image_height(image_type image); \
+  OVERLOADABLE int __gen_ocl_get_image_channel_data_type(image_type image); \
+  OVERLOADABLE int __gen_ocl_get_image_channel_order(image_type image); \
+  OVERLOADABLE int __gen_ocl_get_image_depth(image_type image);
+#define DECL_GEN_OCL_QUERY_IMAGES(access_qual) \
+  DECL_GEN_OCL_QUERY_IMAGE(access_qual image1d_t) \
+  DECL_GEN_OCL_QUERY_IMAGE(access_qual image1d_buffer_t) \
+  DECL_GEN_OCL_QUERY_IMAGE(access_qual image1d_array_t) \
+  DECL_GEN_OCL_QUERY_IMAGE(access_qual image2d_t) \
+  DECL_GEN_OCL_QUERY_IMAGE(access_qual image2d_array_t) \
+  DECL_GEN_OCL_QUERY_IMAGE(access_qual image3d_t) \
+  DECL_GEN_OCL_QUERY_IMAGE(access_qual image2d_depth_t) \
+  DECL_GEN_OCL_QUERY_IMAGE(access_qual image2d_array_depth_t)
 
 DECL_GEN_OCL_RW_IMAGE(image1d_t, 1)
 DECL_GEN_OCL_RW_IMAGE(image1d_buffer_t, 2)
@@ -65,23 +80,9 @@ DECL_GEN_OCL_RW_IMAGE(image3d_t, 4)
 DECL_GEN_OCL_RW_IMAGE(image2d_depth_t, 2)
 DECL_GEN_OCL_RW_IMAGE(image2d_array_depth_t, 4)
 
-DECL_GEN_OCL_QUERY_IMAGE(read_only image1d_t)
-DECL_GEN_OCL_QUERY_IMAGE(read_only image1d_buffer_t)
-DECL_GEN_OCL_QUERY_IMAGE(read_only image1d_array_t)
-DECL_GEN_OCL_QUERY_IMAGE(read_only image2d_t)
-DECL_GEN_OCL_QUERY_IMAGE(read_only image2d_array_t)
-DECL_GEN_OCL_QUERY_IMAGE(read_only image3d_t)
-DECL_GEN_OCL_QUERY_IMAGE(read_only image2d_depth_t)
-DECL_GEN_OCL_QUERY_IMAGE(read_only image2d_array_depth_t)
-
-DECL_GEN_OCL_QUERY_IMAGE(write_only image1d_t)
-DECL_GEN_OCL_QUERY_IMAGE(write_only image1d_buffer_t)
-DECL_GEN_OCL_QUERY_IMAGE(write_only image1d_array_t)
-DECL_GEN_OCL_QUERY_IMAGE(write_only image2d_t)
-DECL_GEN_OCL_QUERY_IMAGE(write_only image2d_array_t)
-DECL_GEN_OCL_QUERY_IMAGE(write_only image3d_t)
-DECL_GEN_OCL_QUERY_IMAGE(write_only image2d_depth_t)
-DECL_GEN_OCL_QUERY_IMAGE(write_only image2d_array_depth_t)
+DECL_GEN_OCL_QUERY_IMAGES(read_only)
+DECL_GEN_OCL_QUERY_IMAGES(write_only)
+FOR_READ_WRITE(DECL_GEN_OCL_QUERY_IMAGES(read_write))
 
 ///////////////////////////////////////////////////////////////////////////////
 // helper functions to validate array index.
@@ -109,6 +110,7 @@ GEN_VALIDATE_LAYER(int, 4, access_qual image2d_array_depth_t, s2)
 
 GEN_VALIDATE_LAYERS(read_only)
 GEN_VALIDATE_LAYERS(write_only)
+FOR_READ_WRITE(GEN_VALIDATE_LAYERS(read_write))
 
 // For non array image type, we need to do nothing.
 #define GEN_VALIDATE_ARRAY_INDEX(coord_type, image_type) \
@@ -117,31 +119,22 @@ INLINE_OVERLOADABLE coord_type __gen_validate_array_index(coord_type coord, imag
   return coord; \
 }
 
-GEN_VALIDATE_ARRAY_INDEX(float, read_only image1d_t)
-GEN_VALIDATE_ARRAY_INDEX(int, read_only image1d_t)
-GEN_VALIDATE_ARRAY_INDEX(float2, read_only image2d_t)
-GEN_VALIDATE_ARRAY_INDEX(int2, read_only image2d_t)
-GEN_VALIDATE_ARRAY_INDEX(float2, read_only image2d_depth_t)
-GEN_VALIDATE_ARRAY_INDEX(int2, read_only image2d_depth_t)
-GEN_VALIDATE_ARRAY_INDEX(float4, read_only image3d_t)
-GEN_VALIDATE_ARRAY_INDEX(int4, read_only image3d_t)
-GEN_VALIDATE_ARRAY_INDEX(float3, read_only image3d_t)
-GEN_VALIDATE_ARRAY_INDEX(int3, read_only image3d_t)
-GEN_VALIDATE_ARRAY_INDEX(float, read_only image1d_buffer_t)
-GEN_VALIDATE_ARRAY_INDEX(int, read_only image1d_buffer_t)
-
-GEN_VALIDATE_ARRAY_INDEX(float, write_only image1d_t)
-GEN_VALIDATE_ARRAY_INDEX(int, write_only image1d_t)
-GEN_VALIDATE_ARRAY_INDEX(float2, write_only image2d_t)
-GEN_VALIDATE_ARRAY_INDEX(int2, write_only image2d_t)
-GEN_VALIDATE_ARRAY_INDEX(float2, write_only image2d_depth_t)
-GEN_VALIDATE_ARRAY_INDEX(int2, write_only image2d_depth_t)
-GEN_VALIDATE_ARRAY_INDEX(float4, write_only image3d_t)
-GEN_VALIDATE_ARRAY_INDEX(int4, write_only image3d_t)
-GEN_VALIDATE_ARRAY_INDEX(float3, write_only image3d_t)
-GEN_VALIDATE_ARRAY_INDEX(int3, write_only image3d_t)
-GEN_VALIDATE_ARRAY_INDEX(float, write_only image1d_buffer_t)
-GEN_VALIDATE_ARRAY_INDEX(int, write_only image1d_buffer_t)
+#define GEN_VALIDATE_ARRAY_INDICES(access_qual) \
+  GEN_VALIDATE_ARRAY_INDEX(float, access_qual image1d_t) \
+  GEN_VALIDATE_ARRAY_INDEX(int, access_qual image1d_t) \
+  GEN_VALIDATE_ARRAY_INDEX(float, access_qual image1d_buffer_t) \
+  GEN_VALIDATE_ARRAY_INDEX(int, access_qual image1d_buffer_t) \
+  GEN_VALIDATE_ARRAY_INDEX(float2, access_qual image2d_t) \
+  GEN_VALIDATE_ARRAY_INDEX(int2, access_qual image2d_t) \
+  GEN_VALIDATE_ARRAY_INDEX(float2, access_qual image2d_depth_t) \
+  GEN_VALIDATE_ARRAY_INDEX(int2, access_qual image2d_depth_t) \
+  GEN_VALIDATE_ARRAY_INDEX(float3, access_qual image3d_t) \
+  GEN_VALIDATE_ARRAY_INDEX(int3, access_qual image3d_t) \
+  GEN_VALIDATE_ARRAY_INDEX(float4, access_qual image3d_t) \
+  GEN_VALIDATE_ARRAY_INDEX(int4, access_qual image3d_t)
+GEN_VALIDATE_ARRAY_INDICES(read_only)
+GEN_VALIDATE_ARRAY_INDICES(write_only)
+FOR_READ_WRITE(GEN_VALIDATE_ARRAY_INDICES(read_write))
 
 ///////////////////////////////////////////////////////////////////////////////
 // Helper functions to work around some coordiate boundary issues.
@@ -320,6 +313,125 @@ INLINE_OVERLOADABLE float3 __gen_fixup_neg_boundary(float3 coord)
 }
 
 ///////////////////////////////////////////////////////////////////////////////
+// Pixels of read_write images.
+// The sampler has a cache with old pixels, and the message that empties it hangs
+// an Ivy Bridge. So they come through the data port as the writes do. It gives
+// the bits of a pixel, in numbers of 32 bits.
+///////////////////////////////////////////////////////////////////////////////
+
+#ifdef __opencl_c_read_write_images
+
+INLINE_OVERLOADABLE int __gen_channel_bits(int type)
+{
+  return type == CLK_SNORM_INT8 || type == CLK_UNORM_INT8 || type == CLK_SIGNED_INT8 || type == CLK_UNSIGNED_INT8 ? 8
+         : type == CLK_SIGNED_INT32 || type == CLK_UNSIGNED_INT32 || type == CLK_FLOAT                          ? 32
+                                                                                                                  : 16;
+}
+
+INLINE_OVERLOADABLE int __gen_channel_count(int order)
+{
+  return order == CLK_R || order == CLK_DEPTH ? 1 : order == CLK_RG ? 2 : 4;
+}
+
+// Rows with more than 16384 numbers go on in the second surface
+#define DECL_READ_WORDS(image_type, n, x)                                       \
+INLINE_OVERLOADABLE uint4 __gen_read_words(read_write image_type image, int##n coord) \
+{                                                                               \
+  const int words = __gen_channel_bits(__gen_ocl_get_image_channel_data_type(image)) * \
+                    __gen_channel_count(__gen_ocl_get_image_channel_order(image)) / 32; \
+  uint4 data = 0;                                                               \
+  if (words <= 1) {                                                             \
+    data.s0 = __gen_ocl_read_image_word(image, coord, 0);                       \
+  } else if (words == 4 && x >= 4096) {                                         \
+    x = (x - 4096) * 4;                                                         \
+    data.s0 = __gen_ocl_read_image_word(image, coord, 1);                       \
+    x++;                                                                        \
+    data.s1 = __gen_ocl_read_image_word(image, coord, 1);                       \
+    x++;                                                                        \
+    data.s2 = __gen_ocl_read_image_word(image, coord, 1);                       \
+    x++;                                                                        \
+    data.s3 = __gen_ocl_read_image_word(image, coord, 1);                       \
+  } else {                                                                      \
+    x *= words;                                                                 \
+    data.s0 = __gen_ocl_read_image_word(image, coord, 0);                       \
+    x++;                                                                        \
+    data.s1 = __gen_ocl_read_image_word(image, coord, 0);                       \
+    if (words == 4) {                                                           \
+      x++;                                                                      \
+      data.s2 = __gen_ocl_read_image_word(image, coord, 0);                     \
+      x++;                                                                      \
+      data.s3 = __gen_ocl_read_image_word(image, coord, 0);                     \
+    }                                                                           \
+  }                                                                             \
+  return data;                                                                  \
+}
+DECL_READ_WORDS(image1d_t, 1, coord)
+DECL_READ_WORDS(image1d_buffer_t, 2, coord.s0)
+DECL_READ_WORDS(image1d_array_t, 2, coord.s0)
+DECL_READ_WORDS(image2d_t, 2, coord.s0)
+DECL_READ_WORDS(image2d_array_t, 3, coord.s0)
+DECL_READ_WORDS(image2d_array_t, 4, coord.s0)
+DECL_READ_WORDS(image3d_t, 3, coord.s0)
+DECL_READ_WORDS(image3d_t, 4, coord.s0)
+DECL_READ_WORDS(image2d_depth_t, 2, coord.s0)
+DECL_READ_WORDS(image2d_array_depth_t, 4, coord.s0)
+#undef DECL_READ_WORDS
+
+// Each channel at the top of its number, the bits below are not defined
+INLINE_OVERLOADABLE uint4 __gen_split_channels(uint4 data, int bits)
+{
+  return bits == 8    ? data.s0000 << (uint4)(24, 16, 8, 0)
+         : bits == 16 ? data.s0011 << (uint4)(16, 0, 16, 0)
+                      : data;
+}
+
+#define DECL_ADD_CHANNELS(type)                                                 \
+INLINE_OVERLOADABLE type##4 __gen_add_channels(type##4 pixel, int order)        \
+{                                                                               \
+  const int count = __gen_channel_count(order);                                 \
+  return count == 1 ? (type##4)(pixel.s0, 0, 0, 1) : count == 2 ? (type##4)(pixel.s01, 0, 1) : pixel; \
+}
+DECL_ADD_CHANNELS(int)
+DECL_ADD_CHANNELS(uint)
+DECL_ADD_CHANNELS(float)
+#undef DECL_ADD_CHANNELS
+
+INLINE_OVERLOADABLE uint4 __gen_convert_pixel_ui(uint4 data, int type, int order)
+{
+  const int bits = __gen_channel_bits(type);
+  return __gen_add_channels(__gen_split_channels(data, bits) >> (uint)(32 - bits), order);
+}
+
+INLINE_OVERLOADABLE int4 __gen_convert_pixel_i(uint4 data, int type, int order)
+{
+  const int bits = __gen_channel_bits(type);
+  return __gen_add_channels(as_int4(__gen_split_channels(data, bits)) >> (32 - bits), order);
+}
+
+float __gen_ocl_f16to32(short h);
+
+INLINE_OVERLOADABLE float4 __gen_convert_pixel_f(uint4 data, int type, int order)
+{
+  const int bits = __gen_channel_bits(type);
+  const uint4 channels = __gen_split_channels(data, bits);
+  float4 pixel;
+  if (type == CLK_FLOAT)
+    pixel = as_float4(data);
+  else if (type == CLK_HALF_FLOAT) {
+    const short8 halves = as_short8(channels);
+    pixel = (float4)(__gen_ocl_f16to32(halves.s1), __gen_ocl_f16to32(halves.s3), __gen_ocl_f16to32(halves.s5),
+                     __gen_ocl_f16to32(halves.s7));
+  } else if (type == CLK_UNORM_INT8 || type == CLK_UNORM_INT16)
+    pixel = convert_float4(channels >> (uint)(32 - bits)) * (type == CLK_UNORM_INT8 ? 1 / 255.0f : 1 / 65535.0f);
+  else
+    pixel = max(convert_float4(as_int4(channels) >> (32 - bits)) * (type == CLK_SNORM_INT8 ? 1 / 127.0f : 1 / 32767.0f), -1.0f);
+  if (order == CLK_BGRA) pixel = pixel.s2103;
+  return __gen_add_channels(pixel, order);
+}
+
+#endif /* __opencl_c_read_write_images */
+
+///////////////////////////////////////////////////////////////////////////////
 // Built-in Image Read/Write Functions
 ///////////////////////////////////////////////////////////////////////////////
 
@@ -372,9 +484,9 @@ INLINE_OVERLOADABLE float3 __gen_fixup_neg_boundary(float3 coord)
                                           convert_float ##n (tmpCoord), 0);   \
   }
 
-#define DECL_READ_IMAGE_NOSAMPLER(access_qual, image_type, image_data_type,   \
+#define DECL_READ_IMAGE_NOSAMPLER(image_type, image_data_type,   \
                                   suffix, coord_type, n)                      \
-  OVERLOADABLE image_data_type read_image ##suffix(access_qual image_type cl_image, \
+  OVERLOADABLE image_data_type read_image ##suffix(read_only image_type cl_image, \
                                                coord_type coord)              \
   {                                                                           \
     coord = __gen_validate_array_index(coord, cl_image);                      \
@@ -382,6 +494,15 @@ INLINE_OVERLOADABLE float3 __gen_fixup_neg_boundary(float3 coord)
                                | CLK_FILTER_NEAREST;                          \
     return __gen_ocl_read_image ##suffix(                                     \
              cl_image, defaultSampler, convert_float ##n (coord), 0);         \
+  }
+
+#define DECL_READ_PIXEL(image_type, image_data_type, suffix, coord_type)      \
+  OVERLOADABLE image_data_type read_image ##suffix(read_write image_type cl_image, coord_type coord) \
+  {                                                                           \
+    return __gen_convert_pixel_ ##suffix(                                     \
+             __gen_read_words(cl_image, __gen_validate_array_index(coord, cl_image)), \
+             __gen_ocl_get_image_channel_data_type(cl_image),                 \
+             __gen_ocl_get_image_channel_order(cl_image));                    \
   }
 
 #define DECL_WRITE_IMAGE(access_qual, image_type, image_data_type, suffix, coord_type)   \
@@ -398,8 +519,10 @@ INLINE_OVERLOADABLE float3 __gen_fixup_neg_boundary(float3 coord)
                    image_data_type, suffix, int ##n, n)                       \
   DECL_READ_IMAGE1(int_clamping_fix, image_type,                              \
                    image_data_type, suffix, float ##n, n)                     \
-  DECL_READ_IMAGE_NOSAMPLER(read_only, image_type, image_data_type, suffix, int ##n, n)  \
-  DECL_WRITE_IMAGE(write_only, image_type, image_data_type, suffix, int ##n)
+  DECL_READ_IMAGE_NOSAMPLER(image_type, image_data_type, suffix, int ##n, n)  \
+  DECL_WRITE_IMAGE(write_only, image_type, image_data_type, suffix, int ##n) \
+  FOR_READ_WRITE(DECL_READ_PIXEL(image_type, image_data_type, suffix, int ##n)) \
+  FOR_READ_WRITE(DECL_WRITE_IMAGE(read_write, image_type, image_data_type, suffix, int ##n))
 
 // 1D
 #define DECL_IMAGE_TYPE(image_type, n)                                        \
@@ -422,6 +545,16 @@ DECL_IMAGE(0, image2d_array_depth_t, float4, f, 4)
 #undef read_imagef
 #undef write_imagef
 
+#define DECL_DEPTH_IMAGE_NOSAMPLER(read_type, write_type, n)                                 \
+OVERLOADABLE float read_imagef(read_type image, int##n coord)                                \
+{                                                                                            \
+  return __gen_read_depth(image, coord).x;                                                   \
+}                                                                                            \
+OVERLOADABLE void write_imagef(write_type image, int##n coord, float depth)                  \
+{                                                                                            \
+  __gen_write_depth(image, coord, (float4)(depth, 0, 0, 1));                                 \
+}
+
 #define DECL_DEPTH_IMAGE(image_type, n)                                                      \
 OVERLOADABLE float read_imagef(read_only image_type image, const sampler_t sampler, int##n coord) \
 {                                                                                            \
@@ -431,21 +564,15 @@ OVERLOADABLE float read_imagef(read_only image_type image, const sampler_t sampl
 {                                                                                            \
   return __gen_read_depth(image, sampler, coord).x;                                          \
 }                                                                                            \
-OVERLOADABLE float read_imagef(read_only image_type image, int##n coord)                     \
-{                                                                                            \
-  return __gen_read_depth(image, coord).x;                                                   \
-}                                                                                            \
-OVERLOADABLE void write_imagef(write_only image_type image, int##n coord, float depth)       \
-{                                                                                            \
-  __gen_write_depth(image, coord, (float4)(depth, 0, 0, 1));                                 \
-}
+DECL_DEPTH_IMAGE_NOSAMPLER(read_only image_type, write_only image_type, n)                   \
+FOR_READ_WRITE(DECL_DEPTH_IMAGE_NOSAMPLER(read_write image_type, read_write image_type, n))
 
 DECL_DEPTH_IMAGE(image2d_depth_t, 2)
 DECL_DEPTH_IMAGE(image2d_array_depth_t, 4)
 
-#define DECL_READ_IMAGE1D_BUFFER_NOSAMPLER(access_qual, image_type, image_data_type, \
+#define DECL_READ_IMAGE1D_BUFFER_NOSAMPLER(image_type, image_data_type, \
                                   suffix, coord_type)                         \
-  OVERLOADABLE image_data_type read_image ##suffix(access_qual image_type cl_image,       \
+  OVERLOADABLE image_data_type read_image ##suffix(read_only image_type cl_image,       \
                                                coord_type coord)              \
   {                                                                           \
     sampler_t defaultSampler = CLK_NORMALIZED_COORDS_FALSE | CLK_ADDRESS_NONE \
@@ -455,6 +582,15 @@ DECL_DEPTH_IMAGE(image2d_array_depth_t, 4)
     effectCoord.s1 = coord / 8192;                                            \
     return __gen_ocl_read_image ##suffix(                                     \
              cl_image, defaultSampler, convert_float2(effectCoord), 0);       \
+  }
+
+#define DECL_READ_PIXEL1D_BUFFER(image_data_type, suffix)                     \
+  OVERLOADABLE image_data_type read_image ##suffix(read_write image1d_buffer_t cl_image, int coord) \
+  {                                                                           \
+    return __gen_convert_pixel_ ##suffix(                                     \
+             __gen_read_words(cl_image, (int2)(coord % 8192, coord / 8192)),  \
+             __gen_ocl_get_image_channel_data_type(cl_image),                 \
+             __gen_ocl_get_image_channel_order(cl_image));                    \
   }
 
 #define DECL_WRITE_IMAGE1D_BUFFER(access_qual, image_type, image_data_type, suffix, coord_type) \
@@ -469,9 +605,11 @@ DECL_DEPTH_IMAGE(image2d_array_depth_t, 4)
   }
 
 #define DECL_IMAGE_1DBuffer(int_clamping_fix, image_data_type, suffix)        \
-  DECL_READ_IMAGE1D_BUFFER_NOSAMPLER(read_only, image1d_buffer_t, image_data_type,       \
+  DECL_READ_IMAGE1D_BUFFER_NOSAMPLER(image1d_buffer_t, image_data_type,       \
                                      suffix, int)                             \
-  DECL_WRITE_IMAGE1D_BUFFER(write_only, image1d_buffer_t, image_data_type, suffix, int)
+  DECL_WRITE_IMAGE1D_BUFFER(write_only, image1d_buffer_t, image_data_type, suffix, int) \
+  FOR_READ_WRITE(DECL_READ_PIXEL1D_BUFFER(image_data_type, suffix)) \
+  FOR_READ_WRITE(DECL_WRITE_IMAGE1D_BUFFER(read_write, image1d_buffer_t, image_data_type, suffix, int))
 
 DECL_IMAGE_1DBuffer(GEN_FIX_INT_CLAMPING, int4, i)
 DECL_IMAGE_1DBuffer(GEN_FIX_INT_CLAMPING, uint4, ui)
@@ -550,8 +688,10 @@ INLINE_OVERLOADABLE int4 __gen_fixup_1darray_coord(int2 coord, image1d_array_t i
   DECL_READ_IMAGE0_1DArray(int_clamping_fix, image_data_type, suffix, int2)   \
   DECL_READ_IMAGE1_1DArray(int_clamping_fix, image_data_type,                 \
                            suffix, float2)                                    \
-  DECL_READ_IMAGE_NOSAMPLER(read_only, image1d_array_t, image_data_type, suffix, int2, 2) \
-  DECL_WRITE_IMAGE(write_only, image1d_array_t, image_data_type, suffix, int2)
+  DECL_READ_IMAGE_NOSAMPLER(image1d_array_t, image_data_type, suffix, int2, 2) \
+  DECL_WRITE_IMAGE(write_only, image1d_array_t, image_data_type, suffix, int2) \
+  FOR_READ_WRITE(DECL_READ_PIXEL(image1d_array_t, image_data_type, suffix, int2)) \
+  FOR_READ_WRITE(DECL_WRITE_IMAGE(read_write, image1d_array_t, image_data_type, suffix, int2))
 
 DECL_IMAGE_1DArray(GEN_FIX_INT_CLAMPING, int4, i)
 DECL_IMAGE_1DArray(GEN_FIX_INT_CLAMPING, uint4, ui)
@@ -574,25 +714,6 @@ DECL_IMAGE_1DArray(0, float4, f)
     return __gen_ocl_get_image_width(image);                                  \
   }
 
-DECL_IMAGE_INFO_COMMON(read_only image1d_t)
-DECL_IMAGE_INFO_COMMON(read_only image1d_buffer_t)
-DECL_IMAGE_INFO_COMMON(read_only image1d_array_t)
-DECL_IMAGE_INFO_COMMON(read_only image2d_t)
-DECL_IMAGE_INFO_COMMON(read_only image3d_t)
-DECL_IMAGE_INFO_COMMON(read_only image2d_array_t)
-DECL_IMAGE_INFO_COMMON(read_only image2d_depth_t)
-DECL_IMAGE_INFO_COMMON(read_only image2d_array_depth_t)
-
-DECL_IMAGE_INFO_COMMON(write_only image1d_t)
-DECL_IMAGE_INFO_COMMON(write_only image1d_buffer_t)
-DECL_IMAGE_INFO_COMMON(write_only image1d_array_t)
-DECL_IMAGE_INFO_COMMON(write_only image2d_t)
-DECL_IMAGE_INFO_COMMON(write_only image3d_t)
-DECL_IMAGE_INFO_COMMON(write_only image2d_array_t)
-DECL_IMAGE_INFO_COMMON(write_only image2d_depth_t)
-DECL_IMAGE_INFO_COMMON(write_only image2d_array_depth_t)
-
-
 // 2D extra Info
 #define DECL_IMAGE_INFO_2D(image_type)                                        \
   OVERLOADABLE int get_image_height(image_type image)                         \
@@ -610,54 +731,40 @@ DECL_IMAGE_INFO_COMMON(write_only image2d_array_depth_t)
     return __gen_ocl_get_image_depth(image);                                  \
   }
 
-DECL_IMAGE_INFO_2D(read_only image2d_t)
-DECL_IMAGE_INFO_2D(write_only image2d_t)
-DECL_IMAGE_INFO_2D(read_only image2d_depth_t)
-DECL_IMAGE_INFO_2D(write_only image2d_depth_t)
-DECL_IMAGE_INFO_2D_ARRAY(read_only image2d_array_t)
-DECL_IMAGE_INFO_2D_ARRAY(write_only image2d_array_t)
-DECL_IMAGE_INFO_2D_ARRAY(read_only image2d_array_depth_t)
-DECL_IMAGE_INFO_2D_ARRAY(write_only image2d_array_depth_t)
+#define DECL_IMAGE_INFO_3D(image_type)                                        \
+  OVERLOADABLE int get_image_height(image_type image)                         \
+  {                                                                           \
+    return __gen_ocl_get_image_height(image);                                 \
+  }                                                                           \
+  OVERLOADABLE int get_image_depth(image_type image)                          \
+  {                                                                           \
+    return __gen_ocl_get_image_depth(image);                                  \
+  }                                                                           \
+  OVERLOADABLE int4 get_image_dim(image_type image)                           \
+  {                                                                           \
+    return (int4)(get_image_width(image), get_image_height(image), get_image_depth(image), 0); \
+  }
+#define DECL_IMAGE_INFO_1D_ARRAY(image_type)                                  \
+  OVERLOADABLE size_t get_image_array_size(image_type image)                  \
+  {                                                                           \
+    return __gen_ocl_get_image_depth(image);                                  \
+  }
 
-// 3D extra Info
-OVERLOADABLE int get_image_height(read_only image3d_t image)
-{
-  return __gen_ocl_get_image_height(image);
-}
-OVERLOADABLE int get_image_depth(read_only image3d_t image)
-{
-  return __gen_ocl_get_image_depth(image);
-}
-OVERLOADABLE int4 get_image_dim(read_only image3d_t image)
-{
-  return (int4) (get_image_width(image),
-                 get_image_height(image),
-                 get_image_depth(image),
-                 0);
-}
-OVERLOADABLE int get_image_height(write_only image3d_t image)
-{
-  return __gen_ocl_get_image_height(image);
-}
-OVERLOADABLE int get_image_depth(write_only image3d_t image)
-{
-  return __gen_ocl_get_image_depth(image);
-}
-OVERLOADABLE int4 get_image_dim(write_only image3d_t image)
-{
-  return (int4) (get_image_width(image),
-                 get_image_height(image),
-                 get_image_depth(image),
-                 0);
-}
-
-// 1D Array info
-OVERLOADABLE size_t get_image_array_size(read_only image1d_array_t image)
-{
-  return __gen_ocl_get_image_depth(image);
-}
-OVERLOADABLE size_t get_image_array_size(write_only image1d_array_t image)
-{
-  return __gen_ocl_get_image_depth(image);
-}
-// End of 1DArray
+#define DECL_IMAGE_INFO(access_qual) \
+  DECL_IMAGE_INFO_COMMON(access_qual image1d_t) \
+  DECL_IMAGE_INFO_COMMON(access_qual image1d_buffer_t) \
+  DECL_IMAGE_INFO_COMMON(access_qual image1d_array_t) \
+  DECL_IMAGE_INFO_COMMON(access_qual image2d_t) \
+  DECL_IMAGE_INFO_COMMON(access_qual image2d_array_t) \
+  DECL_IMAGE_INFO_COMMON(access_qual image3d_t) \
+  DECL_IMAGE_INFO_COMMON(access_qual image2d_depth_t) \
+  DECL_IMAGE_INFO_COMMON(access_qual image2d_array_depth_t) \
+  DECL_IMAGE_INFO_1D_ARRAY(access_qual image1d_array_t) \
+  DECL_IMAGE_INFO_2D(access_qual image2d_t) \
+  DECL_IMAGE_INFO_2D(access_qual image2d_depth_t) \
+  DECL_IMAGE_INFO_2D_ARRAY(access_qual image2d_array_t) \
+  DECL_IMAGE_INFO_2D_ARRAY(access_qual image2d_array_depth_t) \
+  DECL_IMAGE_INFO_3D(access_qual image3d_t)
+DECL_IMAGE_INFO(read_only)
+DECL_IMAGE_INFO(write_only)
+FOR_READ_WRITE(DECL_IMAGE_INFO(read_write))

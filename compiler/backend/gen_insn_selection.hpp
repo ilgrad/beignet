@@ -182,6 +182,7 @@ public:
     case SEL_OP_DWORD_GATHER: return extra.function;
     case SEL_OP_SAMPLE: return extra.rdbti;
     case SEL_OP_VME: return extra.vme_bti;
+    case SEL_OP_TYPED_READ:
     case SEL_OP_TYPED_WRITE: return extra.bti;
     default: GBE_ASSERT(0);
     }
@@ -199,6 +200,7 @@ private:
     case SEL_OP_DWORD_GATHER: extra.function = bti; return;
     case SEL_OP_SAMPLE: extra.rdbti = bti; return;
     case SEL_OP_VME: extra.vme_bti = bti; return;
+    case SEL_OP_TYPED_READ:
     case SEL_OP_TYPED_WRITE: extra.bti = bti; return;
     default: GBE_ASSERT(0);
     }

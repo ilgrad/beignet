@@ -24,6 +24,7 @@
 
 #include "backend/gen_context.hpp"
 #include "backend/gen_defs.hpp"
+#include "gen_devices.h"
 #include "backend/gen_encoder.hpp"
 #include "backend/gen_insn_selection.hpp"
 #include "backend/gen_insn_scheduling.hpp"
@@ -1837,35 +1838,38 @@ void GenContext::emitDoubleMode(void) {
 
 void GenContext::emitBarrierInstruction(const SelectionInstruction &insn) {
   const GenRegister src = ra->genReg(insn.src(0));
-  const GenRegister fenceDst = ra->genReg(insn.dst(0));
-  uint32_t barrierType = insn.extra.barrierType;
+  const GenRegister fenceDst = GenRegister::retype(ra->genReg(insn.dst(0)), GEN_TYPE_UD);
+  const uint32_t barrierType = insn.extra.barrierType;
   const GenRegister barrierId = ra->genReg(GenRegister::ud1grf(ir::ocl::barrierid));
+  const auto wait = [&] { p->MOV(fenceDst, fenceDst); };
 
-  if (barrierType & ir::SYNC_GLOBAL_READ_FENCE) {
-    p->push();
-    p->curr.execWidth = 8;
-    p->curr.physicalFlag = 0;
-    p->curr.predicate = GEN_PREDICATE_NONE;
-    p->curr.noMask = 1;
-    p->FENCE(GenRegister::retype(fenceDst, GEN_TYPE_UD));
-    p->MOV(GenRegister::retype(fenceDst, GEN_TYPE_UD), GenRegister::retype(fenceDst, GEN_TYPE_UD)); // wait for it
-    p->pop();
-  }
-  if (!(barrierType & ir::SYNC_WORKGROUP_EXEC)) return;
   p->push();
   // As only the payload.2 is used and all the other regions are ignored
   // SIMD8 mode here is safe.
   p->curr.execWidth = 8;
   p->curr.physicalFlag = 0;
-  p->curr.noMask = 1;
-  // Copy barrier id from r0.
-  p->AND(src, barrierId, GenRegister::immud(0x0f000000));
-  // A barrier is OK to start the thread synchronization *and* SLM fence
-  p->BARRIER(src);
-  p->curr.execWidth = 1;
-  // Now we wait for the other threads
   p->curr.predicate = GEN_PREDICATE_NONE;
-  p->WAIT();
+  p->curr.noMask = 1;
+  if (barrierType & ir::SYNC_GLOBAL_READ_FENCE) {
+    p->FENCE(fenceDst, GEN_SFID_DATAPORT_DATA);
+    wait();
+  }
+  if (barrierType & ir::SYNC_IMAGE_FENCE) {
+    // Haswell writes images through the port of the buffers
+    p->FENCE(fenceDst, IS_GEN75(deviceID) ? GEN_SFID_DATAPORT_DATA : GEN_SFID_DATAPORT_RENDER);
+    wait();
+  }
+  if (barrierType & ir::SYNC_WORKGROUP_EXEC) {
+    // Copy barrier id from r0.
+    p->AND(src, barrierId, GenRegister::immud(0x0f000000));
+    // A barrier is OK to start the thread synchronization *and* SLM fence
+    p->BARRIER(src);
+    p->push();
+    p->curr.execWidth = 1;
+    // Now we wait for the other threads
+    p->WAIT();
+    p->pop();
+  }
   p->pop();
 }
 
@@ -2581,10 +2585,14 @@ void GenContext::scratchRead(const GenRegister dst, const GenRegister header, ui
   p->pop();
 }
 
+void GenContext::emitTypedReadInstruction(const SelectionInstruction &insn) {
+  p->TYPED_READ(ra->genReg(insn.dst(0)), GenRegister::retype(ra->genReg(insn.src(0)), GEN_TYPE_UD), insn.getbti());
+}
+
 void GenContext::emitTypedWriteInstruction(const SelectionInstruction &insn) {
   const GenRegister header = GenRegister::retype(ra->genReg(insn.src(0)), GEN_TYPE_UD);
   const uint32_t bti = insn.getbti();
-  p->TYPED_WRITE(header, true, bti);
+  p->TYPED_WRITE(header, bti);
 }
 
 /*! What a sum, minimum or maximum of nothing is */

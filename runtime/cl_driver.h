@@ -114,6 +114,8 @@ extern void cl_gpgpu_bind_buf(cl_gpgpu, cl_buffer, int32_t curbe_offset, uint32_
 extern void cl_gpgpu_bind_all_memory(cl_gpgpu, uint8_t bti);
 extern void cl_gpgpu_bind_image(cl_gpgpu, uint32_t bti, const struct _cl_mem_image *);
 /* The same for motion estimation. Only on Gen7, does nothing on Haswell */
+extern void cl_gpgpu_bind_image_layers(cl_gpgpu, uint32_t bti, const struct _cl_mem_image *);
+extern void cl_gpgpu_bind_image_words(cl_gpgpu, uint32_t bti, const struct _cl_mem_image *);
 extern void cl_gpgpu_bind_media_image(cl_gpgpu, uint32_t bti, const struct _cl_mem_image *);
 extern void cl_gpgpu_bind_samplers(cl_gpgpu, const uint32_t *samplers, size_t n);
 extern void cl_gpgpu_bind_vme(cl_gpgpu, cl_accelerator_intel);

@@ -45,6 +45,10 @@ public:
   void setInfoOffset(ImageInfoKey key, uint32_t offset);
   /*! Forget all offsets */
   void clearInfo();
+  /*! More surfaces for an image, see ImageInfo. They come from the end of the binding table */
+  uint8_t appendView(uint8_t index, int32_t ImageInfo::*view, uint32_t surfaces);
+  /*! The other surfaces must stay below this one */
+  int32_t getFirstView(void) const { return firstView; }
   /*! Binding table index */
   uint32_t getIdx(Register imageReg) const;
   size_t getDataSize(void) const { return images.size(); }
@@ -54,6 +58,7 @@ public:
 
 private:
   vector<ImageInfo> images;
+  int32_t firstView = BTI_MAX_ID + 1;
   map<Register, uint32_t> regMap;     //!< Argument register to position in images
   map<uint16_t, Register> infoRegMap; //!< ImageInfoKey to register
 };

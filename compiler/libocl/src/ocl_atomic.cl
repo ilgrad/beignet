@@ -11,24 +11,24 @@
 #include "ocl_generic_space.h"
 
 /* The atomic operations of the hardware have no order. A fence waits until the reads and writes before it are done */
-void __gen_ocl_fence(void);
+void __gen_ocl_fence(uint flags);
 
 static void release(memory_order order, memory_scope scope) {
   if (scope != memory_scope_work_item && order != memory_order_relaxed && order != memory_order_acquire)
-    __gen_ocl_fence();
+    __gen_ocl_fence(0);
 }
 
 static void acquire(memory_order order, memory_scope scope) {
   if (scope != memory_scope_work_item && order != memory_order_relaxed && order != memory_order_release)
-    __gen_ocl_fence();
+    __gen_ocl_fence(0);
 }
 
 OVERLOADABLE void atomic_work_item_fence(cl_mem_fence_flags flags, memory_order order, memory_scope scope) {
-  if (order != memory_order_relaxed) __gen_ocl_fence();
+  if (order != memory_order_relaxed) __gen_ocl_fence(flags);
 }
 OVERLOADABLE void work_group_barrier(cl_mem_fence_flags flags) { barrier(flags); }
 OVERLOADABLE void work_group_barrier(cl_mem_fence_flags flags, memory_scope scope) { barrier(flags); }
-OVERLOADABLE void sub_group_barrier(cl_mem_fence_flags flags, memory_scope scope) { __gen_ocl_fence(); }
+OVERLOADABLE void sub_group_barrier(cl_mem_fence_flags flags, memory_scope scope) { __gen_ocl_fence(flags); }
 
 #define USUAL memory_order_seq_cst, memory_scope_device
 

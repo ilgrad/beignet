@@ -217,6 +217,7 @@ struct FunctionArgument {
   const std::string name; //!< Holds the function name for IR output
   InfoFromLLVM info;      //!< Holds the llvm passed info
   uint8_t bti;            //!< binding table index
+  bool isReadWriteImage() const { return type == IMAGE && info.accessQual == "read_write"; }
 };
 
 /*! Maps the pushed register to the function argument */

@@ -196,10 +196,10 @@ void GenEncoder::setMessageDescriptor(GenNativeInstruction *inst, enum GenMessag
   inst->header.destreg_or_condmod = sfid;
 }
 
-void GenEncoder::setTypedWriteMessage(GenNativeInstruction *insn, unsigned char bti, unsigned char msg_type,
-                                      uint32_t msg_length, bool header_present) {
+void GenEncoder::setTypedMessage(GenNativeInstruction *insn, unsigned char bti, unsigned char msg_type,
+                                 uint32_t msg_length, uint32_t response_length) {
   const GenMessageTarget sfid = GEN_SFID_DATAPORT_RENDER;
-  setMessageDescriptor(insn, sfid, msg_length, 0, header_present);
+  setMessageDescriptor(insn, sfid, msg_length, response_length, true);
   insn->bits3.gen7_typed_rw.bti = bti;
   insn->bits3.gen7_typed_rw.msg_type = msg_type;
 }
@@ -761,13 +761,13 @@ void GenEncoder::BARRIER(GenRegister src) {
   insn->bits3.msg_gateway.notify = 0x1;
 }
 
-void GenEncoder::FENCE(GenRegister dst) {
+void GenEncoder::FENCE(GenRegister dst, GenMessageTarget port) {
   GenNativeInstruction *insn = this->next(GEN_OPCODE_SEND);
   this->setHeader(insn);
   this->setDst(insn, dst);
   this->setSrc0(insn, GenRegister::ud8grf(0, 0)); // the header of the thread
   this->setSrc1(insn, GenRegister::immud(0));
-  setMessageDescriptor(insn, GEN_SFID_DATAPORT_DATA, 1, 1, 1);
+  setMessageDescriptor(insn, port, 1, 1, true);
   insn->bits3.gen7_memory_fence.msg_type = GEN_MEM_FENCE;
   insn->bits3.gen7_memory_fence.commit_enable = 0x1;
 }
@@ -1033,16 +1033,25 @@ void GenEncoder::VME(unsigned char bti, GenRegister dest, GenRegister msg, uint3
   setVmeMessage(insn, bti, response_length, msg_length, msg_type, vme_search_path_lut, lut_sub);
 }
 
-void GenEncoder::TYPED_WRITE(GenRegister msg, bool header_present, unsigned char bti) {
+void GenEncoder::TYPED_READ(GenRegister dst, GenRegister msg, uint8_t bti) {
   GenNativeInstruction *insn = this->next(GEN_OPCODE_SEND);
-  uint32_t msg_type = GEN_TYPED_WRITE;
-  uint32_t msg_length = header_present ? 9 : 8;
+  this->setHeader(insn);
+  this->setDst(insn, dst);
+  this->setSrc0(insn, msg);
+  this->setSrc1(insn, GenRegister::immud(0));
+  setTypedMessage(insn, bti, GEN_TYPED_READ, 5, 1);
+  insn->bits3.gen7_typed_rw.chan_mask = 0xe; // only red
+}
+
+void GenEncoder::TYPED_WRITE(GenRegister msg, uint8_t bti) {
+  GenNativeInstruction *insn = this->next(GEN_OPCODE_SEND);
   this->setHeader(insn);
   this->setDst(insn, GenRegister::retype(GenRegister::null(), GEN_TYPE_UD));
   this->setSrc0(insn, msg);
   this->setSrc1(insn, GenRegister::immud(0));
-  setTypedWriteMessage(insn, bti, msg_type, msg_length, header_present);
+  setTypedMessage(insn, bti, GEN_TYPED_WRITE, 9, 0);
 }
+
 static void setScratchMessage(GenEncoder *p, GenNativeInstruction *insn, uint32_t offset, uint32_t block_size,
                               uint32_t channel_mode, uint32_t msg_type, uint32_t msg_length, uint32_t response_length) {
   const GenMessageTarget sfid = GEN_SFID_DATAPORT_DATA;

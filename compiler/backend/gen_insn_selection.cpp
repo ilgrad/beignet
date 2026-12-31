@@ -182,7 +182,8 @@ void SelectionInstruction::append(SelectionInstruction &other) {
 bool SelectionInstruction::isRead(void) const {
   return this->opcode == SEL_OP_UNTYPED_READ || this->opcode == SEL_OP_READ64 || this->opcode == SEL_OP_ATOMIC ||
          this->opcode == SEL_OP_BYTE_GATHER || this->opcode == SEL_OP_SAMPLE || this->opcode == SEL_OP_VME ||
-         this->opcode == SEL_OP_DWORD_GATHER || this->opcode == SEL_OP_OBREAD || this->opcode == SEL_OP_MBREAD;
+         this->opcode == SEL_OP_DWORD_GATHER || this->opcode == SEL_OP_OBREAD || this->opcode == SEL_OP_MBREAD ||
+         this->opcode == SEL_OP_TYPED_READ;
 }
 
 bool SelectionInstruction::modAcc(void) const {
@@ -610,6 +611,8 @@ public:
   void VME(uint32_t bti, GenRegister *dst, GenRegister *payloadVal, uint32_t dstNum, uint32_t srcNum, uint32_t msg_type,
            uint32_t vme_search_path_lut, uint32_t lut_sub);
   /*! Encode typed write instructions */
+  /*! msgs has a header and four coordinates */
+  void TYPED_READ(GenRegister dst, const GenRegister msgs[5], uint32_t bti);
   void TYPED_WRITE(GenRegister *msgs, uint32_t msgNum, uint32_t bti, bool is3D);
   /*! Get image information */
   void GET_IMAGE_INFO(uint32_t type, GenRegister *dst, uint32_t dst_num, uint32_t bti);
@@ -2057,6 +2060,18 @@ Selection::Selection(GenContext &ctx) {
 }
 
 Selection75::Selection75(GenContext &ctx) : Selection(ctx) { this->opaque->setSlowByteGather(false); }
+
+void Selection::Opaque::TYPED_READ(GenRegister dst, const GenRegister msgs[5], uint32_t bti) {
+  SelectionInstruction *insn = this->appendInsn(SEL_OP_TYPED_READ, 1, 5);
+  insn->dst(0) = dst;
+  for (uint32_t i = 0; i < 5; ++i) insn->src(i) = msgs[i];
+  insn->setbti(bti);
+  SelectionVector *vector = this->appendVector();
+  vector->regNum = 5;
+  vector->isSrc = 1;
+  vector->offsetID = 0;
+  vector->reg = &insn->src(0);
+}
 
 void Selection::Opaque::TYPED_WRITE(GenRegister *msgs, uint32_t msgNum, uint32_t bti, bool is3D) {
   uint32_t elemID = 0;
@@ -4608,12 +4623,7 @@ DECL_PATTERN(SampleInstruction) {
         msgPayloads[valueID] = sel.selReg(insn.getSrc(valueID), insn.getSrcType());
       msgLen = srcNum;
     }
-    // We switch to a fixup bti for linear filter on a image1d array sampling.
-    uint32_t bti = insn.getImageIndex() + (insn.getSamplerOffset() == 2 ? BTI_WORKAROUND_IMAGE_OFFSET : 0);
-    if (bti > BTI_MAX_ID) {
-      std::cerr << "Too large bti " << bti;
-      return false;
-    }
+    const uint32_t bti = insn.getImageIndex();
     uint32_t sampler = insn.getSamplerIndex();
 
     sel.SAMPLE(dst.data(), insn.getDstNum(), msgPayloads, msgLen, bti, sampler, insn.getSamplerOffset() != 0, false);
@@ -4661,20 +4671,46 @@ DECL_PATTERN(VmeInstruction) {
   DECL_CTOR(VmeInstruction, 1, 1);
 };
 
+/*! The header of the typed messages: all lanes take part */
+static GenRegister typedHeader(Selection::Opaque &sel) {
+  const GenRegister header = GenRegister::ud8grf(sel.reg(ir::FAMILY_REG));
+  sel.push();
+  sel.curr.predicate = GEN_PREDICATE_NONE;
+  sel.curr.noMask = 1;
+  sel.MOV(header, GenRegister::immud(0));
+  sel.curr.execWidth = 1;
+  sel.MOV(sel.getOffsetReg(header, 0, 7 * 4), GenRegister::immud(0xffff));
+  sel.pop();
+  return header;
+}
+
+/*! Typed read instruction pattern. The message has 8 lanes */
+DECL_PATTERN(TypedReadInstruction) {
+  INLINE bool emitOne(Selection::Opaque & sel, const ir::TypedReadInstruction &insn, bool &markChildren) const {
+    const uint32_t simdWidth = sel.ctx.getSimdWidth();
+    const GenRegister dst = sel.selReg(insn.getDst(0), ir::TYPE_U32);
+    GenRegister msgs[5] = {typedHeader(sel)}; // header, U, V, W, LOD
+    for (uint32_t i = 1; i < 5; ++i)
+      msgs[i] = sel.selReg(sel.reg(simdWidth == 16 ? ir::FAMILY_WORD : ir::FAMILY_DWORD), ir::TYPE_U32);
+    sel.push();
+    sel.curr.execWidth = 8;
+    for (uint32_t half = 0; half < simdWidth / 8; ++half) {
+      sel.curr.quarterControl = half == 0 ? GEN_COMPRESSION_Q1 : GEN_COMPRESSION_Q2;
+      for (uint32_t i = 0; i < 4; ++i)
+        sel.MOV(msgs[i + 1], i < insn.getSrcNum() ? GenRegister::Qn(sel.selReg(insn.getSrc(i), ir::TYPE_U32), half)
+                                                  : GenRegister::immud(0));
+      sel.TYPED_READ(GenRegister::Qn(dst, half), msgs, insn.getSurface());
+    }
+    sel.pop();
+    return true;
+  }
+  DECL_CTOR(TypedReadInstruction, 1, 1);
+};
+
 /*! Typed write instruction pattern. */
 DECL_PATTERN(TypedWriteInstruction) {
   INLINE bool emitOne(Selection::Opaque & sel, const ir::TypedWriteInstruction &insn, bool &markChildren) const {
-    const GenRegister header = GenRegister::ud8grf(sel.reg(ir::FAMILY_REG));
-    sel.push();
-    sel.curr.predicate = GEN_PREDICATE_NONE;
-    sel.curr.noMask = 1;
-    sel.MOV(header, GenRegister::immud(0));
-    sel.curr.execWidth = 1;
-    GenRegister channelEn = sel.getOffsetReg(header, 0, 7 * 4);
-    // Enable all channels.
-    sel.MOV(channelEn, GenRegister::immud(0xffff));
-    sel.pop();
-
+    const GenRegister header = typedHeader(sel);
     const uint32_t simdWidth = sel.ctx.getSimdWidth();
     if (simdWidth == 16)
       emitWithSimd16(sel, insn, markChildren, header);
@@ -4762,11 +4798,12 @@ DECL_PATTERN(TypedWriteInstruction) {
 DECL_PATTERN(GetImageInfoInstruction) {
   INLINE bool emitOne(Selection::Opaque & sel, const ir::GetImageInfoInstruction &insn, bool &markChildren) const {
     using namespace ir;
-    GenRegister dst;
-    dst = sel.selReg(insn.getDst(0), TYPE_U32);
-    GenRegister imageInfoReg = GenRegister::ud1grf(insn.getSrc(0));
-    sel.MOV(dst, imageInfoReg);
-
+    sel.push();
+    sel.curr.execWidth = 1; // both are uniform
+    sel.curr.noMask = 1;
+    sel.curr.predicate = GEN_PREDICATE_NONE;
+    sel.MOV(sel.selReg(insn.getDst(0), TYPE_U32), GenRegister::ud1grf(insn.getSrc(0)));
+    sel.pop();
     return true;
   }
   DECL_CTOR(GetImageInfoInstruction, 1, 1);
@@ -5288,6 +5325,7 @@ SelectionLibrary::SelectionLibrary(void) {
   this->insert<UnaryInstructionPattern>();
   this->insert<SqrtDivInstructionPattern>();
   this->insert<BinaryInstructionPattern>();
+  this->insert<TypedReadInstructionPattern>();
   this->insert<TypedWriteInstructionPattern>();
   this->insert<SyncInstructionPattern>();
   this->insert<LoadImmInstructionPattern>();

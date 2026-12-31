@@ -71,8 +71,9 @@ enum gbe_get_arg_info_value {
 #define BTI_RESERVED_NUM 2
 #define BTI_MAX_READ_IMAGE_ARGS 128
 #define BTI_MAX_WRITE_IMAGE_ARGS 8
-#define BTI_WORKAROUND_IMAGE_OFFSET 128
+#define BTI_MAX_READ_WRITE_IMAGE_ARGS 64
 #define BTI_MAX_ID 253
+#define MAX_SURFACE_WIDTH 16384
 #define BTI_LOCAL 0xfe
 
 /*! Constant buffer values (ie values to setup in the constant buffer) */
@@ -117,7 +118,8 @@ typedef struct ImageInfo {
   int32_t depthSlot;
   int32_t dataTypeSlot;
   int32_t channelOrderSlot;
-  int32_t dimOrderSlot;
+  int32_t layers; /* another surface: the 1D array as a 2D array. 0: not needed */
+  int32_t words;  /* two more surfaces: the memory of a read_write image. 0: not needed */
 } ImageInfo;
 
 /*! What clGetProgramInfo(CL_PROGRAM_BINARIES) returns for a program */
