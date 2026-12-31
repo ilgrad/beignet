@@ -249,7 +249,7 @@ private:
   public:
     Pragmas(clang::SourceManager &sources, llvm::SHA256 &hash) : sources(sources), hash(hash) {}
     void PragmaDirective(clang::SourceLocation place, clang::PragmaIntroducerKind) override {
-      hashText(hash, "#pragma " + std::to_string(sources.getFileOffset(sources.getFileLoc(place))));
+      hashText(hash, "#pragma " + std::to_string(sources.getSpellingLineNumber(place)));
     }
 
   private:
