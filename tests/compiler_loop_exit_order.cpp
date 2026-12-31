@@ -65,3 +65,25 @@ static void compiler_loop_exit_jump(void) {
 }
 
 MAKE_UTEST_FROM_FUNCTION(compiler_loop_exit_jump)
+
+/* The two ways out of the loop meet late. Only one of them has the address of the last access to the array. */
+static void compiler_loop_exit_goto(void) {
+  run("compiler_loop_exit_goto");
+  for (uint32_t i = 0; i < n; ++i) {
+    uint32_t a = x[i], b = y[i], c = z;
+    bool isLeft = false;
+    for (uint32_t j = 0; j < 14 && !isLeft; j++) {
+      isLeft = (a ? x[i] : z) & 1;
+      if (isLeft) break;
+      a = (a & 255) * (a & 255);
+      b ^= (a & 15) * z;
+      c ^= i / ((c & 1023u) | 1u) >> 26;
+    }
+    if (!isLeft) c ^= (a & 15) == (i & 15) ? a : (a & 15) * z;
+    OCL_ASSERT(result[i * 4] == a);
+    OCL_ASSERT(result[i * 4 + 1] == b);
+    OCL_ASSERT(result[i * 4 + 2] == c);
+  }
+}
+
+MAKE_UTEST_FROM_FUNCTION(compiler_loop_exit_goto)

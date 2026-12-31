@@ -65,30 +65,43 @@ def index():
     return R.choice(["i", "(i+%d)&255" % R.randrange(1, 9), "(i^k)&255", "k&255", "(a+k)&255", "(i*4+k)&255", "%d" % R.randrange(256)])
 
 
-def block(depth, loops):
+def test(cond):
+    """a comparison, or a row of them of which some are only looked at after others"""
+    one = lambda: f"{cond(1)}{R.choice(['<', '==', '>', '!='])}{cond(1)}" if R.random() < .5 else f"({cond(1)}&{R.choice([1, 3, 7])})!=0"
+    if not WIDE or R.random() < .6: return one()
+    group = lambda: R.choice(["&&", "||"]).join(f"({one()})" for _ in range(R.randrange(1, 4)))
+    return R.choice(["&&", "||"]).join(f"({group()})" for _ in range(R.randrange(1, 4)))
+
+
+def block(depth, loops, labels=()):
     out = []
     for _ in range(R.randrange(1, 4)):
         if WIDE and R.random() < .3: out.append(f"{R.choice(U)}{R.choice(['=', '+=', '^='])}{same(R.randrange(1, 3))};")
         cond = same if WIDE and R.random() < .3 else expr; pick = lambda: R.choice(V + U if WIDE else V)
         r = R.random(); s = lambda: f"{R.choice(V)}{R.choice(['=', '+=', '^=', '*='])}{expr(R.randrange(1, 3))};"
         if depth and r < .3:
-            out.append(f"if({cond(1)}{R.choice(['<', '==', '>', '!='])}{cond(1)}){{{block(depth - 1, loops)}}}else{{{block(depth - 1, loops)}}}")
+            out.append(f"if({test(cond)}){{{block(depth - 1, loops, labels)}}}else{{{block(depth - 1, loops, labels)}}}")
         elif WIDE and depth and r < .37:   # numbers in a row, several numbers for one part, some parts run on into the next
             n = R.choice([3, 7, 15]); numbers = R.sample(range(n + 1), R.randrange(1, n + 1)); parts = ["" for _ in range(R.randrange(1, 9))]
             for v in numbers: parts[R.randrange(len(parts))] += f"case {v}:"
             parts[R.randrange(len(parts))] += R.choice(["default:", "case 99:"])
-            out.append(f"switch({cond(1)}&{n}){{" + "".join(f"{p}{{{block(depth - 1, loops)}}}{R.choice(['break;', 'break;', ''])}" for p in parts if p) + "}")
+            out.append(f"switch({cond(1)}&{n}){{" + "".join(f"{p}{{{block(depth - 1, loops, labels)}}}{R.choice(['break;', 'break;', ''])}" for p in parts if p) + "}")
         elif depth and r < .6 and loops < 2:
             v = f"n{loops}{R.randrange(10**6)}"; limit = R.choice([str(R.randrange(1, 20)), f"({pick()}&15)"])
             stop = R.choice(["", f"if(({pick()}&{R.choice([7, 15, 31])})==3)break;", f"if({pick()}&1)continue;"])
-            out.append(f"for(uint {v}=0,e{v}={limit};{v}<e{v};{v}++){{k={v};{block(depth - 1, loops + 1)}{stop}{s()}}}")
+            out.append(f"for(uint {v}=0,e{v}={limit};{v}<e{v};{v}++){{k={v};{block(depth - 1, loops + 1, labels)}{stop}{s()}}}")
         elif WIDE and depth and r < .65 and loops < 2:   # the only way out is in the middle
             v = f"n{loops}{R.randrange(10**6)}"
-            out.append(f"for(uint {v}=0,m{v}=0;;){{if({v}++<({pick()}&15)){{{s()}continue;}}{block(depth - 1, loops + 1)}"
+            out.append(f"for(uint {v}=0,m{v}=0;;){{if({v}++<({pick()}&15)){{{s()}continue;}}{block(depth - 1, loops + 1, labels)}"
                        f"{R.choice(U)}+={same(1)};if(++m{v}>{R.randrange(4)})break;{s()}}}")
-        elif r < .7:
+        elif WIDE and labels and r < .7:   # leaves some blocks and loops at once, like a "return" in a function
+            out.append(f"if({test(cond)}){{{s()}goto {R.choice(labels)};}}")
+        elif WIDE and depth > 1 and r < .72:
+            label = f"l{R.randrange(10**6)}"
+            out.append(f"{{{block(depth, loops, labels + (label,))}}}{label}:;")
+        elif r < .77:
             out.append(f"p[i&15]={expr(1)};{R.choice(V)}^=p[{R.choice(V)}&15];")
-        elif r < .8:
+        elif r < .84:
             out.append(f"o[i*4+{R.randrange(4)}]={expr(1)};{R.choice(V)}+=o[i*4+{R.randrange(4)}];")
         else:
             out.append(s())

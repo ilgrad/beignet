@@ -1117,6 +1117,13 @@ void GenWriter::analyzePointerOrigin(Function &F) {
     findPointerEscape(value, mixedPtr, false);
   }
 
+  // A pointer without origin, null or undefined, is not used: it can count as one of the others
+  for (auto &[value, pointers] : pointerOrigMap) {
+    const auto other =
+        llvm::find_if(pointers, [value = value](Value *origin) { return origin != nullptr && origin != value; });
+    if (other != pointers.end()) std::replace(pointers.begin(), pointers.end(), (Value *)nullptr, *other);
+  }
+
   for (Value *value : mixedPtr) {
     getBtiRegister(value);
   }

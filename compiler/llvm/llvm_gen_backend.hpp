@@ -96,6 +96,9 @@ llvm::FunctionPass *createGenPass(ir::Unit &unit);
 /*! Make a row of comparisons from each small switch */
 void lowerSwitches(llvm::Function &function);
 
+/*! Give conditions with several ways to the same block the form of "if" and "else" */
+void joinChoices(llvm::Function &function);
+
 /*! Give the variables of loops their new values as late as possible */
 void sinkLoopUpdates(llvm::Function &function);
 

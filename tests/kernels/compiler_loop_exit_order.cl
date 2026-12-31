@@ -48,3 +48,21 @@ kernel void compiler_loop_exit_jump(global uint *restrict o, global const uint *
   o[i * 4 + 2] ^= c;
   o[i * 4 + 3] += d ^ p[a & 15];
 }
+
+kernel void compiler_loop_exit_goto(global uint *restrict o, global const uint *x, global const uint *y, uint z) {
+  uint i = get_global_id(0), p[16];
+  for (int j = 0; j < 16; j++) p[j] = j * z;
+  uint a = x[i], b = y[i], c = z;
+  for (uint n = 0; n < 14; n++) {
+    if ((a ? x[i] : z) & 1) goto out;
+    a = (uint)(uchar)a * (uchar)a;
+    b ^= p[a & 15];
+    c ^= (uint)((int)i / (int)((c & 1023u) | 1u)) >> 26;
+  }
+  p[i & 15] = a;
+  c ^= p[a & 15];
+out:
+  o[i * 4] = a;
+  o[i * 4 + 1] = b;
+  o[i * 4 + 2] = c;
+}

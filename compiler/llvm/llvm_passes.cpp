@@ -30,6 +30,8 @@
  * Segovia) the right to use another license for it (MIT here)
  */
 
+#include "llvm/ADT/PostOrderIterator.h"
+#include "llvm/Analysis/DomTreeUpdater.h"
 #include "llvm/IR/PatternMatch.h"
 #include "llvm_includes.hpp"
 
@@ -682,6 +684,104 @@ static void lowerSwitch(SwitchInst &jump) {
 void lowerSwitches(Function &function) {
   for (BasicBlock &block : make_early_inc_range(function))
     if (auto *jump = dyn_cast<SwitchInst>(block.getTerminator())) lowerSwitch(*jump);
+}
+
+/*! Let all ways from "sources" to the two targets go through a new block, that knows where each of them leads */
+static void joinWays(ArrayRef<BasicBlock *> sources, ArrayRef<BasicBlock *> targets, DomTreeUpdater &trees, Loop *loop,
+                     LoopInfo &loops) {
+  BasicBlock *join = BasicBlock::Create(targets[0]->getContext(), "", targets[0]->getParent());
+  IRBuilder<> builder(join);
+  PHINode *isFirst = builder.CreatePHI(builder.getInt1Ty(), sources.size());
+  SmallVector<DominatorTree::UpdateType, 8> updates;
+  for (BasicBlock *source : sources) {
+    auto *jump = dyn_cast<CondBrInst>(source->getTerminator());
+    if (jump && is_contained(successors(jump), targets[0]) && is_contained(successors(jump), targets[1])) {
+      builder.SetInsertPoint(jump);
+      auto *compare = dyn_cast<ICmpInst>(jump->getCondition());
+      if (jump->getSuccessor(0) == targets[0])
+        isFirst->addIncoming(jump->getCondition(), source);
+      else if (compare && compare->hasOneUse()) {
+        compare->setPredicate(compare->getInversePredicate());
+        isFirst->addIncoming(compare, source);
+      } else
+        isFirst->addIncoming(builder.CreateNot(jump->getCondition()), source);
+    } else
+      isFirst->addIncoming(builder.getInt1(is_contained(successors(source), targets[0])), source);
+    updates.push_back({DominatorTree::Insert, source, join});
+  }
+  for (BasicBlock *target : targets) {
+    for (PHINode &phi : target->phis()) {
+      PHINode *joined = PHINode::Create(phi.getType(), sources.size(), "", join->begin());
+      for (BasicBlock *source : sources) {
+        const int index = phi.getBasicBlockIndex(source);
+        joined->addIncoming(index < 0 ? PoisonValue::get(phi.getType()) : phi.removeIncomingValue(index, false),
+                            source);
+      }
+      // The same value from everywhere needs no copies
+      Value *common = nullptr;
+      const bool isCommon = all_of(joined->operands(), [&](Value *value) {
+        if (isa<PoisonValue>(value)) return true;
+        if (!common) common = value;
+        return common == value;
+      });
+      const bool isKnown = isCommon && common && all_of(sources, [&](BasicBlock *source) {
+                             return !isa<Instruction>(common) ||
+                                    trees.getDomTree().dominates(cast<Instruction>(common), source->getTerminator());
+                           });
+      phi.addIncoming(isKnown ? common : joined, join);
+      if (isKnown) joined->eraseFromParent();
+    }
+    for (BasicBlock *source : sources)
+      if (is_contained(successors(source), target)) updates.push_back({DominatorTree::Delete, source, target});
+    updates.push_back({DominatorTree::Insert, join, target});
+  }
+  for (BasicBlock *source : sources) {
+    Instruction *jump = source->getTerminator();
+    for (BasicBlock *target : targets) jump->replaceSuccessorWith(target, join);
+    if (jump->getNumSuccessors() == 2 && jump->getSuccessor(0) == jump->getSuccessor(1)) {
+      builder.SetInsertPoint(jump);
+      builder.CreateBr(join);
+      jump->eraseFromParent();
+    }
+  }
+  builder.SetInsertPoint(join);
+  builder.CreateCondBr(isFirst, targets[0], targets[1]);
+  if (loop) loop->addBasicBlockToLoop(join, loops);
+  trees.applyUpdates(updates);
+}
+
+/*! The structurizer makes "if" and "else" of a choice if the blocks that only it leads to go on at one place. Some
+ *  conditions like "a || (b && c)" and a "return" have two. */
+void joinChoices(Function &function) {
+  if (function.isDeclaration()) return;
+  DominatorTree tree(function);
+  LoopInfo loops(tree);
+  DomTreeUpdater trees(tree, DomTreeUpdater::UpdateStrategy::Eager);
+  SmallVector<BasicBlock *> blocks;
+  for (auto *node : post_order(&tree)) blocks.push_back(node->getBlock());
+  for (BasicBlock *block : blocks) {
+    if (!isa<CondBrInst>(block->getTerminator())) continue;
+    Loop *loop = loops.getLoopFor(block);
+    const auto isOutside = [loop](BasicBlock *next) { return loop && !loop->contains(next); };
+    SmallSetVector<BasicBlock *, 16> region;
+    region.insert(block);
+    for (BasicBlock *next : successors(block)) {
+      const bool isOwn = tree.dominates(BasicBlockEdge(block, next), next);
+      if (isOwn && !isOutside(next)) region.insert(next);
+    }
+    for (size_t i = 1; i < region.size(); ++i)
+      for (auto *child : tree.getNode(region[i])->children())
+        if (!isOutside(child->getBlock())) region.insert(child->getBlock());
+    SmallSetVector<BasicBlock *, 4> sources, targets;
+    for (BasicBlock *source : region)
+      for (BasicBlock *next : successors(source))
+        if (!isOutside(next) && (next == block || !region.contains(next))) {
+          sources.insert(source);
+          targets.insert(next);
+        }
+    if (targets.size() == 2 && sources.size() > 1)
+      joinWays(sources.getArrayRef(), targets.getArrayRef(), trees, loop, loops);
+  }
 }
 
 void sinkLoopUpdates(Function &function) {

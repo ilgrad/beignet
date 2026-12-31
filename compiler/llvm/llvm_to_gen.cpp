@@ -284,7 +284,8 @@ bool llvmToGen(ir::Unit &unit, Module &module, bool optimize, bool strictMath, s
   // simplify cfg will generate switch-case instruction
   passes.opt("function(early-cse,dce,simplifycfg)");
   for (Function &function : mod) lowerSwitches(function);
-  passes.opt("function(lower-switch)");
+  passes.opt("function(lower-switch,unify-loop-exits,instsimplify)");
+  for (Function &function : mod) joinChoices(function);
   passes.legacy({createExpandConstantExprPass(), // early-cse folds addresses of constants
                  createLowerUnaryOpsPass(),      // fneg/freeze -> forms the backend knows
                  createSplitVectorCastsPass(),
