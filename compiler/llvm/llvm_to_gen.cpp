@@ -123,7 +123,7 @@ public:
   /*! Most generic pointers come from one kind of memory */
   void inferAddressSpaces() {
     run([](PassBuilder &, ModulePassManager &MPM) {
-      MPM.addPass(createModuleToFunctionPassAdaptor(InferAddressSpacesPass(4)));
+      MPM.addPass(createModuleToFunctionPassAdaptor(InferAddressSpacesPass(4u)));
     });
   }
   void inlineAll(void) {
