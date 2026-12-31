@@ -70,6 +70,7 @@ void GenContext::startNewCG(uint32_t simdWidth, uint32_t reservedSpillRegs, bool
   this->ra = new GenRegAllocator(*this);
   this->branchPos2.clear();
   this->branchPos3.clear();
+  this->breakPos.clear();
   this->labelPos.clear();
   this->errCode = NO_ERROR;
   this->regSpillTick = 0;
@@ -133,6 +134,23 @@ bool GenContext::patchBranches(void) {
       return false;
     }
     p->patchJMPI(insnID, jip - insnID, uip - insnID);
+  }
+  // The lanes that stay in the loop go on at the end of the innermost "if", or of the loop
+  for (auto [label, insnID] : breakPos) {
+    const int32_t loopEnd = labelPos.find(label)->second;
+    int32_t blockEnd = insnID;
+    for (int32_t depth = 1; blockEnd < loopEnd;) {
+      const auto &bits = reinterpret_cast<const GenCompactInstruction *>(&p->store[blockEnd])->bits1;
+      if (bits.opcode == GEN_OPCODE_IF) ++depth;
+      if (bits.opcode == GEN_OPCODE_ENDIF) --depth;
+      if (depth == 0 || (depth == 1 && bits.opcode == GEN_OPCODE_ELSE)) break;
+      blockEnd += bits.cmpt_control ? 1 : 2;
+    }
+    if (loopEnd - insnID > 32767) {
+      errCode = OUT_OF_RANGE_IF_ENDIF;
+      return false;
+    }
+    p->patchJMPI(insnID, blockEnd - insnID, loopEnd - insnID);
   }
   return true;
 }
@@ -268,13 +286,16 @@ void GenContext::emitUnaryInstruction(const SelectionInstruction &insn) {
     insertJumpPos(insn);
     p->ENDIF(src);
     break;
-  case SEL_OP_IF:
-  case SEL_OP_BREAK: {
+  case SEL_OP_BREAK:
+    this->breakPos.push_back(std::make_pair(ir::LabelIndex(insn.index), p->store.size()));
+    p->BREAK(ra->genReg(insn.src(0)));
+    break;
+  case SEL_OP_IF: {
     const ir::LabelIndex label0(insn.index), label1(insn.index1);
     const LabelPair labelPair(label0, label1);
     const GenRegister src = ra->genReg(insn.src(0));
     this->branchPos3.push_back(std::make_pair(labelPair, p->store.size()));
-    insn.opcode == SEL_OP_IF ? p->IF(src) : p->BREAK(src);
+    p->IF(src);
   } break;
   case SEL_OP_ELSE: {
     insertJumpPos(insn);

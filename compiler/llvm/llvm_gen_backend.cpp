@@ -2499,6 +2499,15 @@ void GenWriter::emitCondBrInst(CondBrInst &I) {
     ctx.BRA(labelMap[nonTaken], reg, true);
     return;
   }
+  // Without a next block the second jump should be the one that stays in the loop, so the other can become a BREAK
+  const Loop *loop = LI->getLoopFor(bb);
+  if (std::next(Function::iterator(bb)) != Function::iterator(nonTaken) && loop && loop->contains(taken) &&
+      !loop->contains(nonTaken) && labelMap[nonTaken] > labelMap[bb]) {
+    ctx.BRA(labelMap[nonTaken], reg, true);
+    ctx.LABEL(ctx.label());
+    ctx.BRA(index);
+    return;
+  }
   ctx.BRA(index, reg);
 
   // If non-taken target is the next block, there is nothing to do

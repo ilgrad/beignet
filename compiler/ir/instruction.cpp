@@ -368,7 +368,7 @@ public:
     this->inversePredicate = inv_pred;
   }
   INLINE BranchInstruction(Opcode op, LabelIndex labelIndex) {
-    GBE_ASSERT(op == OP_BRA || op == OP_ELSE || op == OP_ENDIF);
+    GBE_ASSERT(op == OP_BRA || op == OP_ELSE || op == OP_ENDIF || op == OP_WHILE);
     this->opcode = op;
     this->labelIndex = labelIndex;
     this->hasPredicate = false;
@@ -2130,6 +2130,7 @@ Instruction ELSE(LabelIndex labelIndex) { return internal::BranchInstruction(OP_
 Instruction ENDIF(LabelIndex labelIndex) { return internal::BranchInstruction(OP_ENDIF, labelIndex).convert(); }
 
 // WHILE
+Instruction WHILE(LabelIndex labelIndex) { return internal::BranchInstruction(OP_WHILE, labelIndex).convert(); }
 Instruction WHILE(LabelIndex labelIndex, Register pred) {
   return internal::BranchInstruction(OP_WHILE, labelIndex, pred).convert();
 }

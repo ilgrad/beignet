@@ -187,13 +187,14 @@ private:
   void replace(Block *mergedBB, BlockSets serialSets);
   int loopPatternMatch(Block *block);
   Block *mergeLoopBlock(BlockList &loopSets);
-  int breakLoopPatternMatch(Block *header);
+  void findBreakLoops();
   int ifPatternMatch(Block *block);
   int patternMatch(Block *block);
   void collectInsnNum(Block *block, const BasicBlock *bb);
 
 private:
   void handleSelfLoopBlock(SelfLoopBlock *loopblock);
+  void handleBreaks(SelfLoopBlock *loop);
   void markNeedIf(Block *block, bool status);
   void markNeedEndif(Block *block, bool status);
   void markStructuredBlocks(Block *block, bool status);
@@ -208,6 +209,7 @@ private:
   Block *insertBlock(Block *p_block);
   bool checkForBarrier(const BasicBlock *bb);
   void getLiveIn(BasicBlock &bb, std::set<Register> &livein);
+  void clear();
   void initializeBlocks();
   void calculateNecessaryLiveout();
 
@@ -218,6 +220,12 @@ private:
   BlockVector blocks;
   Block *blocks_entry;
   gbe::vector<Loop *> loops;
+  struct BreakLoop {
+    std::vector<BasicBlock *> breaks; //!< Blocks that end with a jump out of the loop, without the last one
+    bool isMatched = false;
+  };
+  std::map<BasicBlock *, BreakLoop> breakLoops; //!< By the first block
+  std::set<BasicBlock *> withoutBreak;          //!< First blocks of loops that did not match with BREAK
   BlockList orderedBlks;
   BlockList::iterator orderIter;
 };

@@ -249,8 +249,8 @@ void Function::computeCFG(void) {
       target->predecessors.insert(&bb);
       bb.successors.insert(target);
       if (insn.isPredicated() == true) jumpToNext = &bb;
-      // If we are going to handle the second bra, this bra must be a predicated bra
-      GBE_ASSERT(handledInsns == 0 || insn.isPredicated() == true);
+      // If we are going to handle the second bra, this bra must be a predicated bra or the way back of a loop with breaks
+      GBE_ASSERT(handledInsns == 0 || insn.isPredicated() || bb.isLoopExit);
       --it;
       ++handledInsns;
     }

@@ -5228,6 +5228,8 @@ public:
     } else if (opcode == OP_ELSE) {
       const LabelIndex label = insn.getLabelIndex();
       sel.ELSE(GenRegister::immd(0), label, insn.getParent()->thisElseLabel);
+    } else if (opcode == OP_WHILE && !insn.isPredicated()) {
+      sel.WHILE(GenRegister::immd(0), insn.getLabelIndex(), insn.getParent()->whileLabel);
     } else if (opcode == OP_WHILE || opcode == OP_BREAK) {
       const Register pred = insn.getPredicateIndex();
       const LabelIndex jip = insn.getLabelIndex();

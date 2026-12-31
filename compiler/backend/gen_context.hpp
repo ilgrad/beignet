@@ -196,6 +196,7 @@ public:
   } LabelPair;
   /*! Store the Gen instructions to patch */
   vector<std::pair<LabelPair, uint32_t>> branchPos3;
+  vector<std::pair<ir::LabelIndex, int32_t>> breakPos;
   vector<std::pair<ir::LabelIndex, uint32_t>> branchPos2;
 
   void insertJumpPos(const SelectionInstruction &insn);

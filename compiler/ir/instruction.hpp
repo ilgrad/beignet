@@ -763,6 +763,8 @@ Instruction IF(LabelIndex labelIndex, Register pred, bool inv_pred = true);
 Instruction ELSE(LabelIndex labelIndex);
 /*! endif */
 Instruction ENDIF(LabelIndex labelIndex);
+/*! while labelIndex */
+Instruction WHILE(LabelIndex labelIndex);
 /*! (pred) while labelIndex */
 Instruction WHILE(LabelIndex labelIndex, Register pred);
 /*! (pred) break labelIndex, the label of the WHILE */
