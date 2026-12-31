@@ -3354,6 +3354,8 @@ void GenWriter::emitCallInst(CallInst &I) {
         break;
       }
       case GEN_OCL_POINTER_BITS:
+      case GEN_OCL_INDEX_TO_RESERVE_ID:
+      case GEN_OCL_RESERVE_ID_TO_INDEX:
       case GEN_OCL_GLOBAL_POINTER: ctx.MOV(ir::TYPE_U32, getRegister(&I), getRegister(*AI)); break;
       case GEN_OCL_SIMD_SIZE: {
         const ir::Register dst = this->getRegister(&I);

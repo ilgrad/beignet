@@ -18,6 +18,7 @@
  */
 
 #include "cl_device_id.h"
+#include "cl_mem.h"
 #include "cl_driver.h"
 #include "cl_features.h"
 #include "cl_kernel.h"
@@ -326,10 +327,10 @@ cl_int cl_get_device_info(cl_device_id device, cl_device_info param_name, size_t
     VALUE(CL_DEVICE_GENERIC_ADDRESS_SPACE_SUPPORT, cl_bool, CL_TRUE)
     VALUE(CL_DEVICE_MAX_GLOBAL_VARIABLE_SIZE, size_t, 64 * MB)
     VALUE(CL_DEVICE_GLOBAL_VARIABLE_PREFERRED_TOTAL_SIZE, size_t, 64 * MB)
-    VALUE(CL_DEVICE_PIPE_SUPPORT, cl_bool, CL_FALSE)
-    VALUE(CL_DEVICE_MAX_PIPE_ARGS, cl_uint, 0)
-    VALUE(CL_DEVICE_PIPE_MAX_ACTIVE_RESERVATIONS, cl_uint, 0)
-    VALUE(CL_DEVICE_PIPE_MAX_PACKET_SIZE, cl_uint, 0)
+    VALUE(CL_DEVICE_PIPE_SUPPORT, cl_bool, CL_TRUE)
+    VALUE(CL_DEVICE_MAX_PIPE_ARGS, cl_uint, 16)
+    VALUE(CL_DEVICE_PIPE_MAX_ACTIVE_RESERVATIONS, cl_uint, 1024)
+    VALUE(CL_DEVICE_PIPE_MAX_PACKET_SIZE, cl_uint, PIPE_MAX_PACKET_SIZE)
 
     /* Kernels cannot start kernels */
     VALUE(CL_DEVICE_DEVICE_ENQUEUE_CAPABILITIES, cl_device_device_enqueue_capabilities, 0)

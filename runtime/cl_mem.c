@@ -28,6 +28,7 @@
 #include "cl_command_queue.h"
 #include "cl_enqueue.h"
 #include "cl_event.h"
+#include "ocl_pipe_layout.h"
 
 #include "CL/cl.h"
 #include "CL/cl_intel.h"
@@ -71,7 +72,9 @@ static cl_mem_flags add_parent_access(cl_mem_flags parent, cl_mem_flags flags) {
 }
 
 cl_mem_object_type cl_get_mem_object_type(cl_mem mem) {
-  return IS_IMAGE(mem) ? cl_mem_image(mem)->image_type : CL_MEM_OBJECT_BUFFER;
+  return IS_IMAGE(mem)                   ? cl_mem_image(mem)->image_type
+         : mem->type == CL_MEM_PIPE_TYPE ? CL_MEM_OBJECT_PIPE
+                                         : CL_MEM_OBJECT_BUFFER;
 }
 
 /* The page with the first byte of the memory. The GPU gets whole pages */
@@ -82,6 +85,7 @@ cl_mem cl_mem_allocate(enum cl_mem_type type, cl_context ctx, cl_mem_flags flags
   static const size_t sizes[] = {
       [CL_MEM_BUFFER_TYPE] = sizeof(struct _cl_mem_buffer),
       [CL_MEM_SUBBUFFER_TYPE] = sizeof(struct _cl_mem_buffer),
+      [CL_MEM_PIPE_TYPE] = sizeof(struct _cl_mem_pipe),
       [CL_MEM_IMAGE_TYPE] = sizeof(struct _cl_mem_image),
       [CL_MEM_GL_IMAGE_TYPE] = sizeof(struct _cl_mem_gl_image),
       [CL_MEM_BUFFER1D_IMAGE_TYPE] = sizeof(struct _cl_mem_buffer1d_image),
@@ -180,6 +184,42 @@ cl_mem cl_mem_new_buffer(cl_context ctx, cl_mem_flags flags, size_t sz, void *da
     cl_mem_unmap(mem);
   }
   if (flags & CL_MEM_USE_HOST_PTR) mem->host_ptr = data;
+
+exit:
+  if (errcode_ret) *errcode_ret = err;
+  return mem;
+error:
+  cl_mem_delete(mem);
+  mem = NULL;
+  goto exit;
+}
+
+cl_mem cl_mem_new_pipe(cl_context ctx, cl_mem_flags flags, cl_uint packet_size, cl_uint max_packets,
+                       cl_int *errcode_ret) {
+  cl_int err = CL_SUCCESS;
+  cl_mem mem = NULL;
+  const uint64_t size = PIPE_PACKETS_OFFSET + (uint64_t)packet_size * max_packets;
+
+  INVALID_VALUE_IF(flags & ~(cl_mem_flags)(CL_MEM_READ_WRITE | CL_MEM_HOST_NO_ACCESS));
+  if (packet_size == 0 || packet_size > PIPE_MAX_PACKET_SIZE || max_packets == 0) {
+    err = CL_INVALID_PIPE_SIZE;
+    goto error;
+  }
+  if (size <= ctx->device->max_mem_alloc_size) {
+    TRY_ALLOC(mem, cl_mem_allocate(CL_MEM_PIPE_TYPE, ctx, flags ? flags : CL_MEM_READ_WRITE | CL_MEM_HOST_NO_ACCESS));
+    mem->size = ALIGN(size, 4);
+    mem->bo = drm_intel_bo_alloc(ctx->drv->bufmgr, "pipe", mem->size, 64);
+  }
+  cl_uint *numbers = mem && mem->bo ? cl_mem_map(mem, 1) : NULL;
+  if (numbers == NULL) {
+    err = CL_MEM_OBJECT_ALLOCATION_FAILURE;
+    goto error;
+  }
+  numbers[PIPE_READ_POSITION] = numbers[PIPE_WRITE_POSITION] = 0;
+  numbers[PIPE_MAX_PACKETS] = max_packets;
+  cl_mem_unmap(mem);
+  ((struct _cl_mem_pipe *)mem)->packet_size = packet_size;
+  ((struct _cl_mem_pipe *)mem)->max_packets = max_packets;
 
 exit:
   if (errcode_ret) *errcode_ret = err;

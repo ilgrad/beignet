@@ -167,12 +167,16 @@ cl_int cl_kernel_set_arg(cl_kernel k, cl_uint index, size_t size, const void *va
     static const uint32_t null = 0;
     if (size != sizeof(cl_mem)) return CL_INVALID_ARG_SIZE;
     const cl_mem mem = value ? *(const cl_mem *)value : NULL;
+    const char *qualifiers =
+        gbe_kernel_get_arg_info(k->opaque, index, CL_KERNEL_ARG_TYPE_QUALIFIER - CL_KERNEL_ARG_ADDRESS_QUALIFIER);
+    const bool is_pipe = strcmp(qualifiers, "pipe") == 0;
     if (mem == NULL) {
-      if (type == GBE_ARG_IMAGE) return CL_INVALID_MEM_OBJECT;
+      if (type == GBE_ARG_IMAGE || is_pipe) return CL_INVALID_MEM_OBJECT;
       set_value(k, index, &null, sizeof(null));
     } else {
       if (cl_mem_is_valid(mem, k->program->ctx) != CL_SUCCESS) return CL_INVALID_MEM_OBJECT;
-      if ((type == GBE_ARG_IMAGE) != IS_IMAGE(mem)) return CL_INVALID_MEM_OBJECT;
+      if ((type == GBE_ARG_IMAGE) != IS_IMAGE(mem) || is_pipe != (mem->type == CL_MEM_PIPE_TYPE))
+        return CL_INVALID_MEM_OBJECT;
       cl_mem_add_kernel_ref(mem);
     }
     cl_mem_delete_kernel_ref(arg->mem);
@@ -212,6 +216,7 @@ cl_int cl_get_kernel_arg_info(cl_kernel k, cl_uint index, cl_kernel_arg_info par
       type |= CL_KERNEL_ARG_TYPE_CONST;
     if (strstr(info, "volatile")) type |= CL_KERNEL_ARG_TYPE_VOLATILE;
     if (strstr(info, "restrict")) type |= CL_KERNEL_ARG_TYPE_RESTRICT;
+    if (strstr(info, "pipe")) type |= CL_KERNEL_ARG_TYPE_PIPE;
     return cl_get_info_helper(&type, sizeof(type), param_value, param_value_size, param_value_size_ret);
   }
 

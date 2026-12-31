@@ -43,6 +43,7 @@
 #include "ocl_workitem.h"
 #include "ocl_simd.h"
 #include "ocl_work_group.h"
+#include "ocl_pipe.h"
 
 /* Clang does not know these. It defines the others from the list in compiler/CMakeLists.txt */
 #define cl_khr_icd 1

@@ -206,6 +206,22 @@ cl_int clGetImageInfo(cl_mem memobj, cl_image_info param_name, size_t param_valu
   return cl_get_info_helper(src_ptr, src_size, param_value, param_value_size, param_value_size_ret);
 }
 
+cl_int clGetPipeInfo(cl_mem pipe, cl_pipe_info param_name, size_t param_value_size, void *param_value,
+                     size_t *param_value_size_ret) {
+  if (!CL_OBJECT_IS_MEM(pipe) || pipe->type != CL_MEM_PIPE_TYPE) return CL_INVALID_MEM_OBJECT;
+  const struct _cl_mem_pipe *info = (const struct _cl_mem_pipe *)pipe;
+  const void *value = info;
+  size_t size = sizeof(cl_uint);
+
+  switch (param_name) {
+  case CL_PIPE_PACKET_SIZE: value = &info->packet_size; break;
+  case CL_PIPE_MAX_PACKETS: value = &info->max_packets; break;
+  case CL_PIPE_PROPERTIES: size = 0; break; /* there are none */
+  default: return CL_INVALID_VALUE;
+  }
+  return cl_get_info_helper(value, size, param_value, param_value_size, param_value_size_ret);
+}
+
 /************************************ Checks *********************************************/
 static cl_int check_mem(cl_command_queue queue, cl_mem mem, bool is_image) {
   if (!CL_OBJECT_IS_COMMAND_QUEUE(queue)) return CL_INVALID_COMMAND_QUEUE;
@@ -534,8 +550,8 @@ cl_int clEnqueueMigrateMemObjects(cl_command_queue command_queue, cl_uint num_me
       flags & ~(cl_mem_migration_flags)(CL_MIGRATE_MEM_OBJECT_HOST | CL_MIGRATE_MEM_OBJECT_CONTENT_UNDEFINED))
     return CL_INVALID_VALUE;
   for (cl_uint i = 0; i < num_mem_objects; i++) {
-    err = check_mem(command_queue, mem_objects[i], CL_OBJECT_IS_IMAGE(mem_objects[i]));
-    if (err != CL_SUCCESS) return err;
+    if (!CL_OBJECT_IS_MEM(mem_objects[i])) return CL_INVALID_MEM_OBJECT;
+    if (mem_objects[i]->ctx != command_queue->ctx) return CL_INVALID_CONTEXT;
   }
 
   /* There is only one device, so nothing moves */

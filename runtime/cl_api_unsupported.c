@@ -75,18 +75,6 @@ cl_int clSetKernelExecInfo(cl_kernel kernel, cl_kernel_exec_info param_name, siz
   return CL_OBJECT_IS_KERNEL(kernel) ? CL_INVALID_OPERATION : CL_INVALID_KERNEL;
 }
 
-/* Pipes */
-
-cl_mem clCreatePipe(cl_context context, cl_mem_flags flags, cl_uint packet_size, cl_uint max_packets,
-                    const cl_pipe_properties *properties, cl_int *errcode_ret) {
-  if (errcode_ret) *errcode_ret = CL_OBJECT_IS_CONTEXT(context) ? CL_INVALID_OPERATION : CL_INVALID_CONTEXT;
-  return NULL;
-}
-
-cl_int clGetPipeInfo(cl_mem pipe, cl_pipe_info param_name, size_t size, void *value, size_t *size_ret) {
-  return CL_INVALID_MEM_OBJECT;
-}
-
 /* Queues inside of kernels */
 
 cl_int clSetDefaultDeviceCommandQueue(cl_context context, cl_device_id device, cl_command_queue queue) {

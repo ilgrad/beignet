@@ -189,4 +189,8 @@ DECL_LLVM_GEN_OVERLOAD(SUB_GROUP_BLOCK_READ_IMAGE, __gen_ocl_sub_group_block_rea
 
 // sampler helper functions
 DECL_LLVM_GEN_FUNCTION(SAMPLER_TO_INT, __gen_ocl_sampler_to_int)
+
+// identifiers of reservations in pipes
+DECL_LLVM_GEN_FUNCTION(INDEX_TO_RESERVE_ID, __gen_ocl_index_to_reserve_id)
+DECL_LLVM_GEN_FUNCTION(RESERVE_ID_TO_INDEX, __gen_ocl_reserve_id_to_index)
 DECL_LLVM_GEN_FUNCTION(INT_TO_SAMPLER, __gen_ocl_int_to_sampler)

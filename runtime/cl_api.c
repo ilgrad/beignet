@@ -95,6 +95,19 @@ cl_mem clCreateImageWithProperties(cl_context context, const cl_mem_properties *
   return mem;
 }
 
+cl_mem clCreatePipe(cl_context context, cl_mem_flags flags, cl_uint packet_size, cl_uint max_packets,
+                    const cl_pipe_properties *properties, cl_int *errcode_ret) {
+  cl_mem mem = NULL;
+  cl_int err = CL_SUCCESS;
+  CHECK_CONTEXT(context);
+  INVALID_VALUE_IF(properties != NULL);
+
+  mem = cl_mem_new_pipe(context, flags, packet_size, max_packets, &err);
+error:
+  if (errcode_ret) *errcode_ret = err;
+  return mem;
+}
+
 cl_mem clCreateSubBuffer(cl_mem buffer, cl_mem_flags flags, cl_buffer_create_type buffer_create_type,
                          const void *buffer_create_info, cl_int *errcode_ret) {
   cl_mem mem = NULL;

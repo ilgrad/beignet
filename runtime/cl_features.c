@@ -75,6 +75,7 @@ static const cl_name_version features[] = {
     {V(3, 0, 0), "__opencl_c_int64"},
     {V(3, 0, 0), "__opencl_c_integer_dot_product_input_4x8bit"},
     {V(3, 0, 0), "__opencl_c_integer_dot_product_input_4x8bit_packed"},
+    {V(3, 0, 0), "__opencl_c_pipes"},
     {V(3, 0, 0), "__opencl_c_program_scope_global_variables"},
     {V(3, 0, 0), "__opencl_c_subgroups"},
     {V(3, 0, 0), "__opencl_c_work_group_collective_functions"},

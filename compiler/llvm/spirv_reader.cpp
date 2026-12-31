@@ -12,6 +12,11 @@
 #include <cstring>
 #include <sstream>
 
+#include <llvm/ADT/FloatingPointMode.h>
+#include <llvm/ADT/STLExtras.h>
+#include <llvm/IR/Attributes.h>
+#include <llvm/IR/DerivedTypes.h>
+#include <llvm/IR/InstrTypes.h>
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Module.h>
 #include <llvm/TargetParser/Triple.h>
@@ -61,6 +66,19 @@ static SPIRV::TranslatorOpts makeOptions(std::span<const gbe_spec_constant> cons
   return options;
 }
 
+/*! OpGetNumPipePackets and OpGetMaxPipePackets are for all pipes, the library has a function for each kind. The
+ *  translator always takes that for pipes which a kernel writes */
+static void separatePipeQueries(llvm::Module &module) {
+  for (const std::string name : {"__get_pipe_num_packets_", "__get_pipe_max_packets_"})
+    if (llvm::Function *function = module.getFunction(name + "wo"))
+      for (llvm::User *user : llvm::make_early_inc_range(function->users())) {
+        auto *call = llvm::cast<llvm::CallBase>(user);
+        const bool is_read =
+            llvm::cast<llvm::TargetExtType>(call->getArgOperand(0)->getType())->getIntParameter(0) == 0;
+        if (is_read) call->setCalledFunction(module.getOrInsertFunction(name + "ro", call->getFunctionType()));
+      }
+}
+
 std::unique_ptr<llvm::Module> readSpirv(llvm::LLVMContext &context, std::string_view data,
                                         std::span<const gbe_spec_constant> constants, std::string &log) {
   const std::string words = normalize(data);
@@ -86,8 +104,17 @@ std::unique_ptr<llvm::Module> readSpirv(llvm::LLVMContext &context, std::string_
   }
   result->setTargetTriple(llvm::Triple("spir"));
   if (llvm::Function *printf = result->getFunction("printf")) printf->setName("__gen_ocl_printf_stub");
-  for (llvm::Function &function : *result) // names are optional in SPIR-V, the library linker needs them
+  // As in a source and in the library: LLVM inlines only between functions that have the same ones
+  llvm::AttrBuilder attributes(context);
+  attributes.addAttribute("no-builtins");
+  attributes.addDenormalFPEnvAttr(
+      llvm::DenormalFPEnv(llvm::DenormalMode::getIEEE(), llvm::DenormalMode::getPreserveSign()));
+  for (llvm::Function &function : *result) {
+    function.addFnAttrs(attributes);
+    // names are optional in SPIR-V, the library linker needs them
     if (!function.hasName()) function.setName("unnamed_function");
+  }
+  separatePipeQueries(*result);
   for (llvm::GlobalVariable &variable : result->globals()) // read-only memory, SPIR-V does not repeat it
     if (variable.getAddressSpace() == 2) variable.setConstant(true);
   return result;

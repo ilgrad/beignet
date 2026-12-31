@@ -51,6 +51,7 @@ typedef _cl_mem_dstr_cb *cl_mem_dstr_cb;
 enum cl_mem_type {
   CL_MEM_BUFFER_TYPE,
   CL_MEM_SUBBUFFER_TYPE,
+  CL_MEM_PIPE_TYPE,
   CL_MEM_IMAGE_TYPE,
   CL_MEM_GL_IMAGE_TYPE,
   CL_MEM_BUFFER1D_IMAGE_TYPE
@@ -86,7 +87,7 @@ typedef struct _cl_mem {
     mem->type >= CL_MEM_IMAGE_TYPE))
 #define CL_OBJECT_IS_BUFFER(mem)                                                                 \
   ((mem && ((cl_base_object)mem)->magic == CL_OBJECT_MEM_MAGIC && CL_OBJECT_GET_REF(mem) >= 1 && \
-    mem->type < CL_MEM_IMAGE_TYPE))
+    mem->type < CL_MEM_PIPE_TYPE))
 
 struct _cl_mem_image {
   _cl_mem base;
@@ -153,6 +154,13 @@ struct _cl_mem_buffer {
   struct _cl_mem_buffer *parent;              /* Point to the parent buffer if is sub-buffer */
 };
 
+#define PIPE_MAX_PACKET_SIZE 1024
+
+struct _cl_mem_pipe {
+  _cl_mem base;
+  cl_uint packet_size, max_packets;
+};
+
 inline static struct _cl_mem_image *cl_mem_image(cl_mem mem) {
   assert(IS_IMAGE(mem));
   return (struct _cl_mem_image *)mem;
@@ -171,6 +179,8 @@ extern cl_int cl_mem_is_valid(cl_mem mem, cl_context ctx);
 
 /* Create a new memory object and initialize it with possible user data */
 extern cl_mem cl_mem_new_buffer(cl_context, cl_mem_flags, size_t, void *, cl_int *);
+
+extern cl_mem cl_mem_new_pipe(cl_context, cl_mem_flags, cl_uint packet_size, cl_uint max_packets, cl_int *);
 
 /* Create a new sub memory object */
 extern cl_mem cl_mem_new_sub_buffer(cl_mem, cl_mem_flags, cl_buffer_create_type, const void *, cl_int *);

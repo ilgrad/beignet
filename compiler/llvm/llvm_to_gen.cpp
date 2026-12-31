@@ -183,6 +183,40 @@ static void addWorkGroupHalf(Function &half) {
   }
 }
 
+static bool isPipe(const Argument &arg) {
+  const auto *type = dyn_cast<TargetExtType>(arg.getType());
+  return type && type->getName() == "spirv.Pipe";
+}
+
+/*! For the hardware a pipe is a buffer. All functions are inlined, so only kernels have arguments that are pipes */
+static void passPipesAsBuffers(Module &mod) {
+  for (Function &old : make_early_inc_range(mod)) {
+    if (old.isDeclaration() || !old.use_empty() || none_of(old.args(), isPipe)) continue;
+    PointerType *pointer = PointerType::get(mod.getContext(), 1);
+    std::vector<Type *> types;
+    for (const Argument &arg : old.args()) types.push_back(isPipe(arg) ? pointer : arg.getType());
+    Function *function =
+        Function::Create(FunctionType::get(old.getReturnType(), types, false), old.getLinkage(), "", nullptr);
+    mod.getFunctionList().insert(old.getIterator(), function);
+    function->takeName(&old);
+    function->copyAttributesFrom(&old);
+    function->copyMetadata(&old, 0);
+    function->splice(function->begin(), &old);
+    for (Argument &arg : old.args()) {
+      Argument *buffer = function->getArg(arg.getArgNo());
+      buffer->takeName(&arg);
+      if (isPipe(arg))
+        for (User *user : make_early_inc_range(arg.users())) { // the functions in ocl_pipe.cl ask for the memory
+          user->replaceAllUsesWith(buffer);
+          cast<CallInst>(user)->eraseFromParent();
+        }
+      else
+        arg.replaceAllUsesWith(buffer);
+    }
+    old.eraseFromParent();
+  }
+}
+
 static void runModulePass(PassRunner &passes, Module &mod, bool optimize, bool strictMath) {
   const std::string IC = instcombine;
   passes.opt("function(verify,simplifycfg,sroa<modify-cfg>,early-cse,lower-expect)");
@@ -195,6 +229,7 @@ static void runModulePass(PassRunner &passes, Module &mod, bool optimize, bool s
   passes.legacy({createPreparePass(), createIntrinsicLoweringPass()});
   passes.inlineAll();
   passes.legacy({createStripAttributesPass(false)}); // Strip unsupported attributes and calling conventions.
+  passPipesAsBuffers(mod);
   if (Function *samplerToInt = mod.getFunction("__gen_ocl_sampler_to_int")) foldConstantSamplers(*samplerToInt);
   if (Function *isConstant = mod.getFunction("__gen_ocl_is_constant")) answerIsConstant(*isConstant);
   if (Function *half = mod.getFunction("__gen_ocl_work_group_half")) addWorkGroupHalf(*half);

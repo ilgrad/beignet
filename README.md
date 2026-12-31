@@ -67,7 +67,7 @@ graphics unit share the same memory. All numbers: [docs/performance.md](docs/per
 
 - Tested on Ivy Bridge GT2 (HD Graphics 4000). Bay Trail and Haswell are built and their kernels compile, but nobody
   has run this version on them yet. Reports are welcome.
-- OpenCL 3.1 without the optional shared virtual memory, pipes and queues on the device. A program is OpenCL C 1.2
+- OpenCL 3.1 without the optional shared virtual memory and queues on the device. A program is OpenCL C 1.2
   unless it is built with `-cl-std=CL3.0` or `CL3.1`. The [conformance tests](https://github.com/KhronosGroup/OpenCL-CTS)
   of Khronos are used to find errors, but the driver is not certified.
 - `double` (`cl_khr_fp64`) is correctly rounded, 4 to 5 times slower than `float`. Calculations with `half` are not
