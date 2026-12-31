@@ -170,9 +170,9 @@ static void runtime_release_queue_before_end(void) {
   OCL_ASSERT(copy == number);
 }
 
-/* Wrong programs in a list and a local argument without a size */
+/* Wrong programs in a list. A local argument of size 0 is right since OpenCL 3.1 */
 static void runtime_wrong_programs(void) {
-  const char *source = "kernel void f(global int *a, local int *b) { a[0] = b[0]; }", *name = "a.h";
+  const char *source = "kernel void f(global int *a, local int *b, int n) { a[0] = n ? b[0] : 9; }", *name = "a.h";
   const cl_program none = nullptr;
   cl_int err;
 
@@ -184,7 +184,16 @@ static void runtime_wrong_programs(void) {
   OCL_CALL(clBuildProgram, good, 1, &device, nullptr, nullptr, nullptr);
   cl_kernel f = clCreateKernel(good, "f", &err);
   OCL_ASSERT(err == CL_SUCCESS);
-  OCL_ASSERT(clSetKernelArg(f, 1, 0, nullptr) == CL_INVALID_ARG_SIZE);
+  const cl_int zero = 0;
+  const size_t one = 1;
+  cl_int result = 0;
+  OCL_CREATE_BUFFER(buf[0], 0, sizeof(result), nullptr);
+  OCL_CALL(clSetKernelArg, f, 0, sizeof(cl_mem), &buf[0]);
+  OCL_CALL(clSetKernelArg, f, 1, 0, nullptr);
+  OCL_CALL(clSetKernelArg, f, 2, sizeof(zero), &zero);
+  OCL_CALL(clEnqueueNDRangeKernel, queue, f, 1, nullptr, &one, nullptr, 0, nullptr, nullptr);
+  OCL_CALL(clEnqueueReadBuffer, queue, buf[0], CL_TRUE, 0, sizeof(result), &result, 0, nullptr, nullptr);
+  OCL_ASSERT(result == 9);
   OCL_CALL(clReleaseKernel, f);
   OCL_CALL(clReleaseProgram, good);
 }

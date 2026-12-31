@@ -150,8 +150,7 @@ cl_int cl_kernel_set_arg(cl_kernel k, cl_uint index, size_t size, const void *va
 
   case GBE_ARG_LOCAL_PTR:
     if (value != NULL) return CL_INVALID_ARG_VALUE;
-    if (size == 0) return CL_INVALID_ARG_SIZE;
-    arg->local_sz = size;
+    arg->local_sz = size; /* 0 is valid since OpenCL 3.1 */
     break;
 
   case GBE_ARG_SAMPLER: {
