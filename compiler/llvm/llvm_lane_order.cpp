@@ -134,7 +134,7 @@ private:
 bool dependsOnOrder(OCLInstrinsic id) {
   return (id >= GEN_OCL_READ_IMAGE_I && id <= GEN_OCL_WRITE_IMAGE_F) ||
          (id >= GEN_OCL_SIMD_ANY && id <= GEN_OCL_SIMD_SHUFFLE) || id == GEN_OCL_REGION || id == GEN_OCL_VME ||
-         (id >= GEN_OCL_WORK_GROUP_BROADCAST && id <= GEN_OCL_SUB_GROUP_BLOCK_WRITE_IMAGE);
+         (id >= GEN_OCL_WORK_GROUP_MEMORY && id <= GEN_OCL_SUB_GROUP_BLOCK_WRITE_IMAGE);
 }
 
 /* Lines of memory that 16 neighbours need */

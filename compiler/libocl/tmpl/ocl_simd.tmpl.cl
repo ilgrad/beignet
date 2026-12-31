@@ -46,8 +46,9 @@ OVERLOADABLE uint get_max_sub_group_size(void) {
 
 /* Only the last one may have less items */
 OVERLOADABLE uint get_sub_group_size(void) {
-  if (get_sub_group_id() + 1 != get_num_sub_groups()) return get_simd_size();
-  return (get_local_size(0) * get_local_size(1) * get_local_size(2) - 1) % get_simd_size() + 1;
+  const uint size = get_simd_size(); /* a power of two */
+  const uint last = ((get_local_size(0) * get_local_size(1) * get_local_size(2) - 1) & (size - 1)) + 1;
+  return get_sub_group_id() + 1 != get_num_sub_groups() ? size : last;
 }
 
 int __gen_ocl_simd_any(int);
@@ -115,8 +116,7 @@ SHUFFLES(double)
 
 /* The value of one work-item for all of them */
 #define BROADCAST_32(TYPE) \
-  OVERLOADABLE TYPE __gen_ocl_sub_group_broadcast(TYPE a, uint local_id); \
-  OVERLOADABLE TYPE sub_group_broadcast(TYPE x, uint local_id) { return __gen_ocl_sub_group_broadcast(x, local_id); }
+  OVERLOADABLE TYPE sub_group_broadcast(TYPE x, uint local_id) { return intel_sub_group_shuffle(x, local_id); }
 BROADCAST_32(int)
 BROADCAST_32(uint)
 BROADCAST_32(float)
@@ -203,7 +203,36 @@ SMALL(char, int, CHAR_MIN, CHAR_MAX)
 SMALL(uchar, uint, 0, UCHAR_MAX)
 #undef SMALL
 
-/* 64 bits: each step doubles the number of items that a result contains */
+/* A sum of 64 bits is the sum of the sums of three parts, which have 16, 16 and 32 bits */
+#define SUM_64(TYPE, RANGE) \
+  OVERLOADABLE TYPE sub_group_##RANGE##_add(TYPE x) { \
+    uint2 halves = as_uint2(x); \
+    ulong low = sub_group_##RANGE##_add(halves.x & 0xffff), middle = sub_group_##RANGE##_add(halves.x >> 16); \
+    return low + (middle << 16) + ((ulong)sub_group_##RANGE##_add(halves.y) << 32); \
+  }
+SUM_64(long, reduce)
+SUM_64(long, scan_inclusive)
+SUM_64(long, scan_exclusive)
+SUM_64(ulong, reduce)
+SUM_64(ulong, scan_inclusive)
+SUM_64(ulong, scan_exclusive)
+#undef SUM_64
+
+/* The upper halves decide, and the lower halves only between equal upper ones */
+#define REDUCE_64(TYPE, HALF, NAME, LAST) \
+  OVERLOADABLE TYPE sub_group_reduce_##NAME(TYPE x) { \
+    uint2 halves = as_uint2(x); \
+    HALF high = sub_group_reduce_##NAME((HALF)halves.y); \
+    uint low = sub_group_reduce_##NAME((HALF)halves.y == high ? halves.x : LAST); \
+    return as_##TYPE((uint2)(low, (uint)high)); \
+  }
+REDUCE_64(long, int, min, UINT_MAX)
+REDUCE_64(long, int, max, 0u)
+REDUCE_64(ulong, uint, min, UINT_MAX)
+REDUCE_64(ulong, uint, max, 0u)
+#undef REDUCE_64
+
+/* Each step doubles the number of items that a result contains */
 #define SCAN_64(TYPE, NAME, OP, FIRST) \
   OVERLOADABLE TYPE sub_group_scan_inclusive_##NAME(TYPE x) { \
     uint id = get_sub_group_local_id(); \
@@ -213,25 +242,38 @@ SMALL(uchar, uint, 0, UCHAR_MAX)
     } \
     return x; \
   } \
-  OVERLOADABLE TYPE sub_group_reduce_##NAME(TYPE x) { \
-    return sub_group_broadcast(sub_group_scan_inclusive_##NAME(x), get_sub_group_size() - 1); \
-  } \
   OVERLOADABLE TYPE sub_group_scan_exclusive_##NAME(TYPE x) { \
     TYPE before = sub_group_shuffle_up(sub_group_scan_inclusive_##NAME(x), 1); \
     return get_sub_group_local_id() ? before : FIRST; \
   }
 #define SUM(a, b) ((a) + (b))
-SCAN_64(long, add, SUM, 0)
 SCAN_64(long, min, min, LONG_MAX)
 SCAN_64(long, max, max, LONG_MIN)
-SCAN_64(ulong, add, SUM, 0)
 SCAN_64(ulong, min, min, ULONG_MAX)
 SCAN_64(ulong, max, max, 0)
 SCAN_64(double, add, SUM, 0)
-SCAN_64(double, min, fmin, as_double(0x7ff0000000000000UL))
-SCAN_64(double, max, fmax, as_double(0xfff0000000000000UL))
 #undef SUM
 #undef SCAN_64
+OVERLOADABLE double sub_group_reduce_add(double x) {
+  return sub_group_broadcast(sub_group_scan_inclusive_add(x), get_sub_group_size() - 1);
+}
+
+/* Integers in the same order as the numbers, and back. NaN counts as FIRST, the result for no items */
+static long __gen_order(long bits) { return bits ^ (bits >> 63 & LONG_MAX); }
+#define ORDER_64(RANGE, NAME, FIRST) \
+  OVERLOADABLE double sub_group_##RANGE##_##NAME(double x) { \
+    long bits = as_long(x), first = __gen_order(FIRST); \
+    bits = (bits & LONG_MAX) > 0x7ff0000000000000L ? first : __gen_order(bits); \
+    return as_double(__gen_order(NAME(sub_group_##RANGE##_##NAME(bits), first))); \
+  }
+#define ORDERS_64(NAME, FIRST) \
+  ORDER_64(reduce, NAME, FIRST) \
+  ORDER_64(scan_inclusive, NAME, FIRST) \
+  ORDER_64(scan_exclusive, NAME, FIRST)
+ORDERS_64(min, 0x7ff0000000000000L)
+ORDERS_64(max, (long)0xfff0000000000000UL)
+#undef ORDERS_64
+#undef ORDER_64
 
 #define INTEL_RANGES(OP, TYPE) \
   OVERLOADABLE TYPE intel_sub_group_reduce_##OP(TYPE x) { return sub_group_reduce_##OP(x); } \

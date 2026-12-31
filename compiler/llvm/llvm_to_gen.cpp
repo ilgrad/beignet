@@ -167,6 +167,22 @@ static void answerIsConstant(Function &isConstant) {
   }
 }
 
+/*! The work-group functions of a kernel share a variable, see ocl_work_group.cl */
+static void addWorkGroupHalf(Function &half) {
+  map<Function *, AllocaInst *> variables;
+  for (User *user : make_early_inc_range(half.users())) {
+    CallInst *call = cast<CallInst>(user);
+    AllocaInst *&variable = variables[call->getFunction()];
+    if (variable == nullptr) {
+      IRBuilder<> builder(&*call->getFunction()->getEntryBlock().getFirstInsertionPt());
+      variable = builder.CreateAlloca(builder.getInt32Ty());
+      builder.CreateStore(builder.getInt32(0), variable);
+    }
+    call->replaceAllUsesWith(variable);
+    call->eraseFromParent();
+  }
+}
+
 static void runModulePass(PassRunner &passes, Module &mod, bool optimize, bool strictMath) {
   const std::string IC = instcombine;
   passes.opt("function(verify,simplifycfg,sroa<modify-cfg>,early-cse,lower-expect)");
@@ -181,6 +197,7 @@ static void runModulePass(PassRunner &passes, Module &mod, bool optimize, bool s
   passes.legacy({createStripAttributesPass(false)}); // Strip unsupported attributes and calling conventions.
   if (Function *samplerToInt = mod.getFunction("__gen_ocl_sampler_to_int")) foldConstantSamplers(*samplerToInt);
   if (Function *isConstant = mod.getFunction("__gen_ocl_is_constant")) answerIsConstant(*isConstant);
+  if (Function *half = mod.getFunction("__gen_ocl_work_group_half")) addWorkGroupHalf(*half);
 
   const std::string sroa = optimize ? "sroa<modify-cfg>," : "";
   const std::string gvn = optimize ? "sroa<modify-cfg>,gvn" : "verify";

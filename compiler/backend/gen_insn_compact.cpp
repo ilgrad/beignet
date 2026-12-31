@@ -194,16 +194,7 @@ int compactControlBits(GenEncoder *p, uint32_t quarter, uint32_t execWidth) {
   ControlBits b;
   b.data = 0;
 
-  if (execWidth == 8)
-    b.execution_size = GEN_WIDTH_8;
-  else if (execWidth == 16)
-    b.execution_size = GEN_WIDTH_16;
-  else if (execWidth == 4)
-    b.execution_size = GEN_WIDTH_4;
-  else if (execWidth == 1)
-    b.execution_size = GEN_WIDTH_1;
-  else
-    NOT_IMPLEMENTED;
+  b.execution_size = widthCode(execWidth);
 
   b.mask_control = s->noMask;
   b.quarter_control = quarter;

@@ -54,6 +54,9 @@ rows compare the LLVM 14 version. Its image checks are fewer because a failed co
 | Memory and work-groups | Tables of `__constant` pointers read the wrong memory | The pointers were taken for addresses of private memory |
 | Memory and work-groups | Constants of large kernels were cut off, kernels with many buffers could not start | Limits of the driver were not checked |
 | Memory and work-groups | `work_group_reduce_*`, `work_group_scan_*` and `sub_group_*` destroyed their argument | It shared a register with the messages between the threads |
+| Memory and work-groups | `sub_group_scan_*` of a number that is equal in all lanes gave every lane the same result | The result was taken for equal in all lanes too |
+| Memory and work-groups | `sub_group_*` functions inside an `if` changed variables of the lanes that do not take part | They wrote all lanes of their registers |
+| Memory and work-groups | `sub_group_broadcast` of a number that is equal in all lanes gave garbage | Such a number has only one lane in its register, others were read |
 | Memory and work-groups | Atomics failed if the buffer is chosen at run time | This was not implemented |
 | Memory and work-groups | Memory written with one type and read with another could give the old value | The compiler assumed that they are different places, but OpenCL C has the option `-cl-strict-aliasing` for that |
 | Integers | Arithmetic with overflow flags gave no code | It was not implemented |
@@ -73,7 +76,7 @@ rows compare the LLVM 14 version. Its image checks are fewer because a failed co
 | Vectors and compiler | Vectors of 32 bytes and more at an address without alignment had wrong elements | The step from one message to the next was added up twice |
 | Vectors and compiler | Vectors of `char` and `short` were stored wrongly at such an address, `long16` crashed the compiler | The message needs a multiple of 4, one instruction can not take 128 values |
 | Vectors and compiler | Partly filled vectors could lose elements | The test for an empty element looked at the wrong one |
-| Vectors and compiler | Programs with `double`, `half` or 64-bit group functions gave garbage | They were not supported. Now `double` works, for the others the build log says so |
+| Vectors and compiler | Programs with `double`, `half` or 64-bit group functions gave garbage | They were not supported. Now all but `half` work, for this type the build log says so |
 | Vectors and compiler | Members of packed structs were read from the wrong place | Their distances were computed instead of taken from LLVM |
 | Vectors and compiler | Kernels with 50 or more `volatile` arguments did not compile | Each argument went through private memory twice, with all of the values in registers at the same time |
 | Vectors and compiler | `any()` and `all()` of vectors and `dot()` of integer vectors did not compile or crashed the compiler | Clang makes `llvm.vector.reduce` out of them in our library, nothing lowered it |

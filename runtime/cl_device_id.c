@@ -282,7 +282,7 @@ cl_int cl_get_device_info(cl_device_id device, cl_device_info param_name, size_t
          gpu.max_work_group_size)
     VALUE(CL_DEVICE_PREFERRED_WORK_GROUP_SIZE_MULTIPLE, size_t, 16)
     VALUE(CL_DEVICE_NON_UNIFORM_WORK_GROUP_SUPPORT, cl_bool, CL_TRUE)
-    VALUE(CL_DEVICE_WORK_GROUP_COLLECTIVE_FUNCTIONS_SUPPORT, cl_bool, CL_FALSE)
+    VALUE(CL_DEVICE_WORK_GROUP_COLLECTIVE_FUNCTIONS_SUPPORT, cl_bool, CL_TRUE)
     /* A sub-group is a thread of the hardware */
     VALUE(CL_DEVICE_MAX_NUM_SUB_GROUPS, cl_uint, gpu.max_work_group_size / 8)
     VALUE(CL_DEVICE_SUB_GROUP_INDEPENDENT_FORWARD_PROGRESS, cl_bool, CL_TRUE)

@@ -419,6 +419,7 @@ class GenWriter : public FunctionPass, public InstVisitor<GenWriter> {
   map<Value *, unsigned> BtiMap;
   // map printf pointer source to bti
   int printfBti;
+  int workGroupMemory; //!< Its place in the local memory, -1 without work-group functions
   uint32_t printfNum;
   uint32_t globalMemoryBti = 0; //!< surface with all of the memory, 0 if not needed
   uint32_t variablesBti = 0;    //!< surface with the variables of the program, 0 if not needed
@@ -441,8 +442,8 @@ class GenWriter : public FunctionPass, public InstVisitor<GenWriter> {
 public:
   static char ID;
   explicit GenWriter(ir::Unit &unit)
-      : FunctionPass(ID), unit(unit), ctx(unit), regTranslator(ctx), printfBti(-1), printfNum(0), LI(0), TheModule(0),
-        btiBase(BTI_RESERVED_NUM), has_errors(false) {
+      : FunctionPass(ID), unit(unit), ctx(unit), regTranslator(ctx), printfBti(-1), workGroupMemory(-1), printfNum(0),
+        LI(0), TheModule(0), btiBase(BTI_RESERVED_NUM), has_errors(false) {
     pass = PASS_EMIT_REGISTERS;
   }
 
@@ -488,6 +489,7 @@ public:
     // Reset for next function
     btiBase = BTI_RESERVED_NUM;
     printfBti = -1;
+    workGroupMemory = -1;
     globalMemoryBti = 0;
     variablesBti = 0;
     return false;
@@ -583,7 +585,6 @@ public:
 
   void emitBinaryCallInst(CallInst &I, ir::Opcode opcode, ir::Type type);
   // Emit workgroup instructions
-  void emitWorkGroupInst(CallInst &I, ir::WorkGroupOps opcode);
   // Emit subgroup instructions
   void emitSubGroupInst(CallInst &I, ir::WorkGroupOps opcode);
   // Emit subgroup instructions
@@ -2599,6 +2600,16 @@ void GenWriter::regAllocateCallInst(CallInst &I) {
     }
     break;
   }
+  case GEN_OCL_WORK_GROUP_MEMORY:
+    // The local variables of the kernel have their places already
+    if (workGroupMemory < 0) {
+      ir::Function &function = ctx.getFunction();
+      workGroupMemory = alignUp(function.getSLMSize(), 8);
+      function.setUseSLM(true);
+      function.setSLMSize(workGroupMemory + 2 * 64 * sizeof(uint64_t));
+    }
+    this->newRegister(&I);
+    break;
   case GEN_OCL_NOT_FOUND:
     has_errors = true;
     Func->getContext().emitError(&I, "function '" + fnName + "' not found or cannot be inlined");
@@ -2745,58 +2756,8 @@ static ir::Type getOperandType(ir::Context &ctx, const CallInst &I) {
   return cast<ConstantInt>(I.getArgOperand(0))->isZero() ? getUnsignedType(ctx, type) : getType(ctx, type);
 }
 
-void GenWriter::emitWorkGroupInst(CallInst &I, ir::WorkGroupOps opcode) {
-  ir::Function &f = ctx.getFunction();
-
-  if (f.getwgBroadcastSLM() < 0 && opcode == ir::WORKGROUP_OP_BROADCAST) {
-    uint32_t mapSize = 8;
-    f.setUseSLM(true);
-    uint32_t oldSlm = f.getSLMSize();
-    f.setSLMSize(oldSlm + mapSize);
-    f.setwgBroadcastSLM(oldSlm);
-    GBE_ASSERT(f.getwgBroadcastSLM() >= 0);
-  }
-
-  else if (f.gettidMapSLM() < 0 && opcode >= ir::WORKGROUP_OP_ANY && opcode <= ir::WORKGROUP_OP_EXCLUSIVE_MAX) {
-    /* 1. For thread SLM based communication (default):
-       * Threads will use SLM to write partial results computed individually
-         and then read the whole set. Because the read is done in chunks of 4
-         extra padding is required.
-
-         When we come to here, the global thread local vars should have all been
-         allocated, so it's safe for us to steal a piece of SLM for this usage. */
-
-    // at most 64 thread for one subslice, along with extra padding
-    uint32_t mapSize = sizeof(uint32_t) * (64 + 4);
-    f.setUseSLM(true);
-    uint32_t oldSlm = f.getSLMSize();
-    f.setSLMSize(oldSlm + mapSize);
-    f.settidMapSLM(oldSlm);
-    GBE_ASSERT(f.gettidMapSLM() >= 0);
-  }
-
-  if (opcode == ir::WORKGROUP_OP_BROADCAST) {
-    vector<ir::Register> src;
-    for (Value *arg : I.args()) src.push_back(this->getRegister(arg));
-    ctx.WORKGROUP(opcode, (uint32_t)f.getwgBroadcastSLM(), getRegister(&I), ctx.arrayTuple(&src[0], src.size()),
-                  (uint32_t)src.size(), getType(ctx, I.getArgOperand(0)->getType()));
-  } else {
-    const bool isPredicate = opcode == ir::WORKGROUP_OP_ALL || opcode == ir::WORKGROUP_OP_ANY;
-    const ir::Type type = isPredicate ? ir::TYPE_S32 : getOperandType(ctx, I);
-    const ir::Register src[] = {ir::ocl::threadn, ir::ocl::threadid,
-                                this->getRegister(I.getArgOperand(isPredicate ? 0 : 1))};
-    ctx.WORKGROUP(opcode, (uint32_t)f.gettidMapSLM(), getRegister(&I), ctx.arrayTuple(src, 3), 3, type);
-  }
-}
-
 void GenWriter::emitSubGroupInst(CallInst &I, ir::WorkGroupOps opcode) {
-  if (opcode == ir::WORKGROUP_OP_BROADCAST) {
-    const ir::Register src[] = {this->getRegister(I.getArgOperand(0)), this->getRegister(I.getArgOperand(1))};
-    ctx.SUBGROUP(opcode, getRegister(&I), ctx.arrayTuple(src, 2), 2, getType(ctx, I.getArgOperand(0)->getType()));
-  } else {
-    const ir::Register src = this->getRegister(I.getArgOperand(1));
-    ctx.SUBGROUP(opcode, getRegister(&I), ctx.arrayTuple(&src, 1), 1, getOperandType(ctx, I));
-  }
+  ctx.SUBGROUP(opcode, getRegister(&I), getRegister(I.getArgOperand(1)), getOperandType(ctx, I));
 }
 
 void GenWriter::emitBlockReadWriteMemInst(CallInst &I) {
@@ -3405,19 +3366,9 @@ void GenWriter::emitCallInst(CallInst &I) {
         break;
       }
       case GEN_OCL_SIMD_SHUFFLE: this->emitBinaryCallInst(I, ir::OP_SIMD_SHUFFLE, getType(ctx, I.getType())); break;
-      case GEN_OCL_WORK_GROUP_ALL: this->emitWorkGroupInst(I, ir::WORKGROUP_OP_ALL); break;
-      case GEN_OCL_WORK_GROUP_ANY: this->emitWorkGroupInst(I, ir::WORKGROUP_OP_ANY); break;
-      case GEN_OCL_WORK_GROUP_BROADCAST: this->emitWorkGroupInst(I, ir::WORKGROUP_OP_BROADCAST); break;
-      case GEN_OCL_WORK_GROUP_REDUCE_ADD: this->emitWorkGroupInst(I, ir::WORKGROUP_OP_REDUCE_ADD); break;
-      case GEN_OCL_WORK_GROUP_REDUCE_MAX: this->emitWorkGroupInst(I, ir::WORKGROUP_OP_REDUCE_MAX); break;
-      case GEN_OCL_WORK_GROUP_REDUCE_MIN: this->emitWorkGroupInst(I, ir::WORKGROUP_OP_REDUCE_MIN); break;
-      case GEN_OCL_WORK_GROUP_SCAN_EXCLUSIVE_ADD: this->emitWorkGroupInst(I, ir::WORKGROUP_OP_EXCLUSIVE_ADD); break;
-      case GEN_OCL_WORK_GROUP_SCAN_EXCLUSIVE_MAX: this->emitWorkGroupInst(I, ir::WORKGROUP_OP_EXCLUSIVE_MAX); break;
-      case GEN_OCL_WORK_GROUP_SCAN_EXCLUSIVE_MIN: this->emitWorkGroupInst(I, ir::WORKGROUP_OP_EXCLUSIVE_MIN); break;
-      case GEN_OCL_WORK_GROUP_SCAN_INCLUSIVE_ADD: this->emitWorkGroupInst(I, ir::WORKGROUP_OP_INCLUSIVE_ADD); break;
-      case GEN_OCL_WORK_GROUP_SCAN_INCLUSIVE_MAX: this->emitWorkGroupInst(I, ir::WORKGROUP_OP_INCLUSIVE_MAX); break;
-      case GEN_OCL_WORK_GROUP_SCAN_INCLUSIVE_MIN: this->emitWorkGroupInst(I, ir::WORKGROUP_OP_INCLUSIVE_MIN); break;
-      case GEN_OCL_SUB_GROUP_BROADCAST: this->emitSubGroupInst(I, ir::WORKGROUP_OP_BROADCAST); break;
+      case GEN_OCL_WORK_GROUP_MEMORY:
+        ctx.LOADI(ir::TYPE_U32, getRegister(&I), ctx.newIntegerImmediate(workGroupMemory, ir::TYPE_U32));
+        break;
       case GEN_OCL_SUB_GROUP_REDUCE_ADD: this->emitSubGroupInst(I, ir::WORKGROUP_OP_REDUCE_ADD); break;
       case GEN_OCL_SUB_GROUP_REDUCE_MAX: this->emitSubGroupInst(I, ir::WORKGROUP_OP_REDUCE_MAX); break;
       case GEN_OCL_SUB_GROUP_REDUCE_MIN: this->emitSubGroupInst(I, ir::WORKGROUP_OP_REDUCE_MIN); break;

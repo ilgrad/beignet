@@ -73,9 +73,6 @@ enum AtomicOps {
 };
 
 enum WorkGroupOps {
-  WORKGROUP_OP_ANY = 1,
-  WORKGROUP_OP_ALL = 2,
-  WORKGROUP_OP_BROADCAST = 3,
   WORKGROUP_OP_REDUCE_ADD = 4,
   WORKGROUP_OP_REDUCE_MIN = 5,
   WORKGROUP_OP_REDUCE_MAX = 6,
@@ -507,16 +504,6 @@ public:
   static bool isClassOf(const Instruction &insn);
 };
 
-/*! Related to Work Group. */
-class WorkGroupInstruction : public Instruction {
-public:
-  /*! Return true if the given instruction is an instance of this class */
-  static bool isClassOf(const Instruction &insn);
-  Type getType(void) const;
-  WorkGroupOps getWorkGroupOpcode(void) const;
-  uint32_t getSlmAddr(void) const;
-};
-
 /*! Related to Sub Group. */
 class SubGroupInstruction : public Instruction {
 public:
@@ -676,10 +663,8 @@ Instruction GET_IMAGE_INFO(int infoType, Register dst, uint8_t imageIndex, Regis
 /*! label labelIndex */
 Instruction LABEL(LabelIndex labelIndex);
 
-/*! work group */
-Instruction WORKGROUP(WorkGroupOps opcode, uint32_t slmAddr, Register dst, Tuple srcTuple, uint8_t srcNum, Type type);
 /*! sub group */
-Instruction SUBGROUP(WorkGroupOps opcode, Register dst, Tuple srcTuple, uint8_t srcNum, Type type);
+Instruction SUBGROUP(WorkGroupOps opcode, Register dst, Register src, Type type);
 /*! printf */
 Instruction PRINTF(Register dst, Tuple srcTuple, Tuple typeTuple, uint8_t srcNum, uint8_t bti, uint16_t num);
 /*! media block read */

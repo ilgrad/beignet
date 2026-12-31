@@ -205,6 +205,7 @@ private:
     case OP_HADD:
     case OP_RHADD:
     case OP_READ_ARF:
+    case OP_SUBGROUP:
     case OP_ADDSAT: return false;
     case OP_LOAD:
       if (cast<LoadInstruction>(insn).isBlock() ||

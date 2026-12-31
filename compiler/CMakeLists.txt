@@ -9,7 +9,7 @@ set(extensions
   __opencl_c_atomic_scope_all_devices __opencl_c_atomic_scope_device __opencl_c_fp64 __opencl_c_generic_address_space
   __opencl_c_images __opencl_c_int64
   __opencl_c_integer_dot_product_input_4x8bit __opencl_c_integer_dot_product_input_4x8bit_packed __opencl_c_program_scope_global_variables
-  __opencl_c_subgroups)
+  __opencl_c_subgroups __opencl_c_work_group_collective_functions)
 list(TRANSFORM extensions PREPEND "+")
 list(JOIN extensions "," extensions)
 set(BEIGNET_CL_EXTENSIONS "-all,${extensions}")

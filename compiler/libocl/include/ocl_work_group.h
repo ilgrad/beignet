@@ -22,85 +22,24 @@
 int work_group_all(int predicate);
 int work_group_any(int predicate);
 
-/* broadcast */
-OVERLOADABLE int work_group_broadcast(int a, size_t local_id);
-OVERLOADABLE uint work_group_broadcast(uint a, size_t local_id);
-OVERLOADABLE long work_group_broadcast(long a, size_t local_id);
-OVERLOADABLE ulong work_group_broadcast(ulong a, size_t local_id);
-OVERLOADABLE float work_group_broadcast(float a, size_t local_id);
+#define DEC_OP(TYPE, NAME)                                    \
+  OVERLOADABLE TYPE work_group_reduce_##NAME(TYPE x);         \
+  OVERLOADABLE TYPE work_group_scan_inclusive_##NAME(TYPE x); \
+  OVERLOADABLE TYPE work_group_scan_exclusive_##NAME(TYPE x);
+#define DEC(TYPE)                                                                                          \
+  OVERLOADABLE TYPE work_group_broadcast(TYPE x, size_t local_id);                                         \
+  OVERLOADABLE TYPE work_group_broadcast(TYPE x, size_t local_id_x, size_t local_id_y);                    \
+  OVERLOADABLE TYPE work_group_broadcast(TYPE x, size_t local_id_x, size_t local_id_y, size_t local_id_z); \
+  DEC_OP(TYPE, add)                                                                                        \
+  DEC_OP(TYPE, min)                                                                                        \
+  DEC_OP(TYPE, max)
+DEC(int)
+DEC(uint)
+DEC(long)
+DEC(ulong)
+DEC(float)
+DEC(double)
+#undef DEC
+#undef DEC_OP
 
-OVERLOADABLE int work_group_broadcast(int a, size_t local_id_x, size_t local_id_y);
-OVERLOADABLE uint work_group_broadcast(uint a, size_t local_id_x, size_t local_id_y);
-OVERLOADABLE long work_group_broadcast(long a, size_t local_id_x, size_t local_id_y);
-OVERLOADABLE ulong work_group_broadcast(ulong a, size_t local_id_x, size_t local_id_y);
-OVERLOADABLE float work_group_broadcast(float a, size_t local_id_x, size_t local_id_y);
-
-OVERLOADABLE int work_group_broadcast(int a, size_t local_id_x, size_t local_id_y, size_t local_id_z);
-OVERLOADABLE uint work_group_broadcast(uint a, size_t local_id_x, size_t local_id_y, size_t local_id_z);
-OVERLOADABLE long work_group_broadcast(long a, size_t local_id_x, size_t local_id_y, size_t local_id_z);
-OVERLOADABLE ulong work_group_broadcast(ulong a, size_t local_id_x, size_t local_id_y, size_t local_id_z);
-OVERLOADABLE float work_group_broadcast(float a, size_t local_id_x, size_t local_id_y, size_t local_id_z);
-
-/* reduce add */
-OVERLOADABLE int work_group_reduce_add(int x);
-OVERLOADABLE uint work_group_reduce_add(uint x);
-OVERLOADABLE long work_group_reduce_add(long x);
-OVERLOADABLE ulong work_group_reduce_add(ulong x);
-OVERLOADABLE float work_group_reduce_add(float x);
-
-/* reduce min */
-OVERLOADABLE int work_group_reduce_min(int x);
-OVERLOADABLE uint work_group_reduce_min(uint x);
-OVERLOADABLE long work_group_reduce_min(long x);
-OVERLOADABLE ulong work_group_reduce_min(ulong x);
-OVERLOADABLE float work_group_reduce_min(float x);
-
-/* reduce max */
-OVERLOADABLE int work_group_reduce_max(int x);
-OVERLOADABLE uint work_group_reduce_max(uint x);
-OVERLOADABLE long work_group_reduce_max(long x);
-OVERLOADABLE ulong work_group_reduce_max(ulong x);
-OVERLOADABLE float work_group_reduce_max(float x);
-
-/* scan_inclusive add */
-OVERLOADABLE int work_group_scan_inclusive_add(int x);
-OVERLOADABLE uint work_group_scan_inclusive_add(uint x);
-OVERLOADABLE long work_group_scan_inclusive_add(long x);
-OVERLOADABLE ulong work_group_scan_inclusive_add(ulong x);
-OVERLOADABLE float work_group_scan_inclusive_add(float x);
-
-/* scan_inclusive min */
-OVERLOADABLE int work_group_scan_inclusive_min(int x);
-OVERLOADABLE uint work_group_scan_inclusive_min(uint x);
-OVERLOADABLE long work_group_scan_inclusive_min(long x);
-OVERLOADABLE ulong work_group_scan_inclusive_min(ulong x);
-OVERLOADABLE float work_group_scan_inclusive_min(float x);
-
-/* scan_inclusive max */
-OVERLOADABLE int work_group_scan_inclusive_max(int x);
-OVERLOADABLE uint work_group_scan_inclusive_max(uint x);
-OVERLOADABLE long work_group_scan_inclusive_max(long x);
-OVERLOADABLE ulong work_group_scan_inclusive_max(ulong x);
-OVERLOADABLE float work_group_scan_inclusive_max(float x);
-
-/* scan_exclusive add */
-OVERLOADABLE int work_group_scan_exclusive_add(int x);
-OVERLOADABLE uint work_group_scan_exclusive_add(uint x);
-OVERLOADABLE long work_group_scan_exclusive_add(long x);
-OVERLOADABLE ulong work_group_scan_exclusive_add(ulong x);
-OVERLOADABLE float work_group_scan_exclusive_add(float x);
-
-/* scan_exclusive min */
-OVERLOADABLE int work_group_scan_exclusive_min(int x);
-OVERLOADABLE uint work_group_scan_exclusive_min(uint x);
-OVERLOADABLE long work_group_scan_exclusive_min(long x);
-OVERLOADABLE ulong work_group_scan_exclusive_min(ulong x);
-OVERLOADABLE float work_group_scan_exclusive_min(float x);
-
-/* scan_exclusive max */
-OVERLOADABLE int work_group_scan_exclusive_max(int x);
-OVERLOADABLE uint work_group_scan_exclusive_max(uint x);
-OVERLOADABLE long work_group_scan_exclusive_max(long x);
-OVERLOADABLE ulong work_group_scan_exclusive_max(ulong x);
-OVERLOADABLE float work_group_scan_exclusive_max(float x);
-#endif  /* __OCL_WORK_GROUP_H__ */
+#endif /* __OCL_WORK_GROUP_H__ */

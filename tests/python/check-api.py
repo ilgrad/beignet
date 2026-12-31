@@ -215,15 +215,13 @@ def test_vectors():
 def test_groups():
     """functions over a whole group; what the device can not do has to be a build error, not a wrong result"""
     if not gpu: return
-    for t, dt in dict(int="i4", uint="u4", float="f4").items():
+    for t, dt in dict(int="i4", uint="u4", float="f4", long="i8", ulong="u8", double="f8").items():
         x = rng.integers(0, 100, 256).astype(dt); X = cl.Buffer(ctx, F.COPY_HOST_PTR, hostbuf=x)
         for level, size in ("work", 64), ("sub", 16):
             g = x.reshape(-1, size); names = [a + b for a in ("reduce_", "scan_inclusive_") for b in ("add", "min", "max")]; p = build("".join(f"kernel void {f}(global const {t} *x, global {t} *y) {{ size_t i = get_global_id(0); y[i] = {level}_group_{f}(x[i]); }}\n" for f in names))
-            for f in names: y = new(1024); getattr(p, f)(q, (256,), (64,), X, y); w = dict(add=np.add, min=np.minimum, max=np.maximum)[f[-3:]].accumulate(g, 1); check(f"groups: {level}_group_{f} {t}", read(y, 256, dt), (np.repeat(w[:, -1], size) if "reduce" in f else w.ravel()))
-    for name, src in dict(half="kernel void f(global half *x) { x[0] = x[1] * x[2]; }", long="kernel void f(global long *x) { x[0] = work_group_reduce_add(x[1]); }", int128="kernel void f(global ulong *x) { x[0] = ((unsigned __int128)x[1] * x[2]) >> 64; }").items():
+            for f in names: y = new(x.nbytes); getattr(p, f)(q, (256,), (64,), X, y); w = dict(add=np.add, min=np.minimum, max=np.maximum)[f[-3:]].accumulate(g, 1); check(f"groups: {level}_group_{f} {t}", read(y, 256, dt), (np.repeat(w[:, -1], size) if "reduce" in f else w.ravel()))
+    for name, src in dict(half="kernel void f(global half *x) { x[0] = x[1] * x[2]; }", int128="kernel void f(global ulong *x) { x[0] = ((unsigned __int128)x[1] * x[2]) >> 64; }").items():
         raises(f"groups: {name} is a build error", "BUILD_PROGRAM_FAILURE", lambda: cl.Program(ctx, src).build(cache_dir=False))
-    p = build("kernel void f(global long *x) { x[0] = work_group_reduce_add(x[1]); } kernel void g(global int *x) { x[0] = 7; }"); y = new(8)
-    p.g(q, (1,), None, y); check("groups: the other kernels of the program work", read(y, 1, "i4"), [7]); raises("groups: the wrong kernel is left out", "INVALID_KERNEL_NAME", lambda: cl.Kernel(p, "f")); check("groups: the build log tells why", "64-bit" in p.get_build_info(dev, cl.program_build_info.LOG), True)
 
 def test_errors():
     """wrong calls must give the error code of the specification and leave the driver working"""

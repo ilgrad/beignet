@@ -169,7 +169,6 @@ public:
   void emitUnSpillRegInstruction(const SelectionInstruction &insn);
   virtual void emitI64MULInstruction(const SelectionInstruction &insn);
   virtual void emitI64DIVREMInstruction(const SelectionInstruction &insn);
-  virtual void emitWorkGroupOpInstruction(const SelectionInstruction &insn);
   virtual void emitSubGroupOpInstruction(const SelectionInstruction &insn);
   void emitPrintfInstruction(const SelectionInstruction &insn);
   void scratchWrite(const GenRegister header, uint32_t offset, uint32_t reg_num, uint32_t reg_type,

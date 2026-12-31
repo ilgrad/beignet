@@ -33,16 +33,7 @@ static const uint32_t untypedRWMask[] = {GEN_UNTYPED_ALPHA | GEN_UNTYPED_BLUE | 
 
 namespace gbe {
 void Gen75Encoder::setHeader(GenNativeInstruction *insn) {
-  if (this->curr.execWidth == 8)
-    insn->header.execution_size = GEN_WIDTH_8;
-  else if (this->curr.execWidth == 16)
-    insn->header.execution_size = GEN_WIDTH_16;
-  else if (this->curr.execWidth == 1)
-    insn->header.execution_size = GEN_WIDTH_1;
-  else if (this->curr.execWidth == 4)
-    insn->header.execution_size = GEN_WIDTH_4;
-  else
-    NOT_IMPLEMENTED;
+  insn->header.execution_size = widthCode(this->curr.execWidth);
   insn->header.acc_wr_control = this->curr.accWrEnable;
   insn->header.quarter_control = this->curr.quarterControl;
   insn->bits1.ia1.nib_ctrl = this->curr.nibControl;

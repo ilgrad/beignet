@@ -62,8 +62,11 @@
 #include "backend/gen_defs.hpp"
 #include "ir/register.hpp"
 #include "sys/platform.hpp"
+#include <bit>
 
 namespace gbe {
+/*! GEN_WIDTH_* of a number of lanes */
+constexpr uint32_t widthCode(uint32_t lanes) { return std::countr_zero(lanes); }
 
 /*! Type size in bytes for each Gen type */
 INLINE int typeSize(uint32_t type) {

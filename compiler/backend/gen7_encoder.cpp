@@ -26,19 +26,11 @@
  **********************************************************************/
 
 #include "backend/gen7_encoder.hpp"
+#include <algorithm>
 
 namespace gbe {
 void Gen7Encoder::setHeader(GenNativeInstruction *insn) {
-  if (this->curr.execWidth == 8)
-    insn->header.execution_size = GEN_WIDTH_8;
-  else if (this->curr.execWidth == 16)
-    insn->header.execution_size = GEN_WIDTH_16;
-  else if (this->curr.execWidth == 4)
-    insn->header.execution_size = GEN_WIDTH_4;
-  else if (this->curr.execWidth == 1)
-    insn->header.execution_size = GEN_WIDTH_1;
-  else
-    NOT_IMPLEMENTED;
+  insn->header.execution_size = widthCode(this->curr.execWidth);
   insn->header.acc_wr_control = this->curr.accWrEnable;
   insn->header.quarter_control = this->curr.quarterControl;
   insn->bits1.ia1.nib_ctrl = this->curr.nibControl;
@@ -162,18 +154,6 @@ void Gen7Encoder::setSrc1(GenNativeInstruction *insn, GenRegister reg) {
 
 void Gen7Encoder::alu3(uint32_t opcode, GenRegister dest, GenRegister src0, GenRegister src1, GenRegister src2) {
   GenNativeInstruction *insn = this->next(opcode);
-  int execution_size = 0;
-  if (this->curr.execWidth == 1) {
-    execution_size = GEN_WIDTH_1;
-  } else if (this->curr.execWidth == 4) {
-    execution_size = GEN_WIDTH_4;
-  } else if (this->curr.execWidth == 8) {
-    execution_size = GEN_WIDTH_8;
-  } else if (this->curr.execWidth == 16) {
-    // Gen7 does not support SIMD16 alu3, still need to use SIMD8
-    execution_size = GEN_WIDTH_8;
-  } else
-    NOT_IMPLEMENTED;
 
   assert(dest.file == GEN_GENERAL_REGISTER_FILE);
   assert(dest.nr < 128);
@@ -187,7 +167,7 @@ void Gen7Encoder::alu3(uint32_t opcode, GenRegister dest, GenRegister src0, GenR
       dest.type == GEN_TYPE_DF ? GEN_3SRC_TYPE_DF : GEN_3SRC_TYPE_F;
   this->setHeader(insn);
   insn->header.access_mode = GEN_ALIGN_16;
-  insn->header.execution_size = execution_size;
+  insn->header.execution_size = widthCode(std::min(this->curr.execWidth, 8u)); // no SIMD16 for 3 sources on Gen7
 
   assert(src0.file == GEN_GENERAL_REGISTER_FILE);
   assert(src0.address_mode == GEN_ADDRESS_DIRECT);

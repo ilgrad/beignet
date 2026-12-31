@@ -622,13 +622,8 @@ public:
   void I64DIV(Reg dst, Reg src0, Reg src1, GenRegister *tmp, int tmp_int);
   /*! 64-bit integer remainder of division */
   void I64REM(Reg dst, Reg src0, Reg src1, GenRegister *tmp, int tmp_int);
-  /*! Work Group Operations */
-  void WORKGROUP_OP(uint32_t wg_op, Reg dst, GenRegister src, GenRegister value, GenRegister tmpData1,
-                    GenRegister localThreadID, GenRegister localThreadNUM, GenRegister tmpData2, GenRegister slmOff,
-                    vector<GenRegister> msg, GenRegister localBarrier);
   /*! Sub Group Operations */
-  void SUBGROUP_OP(uint32_t wg_op, Reg dst, GenRegister src, GenRegister value, GenRegister tmpData1,
-                   GenRegister tmpData2);
+  void SUBGROUP_OP(uint32_t op, Reg dst, GenRegister src, GenRegister value, GenRegister result);
   /*! Oblock read */
   void OBREAD(GenRegister *dsts, uint32_t tmp_size, GenRegister header, uint32_t bti, uint32_t ow_size);
   /*! Oblock write */
@@ -787,7 +782,6 @@ static uint32_t maxCodeSize(SelectionOpcode opcode) {
   switch (opcode) {
   case SEL_OP_I64DIV:
   case SEL_OP_I64REM:
-  case SEL_OP_WORKGROUP_OP:
   case SEL_OP_SUBGROUP_OP: return 512;
   case SEL_OP_I64SHL:
   case SEL_OP_I64SHR:
@@ -1735,45 +1729,16 @@ void Selection::Opaque::PRINTF(uint8_t bti, GenRegister tmp0, GenRegister tmp1, 
   insn->extra.printfNum = num;
 }
 
-void Selection::Opaque::WORKGROUP_OP(uint32_t wg_op, Reg dst, GenRegister src, GenRegister value, GenRegister tmpData1,
-                                     GenRegister localThreadID, GenRegister localThreadNUM, GenRegister tmpData2,
-                                     GenRegister slmOff, vector<GenRegister> msg, GenRegister localBarrier) {
-  SelectionInstruction *insn = this->appendInsn(SEL_OP_WORKGROUP_OP, 3 + msg.size(), 6);
+void Selection::Opaque::SUBGROUP_OP(uint32_t op, Reg dst, GenRegister src, GenRegister value, GenRegister result) {
+  SelectionInstruction *insn = this->appendInsn(SEL_OP_SUBGROUP_OP, 3, 1);
 
-  insn->extra.wgop.workgroupOp = wg_op;
+  insn->extra.wgop.workgroupOp = op;
 
   insn->dst(0) = dst;
-  insn->dst(1) = tmpData1;
-  insn->dst(2) = value;
-  for (uint32_t i = 0; i < msg.size(); i++) insn->dst(3 + i) = msg[i];
-
-  insn->src(0) = localThreadID;
-  insn->src(1) = localThreadNUM;
-  insn->src(2) = src;
-  insn->src(3) = tmpData2;
-  insn->src(4) = slmOff;
-  insn->src(5) = localBarrier;
-
-  /* allocate continuous GRF registers for READ/WRITE to SLM */
-  SelectionVector *vector = this->appendVector();
-  vector->regNum = msg.size();
-  vector->offsetID = 3;
-  vector->reg = &insn->dst(3);
-  vector->isSrc = 0;
-}
-
-void Selection::Opaque::SUBGROUP_OP(uint32_t wg_op, Reg dst, GenRegister src, GenRegister value, GenRegister tmpData1,
-                                    GenRegister tmpData2) {
-  SelectionInstruction *insn = this->appendInsn(SEL_OP_SUBGROUP_OP, 3, 2);
-
-  insn->extra.wgop.workgroupOp = wg_op;
-
-  insn->dst(0) = dst;
-  insn->dst(1) = tmpData1;
-  insn->dst(2) = value;
+  insn->dst(1) = value;
+  insn->dst(2) = result;
 
   insn->src(0) = src;
-  insn->src(1) = tmpData2;
 }
 void Selection::Opaque::OBREAD(GenRegister *dsts, uint32_t vec_size, GenRegister header, uint32_t bti,
                                uint32_t ow_size) {
@@ -5187,284 +5152,17 @@ public:
   }
 };
 
-/*! WorkGroup instruction pattern */
-DECL_PATTERN(WorkGroupInstruction) {
-  /* WORKGROUP OP: ALL, ANY, REDUCE, SCAN INCLUSIVE, SCAN EXCLUSIVE
-     * Shared local memory bassed communication between threads,
-     * prepare for the workgroup op in gen context
-     * Algorithm logic is in gen context,  */
-  INLINE bool emitWGReduce(Selection::Opaque & sel, const ir::WorkGroupInstruction &insn) const {
-    using namespace ir;
-
-    GBE_ASSERT(insn.getSrcNum() == 3);
-    GBE_ASSERT(insn.getSrc(0) == ocl::threadn);
-    GBE_ASSERT(insn.getSrc(1) == ocl::threadid);
-
-    const WorkGroupOps workGroupOp = insn.getWorkGroupOpcode();
-    const Type type = insn.getType();
-    GenRegister dst = sel.selReg(insn.getDst(0), type);
-    GenRegister src = sel.selReg(insn.getSrc(2), type);
-    GenRegister tmpData1 = GenRegister::retype(sel.selReg(sel.reg(FAMILY_QWORD)), type);
-    GenRegister tmpData2 = GenRegister::retype(sel.selReg(sel.reg(FAMILY_QWORD)), type);
-    GenRegister slmOff = sel.selReg(sel.reg(FAMILY_QWORD), TYPE_U32);
-    GenRegister localThreadID = sel.selReg(ocl::threadid, TYPE_U32);
-    GenRegister localThreadNUM = sel.selReg(ocl::threadn, TYPE_U32);
-    GenRegister localBarrier = GenRegister::ud8grf(sel.reg(FAMILY_DWORD));
-
-    /* Allocate registers for message sending
-       * (read/write to shared local memory),
-       * only one data (ud/ul) is needed for thread communication,
-       * we will always use SIMD8 to do the read/write
-       */
-    vector<GenRegister> msg;
-    msg.push_back(GenRegister::ud8grf(sel.reg(ir::FAMILY_REG))); //address
-    msg.push_back(GenRegister::ud8grf(sel.reg(ir::FAMILY_REG))); //data
-    if (dst.type == GEN_TYPE_UL || dst.type == GEN_TYPE_L)
-      msg.push_back(GenRegister::ud8grf(sel.reg(ir::FAMILY_REG))); //data
-
-    /* Insert a barrier to make sure all the var we are interested in
-         have been assigned the final value. */
-    sel.BARRIER(GenRegister::ud8grf(sel.reg(FAMILY_DWORD)), sel.selReg(sel.reg(FAMILY_DWORD)), syncLocalBarrier);
-
-    /* Pass the shared local memory offset  */
-    sel.MOV(slmOff, GenRegister::immud(insn.getSlmAddr()));
-
-    /* Perform workgroup op */
-    sel.WORKGROUP_OP(workGroupOp, dst, src, sel.selReg(sel.reg(getFamily(type)), type), tmpData1, localThreadID,
-                     localThreadNUM, tmpData2, slmOff, msg, localBarrier);
-
+/*! Reductions and scans of a sub-group */
+DECL_PATTERN(SubGroupInstruction) {
+  INLINE bool emitOne(Selection::Opaque & sel, const ir::SubGroupInstruction &insn, bool &markChildren) const {
+    const ir::Type type = insn.getType();
+    const auto temporary = [&] { return sel.selReg(sel.reg(ir::getFamily(type)), type); };
+    const GenRegister value = temporary(), result = temporary();
+    sel.SUBGROUP_OP(insn.getWorkGroupOpcode(), sel.selReg(insn.getDst(0), type), sel.selReg(insn.getSrc(0), type),
+                    value, result);
     return true;
   }
-
-  /* WORKGROUP OP: BROADCAST
-     * 1. BARRIER    Ensure all the threads have set the correct value for the var which will be broadcasted.
-       2. CMP IDs    Compare the local IDs with the specified ones in the function call.
-       3. STORE      Use flag to control the store of the var. Only the specified item will execute the store.
-       4. BARRIER    Ensure the specified value has been stored.
-       5. LOAD       Load the stored value to all the dst value, the dst of all the items will have same value,
-       so broadcasted. */
-  INLINE bool emitWGBroadcast(Selection::Opaque & sel, const ir::WorkGroupInstruction &insn) const {
-    using namespace ir;
-
-    const uint32_t srcNum = insn.getSrcNum();
-    GBE_ASSERT(srcNum >= 2);
-
-    const Type type = insn.getType();
-    const GenRegister src = sel.selReg(insn.getSrc(0), type);
-    const GenRegister dst = sel.selReg(insn.getDst(0), type);
-    const uint32_t slmAddr = insn.getSlmAddr();
-    GenRegister addr = sel.selReg(sel.reg(FAMILY_DWORD), TYPE_U32);
-    vector<GenRegister> fakeTemps;
-    fakeTemps.push_back(sel.selReg(sel.reg(FAMILY_DWORD), type));
-    fakeTemps.push_back(sel.selReg(sel.reg(FAMILY_DWORD), type));
-
-    GenRegister coords[3];
-    for (uint32_t i = 1; i < srcNum; i++)
-      coords[i - 1] = GenRegister::toUniform(sel.selReg(insn.getSrc(i), TYPE_U32), GEN_TYPE_UD);
-
-    sel.push();
-    {
-      sel.curr.predicate = GEN_PREDICATE_NONE;
-      sel.curr.noMask = 1;
-      sel.MOV(addr, GenRegister::immud(slmAddr));
-    }
-    sel.pop();
-
-    /* insert a barrier to make sure all the var we are interested in
-         have been assigned the final value. */
-    sel.BARRIER(GenRegister::ud8grf(sel.reg(FAMILY_DWORD)), sel.selReg(sel.reg(FAMILY_DWORD)), syncLocalBarrier);
-
-    sel.push();
-    {
-      sel.curr.flag = 0;
-      sel.curr.subFlag = 1;
-      sel.curr.predicate = GEN_PREDICATE_NONE;
-      sel.curr.noMask = 1;
-      GenRegister lid0, lid1, lid2;
-      uint32_t dim = srcNum - 1;
-      lid0 = GenRegister::retype(sel.selReg(ocl::lid0, TYPE_U32), GEN_TYPE_UD);
-      lid1 = GenRegister::retype(sel.selReg(ocl::lid1, TYPE_U32), GEN_TYPE_UD);
-      lid2 = GenRegister::retype(sel.selReg(ocl::lid2, TYPE_U32), GEN_TYPE_UD);
-
-      sel.CMP(GEN_CONDITIONAL_EQ, coords[0], lid0, GenRegister::retype(GenRegister::null(), GEN_TYPE_UD));
-      sel.curr.predicate = GEN_PREDICATE_NORMAL;
-      if (dim >= 2) sel.CMP(GEN_CONDITIONAL_EQ, coords[1], lid1, GenRegister::retype(GenRegister::null(), GEN_TYPE_UD));
-      if (dim >= 3) sel.CMP(GEN_CONDITIONAL_EQ, coords[2], lid2, GenRegister::retype(GenRegister::null(), GEN_TYPE_UD));
-
-      /* write to shared local memory for BYTE/WORD/DWORD types */
-      if (typeSize(src.type) <= 4) {
-        GenRegister _addr = GenRegister::retype(addr, GEN_TYPE_UD);
-        GenRegister _src = GenRegister::retype(src, GEN_TYPE_UD);
-        sel.UNTYPED_WRITE(_addr, &_src, 1, GenRegister::immw(0xfe), fakeTemps);
-      }
-      /* write to shared local memory for QWORD types */
-      else if (typeSize(src.type) == 8) {
-        sel.push();
-        {
-          /* arrange data in QWORD */
-          GenRegister _addr = GenRegister::retype(addr, GEN_TYPE_UD);
-          GenRegister srcQW = sel.selReg(sel.reg(FAMILY_QWORD), ir::TYPE_U64);
-          GenRegister srcQW_p1 = src.retype(srcQW, GEN_TYPE_UD);
-          GenRegister srcQW_p2 = src.retype(src.offset(srcQW, 2, 0), GEN_TYPE_UD);
-          vector<GenRegister> srcVec;
-          srcVec.push_back(srcQW_p1);
-          srcVec.push_back(srcQW_p2);
-
-          /* unpack into 2 DWORD */
-          sel.UNPACK_LONG(srcQW, src);
-
-          /* emit write through SEND */
-          sel.UNTYPED_WRITE(_addr, srcVec.data(), 2, GenRegister::immw(0xfe), fakeTemps);
-        }
-        sel.pop();
-      } else
-        GBE_ASSERT(0);
-    }
-    sel.pop();
-    /* make sure the slm var have the valid value now */
-    sel.BARRIER(GenRegister::ud8grf(sel.reg(FAMILY_DWORD)), sel.selReg(sel.reg(FAMILY_DWORD)), syncLocalBarrier);
-
-    /* read from shared local memory for BYTE/WORD/DWORD types */
-    if (typeSize(src.type) <= 4) {
-      GenRegister _addr = GenRegister::retype(addr, GEN_TYPE_UD);
-      GenRegister _dst = GenRegister::retype(dst, GEN_TYPE_UD);
-      sel.UNTYPED_READ(_addr, &_dst, 1, GenRegister::immw(0xfe), fakeTemps);
-    }
-    /* read from shared local memory for QWORD types */
-    else if (typeSize(src.type) == 8) {
-      GenRegister _addr = GenRegister::retype(addr, GEN_TYPE_UD);
-      vector<GenRegister> _dst;
-      _dst.push_back(sel.selReg(sel.reg(FAMILY_WORD), ir::TYPE_U32));
-      _dst.push_back(sel.selReg(sel.reg(FAMILY_WORD), ir::TYPE_U32));
-      GenRegister _dstQ = dst.toUniform(_dst[0], GEN_TYPE_UL);
-
-      sel.push();
-      {
-        /* emit read through SEND */
-        sel.curr.execWidth = 8;
-        sel.UNTYPED_READ(_addr, _dst.data(), 2, GenRegister::immw(0xfe), fakeTemps);
-
-        /* reconstruct QWORD type */
-        _dst[0] = dst.toUniform(dst.offset(_dst[0], 0, 4), GEN_TYPE_UD);
-        _dst[1] = dst.toUniform(_dst[1], GEN_TYPE_UD);
-        sel.curr.execWidth = 1;
-        sel.MOV(_dst[0], _dst[1]);
-      }
-      sel.pop();
-
-      /* set all elements assigned to thread */
-      sel.MOV(dst, _dstQ);
-    } else
-      GBE_ASSERT(0);
-
-    return true;
-  }
-
-  INLINE bool emitOne(Selection::Opaque & sel, const ir::WorkGroupInstruction &insn, bool &markChildren) const {
-    using namespace ir;
-    const WorkGroupOps workGroupOp = insn.getWorkGroupOpcode();
-
-    if (workGroupOp == WORKGROUP_OP_BROADCAST) {
-      return emitWGBroadcast(sel, insn);
-    } else if (workGroupOp >= WORKGROUP_OP_ANY && workGroupOp <= WORKGROUP_OP_EXCLUSIVE_MAX) {
-      return emitWGReduce(sel, insn);
-    } else
-      GBE_ASSERT(0);
-
-    return true;
-  }
-  DECL_CTOR(WorkGroupInstruction, 1, 1);
-};
-
-/*! SubGroup instruction pattern */
-class SubGroupInstructionPattern : public SelectionPattern {
-public:
-  SubGroupInstructionPattern(void) : SelectionPattern(1, 1) {
-    for (uint32_t op = 0; op < ir::OP_INVALID; ++op)
-      if (ir::isOpcodeFrom<ir::SubGroupInstruction>(ir::Opcode(op)) == true) this->opcodes.push_back(ir::Opcode(op));
-  }
-
-  /* SUBGROUP OP: ALL, ANY, REDUCE, SCAN INCLUSIVE, SCAN EXCLUSIVE
-     * Shared algorithm with workgroup inthread */
-  INLINE bool emitSGReduce(Selection::Opaque &sel, const ir::SubGroupInstruction &insn) const {
-    using namespace ir;
-
-    GBE_ASSERT(insn.getSrcNum() == 1);
-
-    const WorkGroupOps workGroupOp = insn.getWorkGroupOpcode();
-    const Type type = insn.getType();
-    GenRegister dst = sel.selReg(insn.getDst(0), type);
-    GenRegister src = sel.selReg(insn.getSrc(0), type);
-    GenRegister tmpData1 = GenRegister::retype(sel.selReg(sel.reg(FAMILY_QWORD)), type);
-    GenRegister tmpData2 = GenRegister::retype(sel.selReg(sel.reg(FAMILY_QWORD)), type);
-
-    /* Perform workgroup op */
-    sel.SUBGROUP_OP(workGroupOp, dst, src, sel.selReg(sel.reg(getFamily(type)), type), tmpData1, tmpData2);
-
-    return true;
-  }
-
-  /* SUBROUP OP: BROADCAST
-     * Shared algorithm with simd shuffle */
-  INLINE bool emitSGBroadcast(Selection::Opaque &sel, const ir::SubGroupInstruction &insn, SelectionDAG &dag) const {
-    using namespace ir;
-
-    GBE_ASSERT(insn.getSrcNum() == 2);
-
-    const Type type = insn.getType();
-    const GenRegister src0 = sel.selReg(insn.getSrc(0), type);
-    const GenRegister dst = sel.selReg(insn.getDst(0), type);
-    GenRegister src1;
-
-    SelectionDAG *dag0 = dag.child[0];
-    SelectionDAG *dag1 = dag.child[1];
-    if (dag1 != NULL && dag1->insn.getOpcode() == OP_LOADI && canGetRegisterFromImmediate(dag1->insn)) {
-      const auto &childInsn = cast<LoadImmInstruction>(dag1->insn);
-      src1 = getRegisterFromImmediate(childInsn.getImmediate(), TYPE_U32);
-      if (dag0) dag0->isRoot = 1;
-    } else {
-      markAllChildren(dag);
-      src1 = sel.selReg(insn.getSrc(1), TYPE_U32);
-    }
-
-    sel.push();
-    {
-      if (src1.file == GEN_IMMEDIATE_VALUE) {
-        uint32_t offset = src1.value.ud % sel.curr.execWidth;
-        GenRegister reg = GenRegister::subphysicaloffset(src0, offset);
-        reg.vstride = GEN_VERTICAL_STRIDE_0;
-        reg.hstride = GEN_HORIZONTAL_STRIDE_0;
-        reg.width = GEN_WIDTH_1;
-        sel.MOV(dst, reg);
-      } else {
-        GenRegister shiftL = sel.selReg(sel.reg(FAMILY_DWORD), TYPE_U32);
-        uint32_t SHLimm = typeSize(getGenType(type)) == 2 ? 1 : (typeSize(getGenType(type)) == 4 ? 2 : 3);
-        sel.SHL(shiftL, src1, GenRegister::immud(SHLimm));
-        sel.SIMD_SHUFFLE(dst, src0, shiftL);
-      }
-    }
-    sel.pop();
-
-    return true;
-  }
-
-  INLINE bool emit(Selection::Opaque &sel, SelectionDAG &dag) const {
-    using namespace ir;
-    const ir::SubGroupInstruction &insn = cast<SubGroupInstruction>(dag.insn);
-    const WorkGroupOps workGroupOp = insn.getWorkGroupOpcode();
-
-    if (workGroupOp == WORKGROUP_OP_BROADCAST) {
-      return emitSGBroadcast(sel, insn, dag);
-    } else if (workGroupOp >= WORKGROUP_OP_ANY && workGroupOp <= WORKGROUP_OP_EXCLUSIVE_MAX) {
-      if (emitSGReduce(sel, insn))
-        markAllChildren(dag);
-      else
-        return false;
-    } else
-      GBE_ASSERT(0);
-
-    return true;
-  }
+  DECL_CTOR(SubGroupInstruction, 1, 1);
 };
 
 /* Read or write a block of an image. Its elements, row after row, are those of all lanes for the first component of the
@@ -5614,7 +5312,6 @@ SelectionLibrary::SelectionLibrary(void) {
   this->insert<RegionInstructionPattern>();
   this->insert<SimdShuffleInstructionPattern>();
   this->insert<IndirectMovInstructionPattern>();
-  this->insert<WorkGroupInstructionPattern>();
   this->insert<SubGroupInstructionPattern>();
   this->insert<NullaryInstructionPattern>();
   this->insert<PrintfInstructionPattern>();

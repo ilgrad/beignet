@@ -423,14 +423,6 @@ public:
       block->foreach(functor);
     }
   }
-  /*! Get wgBroadcastSLM in this function */
-  int32_t getwgBroadcastSLM(void) const { return wgBroadcastSLM; }
-  /*! Set wgBroadcastSLM for this function */
-  void setwgBroadcastSLM(int32_t v) { wgBroadcastSLM = v; }
-  /*! Get tidMapSLM in this function */
-  int32_t gettidMapSLM(void) const { return tidMapSLM; }
-  /*! Set tidMapSLM for this function */
-  void settidMapSLM(int32_t v) { tidMapSLM = v; }
   /*! The surface with all of the memory, 0 if not needed */
   uint32_t getGlobalMemoryBti() const { return globalMemoryBti; }
   void setGlobalMemoryBti(uint32_t bti) { globalMemoryBti = bti; }
@@ -514,8 +506,6 @@ private:
   size_t compileWgSize[3];         //!< required work group size specified by
                                    //   __attribute__((reqd_work_group_size(X, Y, Z))).
   std::string functionAttributes;  //!< function attribute qualifiers combined.
-  int32_t wgBroadcastSLM;          //!< Used for broadcast the workgroup value.
-  int32_t tidMapSLM;               //!< Used to store the map between groupid and hw thread.
   /*! The order of the dimensions in which the work items fill the threads */
   std::array<uint32_t, 3> laneOrder = {0, 1, 2};
 };

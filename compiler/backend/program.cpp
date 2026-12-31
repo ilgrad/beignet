@@ -102,19 +102,10 @@ bool Program::link(const Program &other, std::string &log) {
   return true;
 }
 
-/*! What a function needs and the device does not have, nullptr if nothing.
-   *  fatal: the whole program is wrong, otherwise only this kernel is left out.
-   *  Clang accepts double and half for every device, but this one has no code for
-   *  them and for some 64-bit operations. */
-static const char *unsupportedFeature(const ir::Function &fn, bool &fatal) {
-  const char *missingType = NULL, *missing = NULL;
-  const auto check = [&missingType](ir::Type type) {
-    if (type == ir::TYPE_HALF) missingType = "calculations with half (cl_khr_fp16)";
-  };
-  const auto checkGroup = [&missing, &check](ir::Type type) {
-    if (type == ir::TYPE_S64 || type == ir::TYPE_U64) missing = "group functions with 64-bit values";
-    check(type);
-  };
+/*! Clang accepts calculations with half, but this device has no code for them */
+static bool usesHalf(const ir::Function &fn) {
+  bool result = false;
+  const auto check = [&result](ir::Type type) { result |= type == ir::TYPE_HALF; };
   fn.foreachInstruction([&](const ir::Instruction &insn) {
     if (insn.isMemberOf<ir::UnaryInstruction>())
       check(ir::cast<ir::UnaryInstruction>(insn).getType());
@@ -132,12 +123,10 @@ static const char *unsupportedFeature(const ir::Function &fn, bool &fatal) {
       check(ir::cast<ir::LoadInstruction>(insn).getValueType());
     else if (insn.isMemberOf<ir::StoreInstruction>())
       check(ir::cast<ir::StoreInstruction>(insn).getValueType());
-    else if (insn.isMemberOf<ir::WorkGroupInstruction>())
-      checkGroup(ir::cast<ir::WorkGroupInstruction>(insn).getType());
     else if (insn.isMemberOf<ir::SubGroupInstruction>())
-      checkGroup(ir::cast<ir::SubGroupInstruction>(insn).getType());
+      check(ir::cast<ir::SubGroupInstruction>(insn).getType());
     else if (insn.isMemberOf<ir::SimdShuffleInstruction>())
-      checkGroup(ir::cast<ir::SimdShuffleInstruction>(insn).getType());
+      check(ir::cast<ir::SimdShuffleInstruction>(insn).getType());
     else if (insn.isMemberOf<ir::ConvertInstruction>()) {
       check(ir::cast<ir::ConvertInstruction>(insn).getSrcType());
       check(ir::cast<ir::ConvertInstruction>(insn).getDstType());
@@ -146,10 +135,7 @@ static const char *unsupportedFeature(const ir::Function &fn, bool &fatal) {
       check(ir::cast<ir::BitCastInstruction>(insn).getDstType());
     }
   });
-  // The types belong to extensions that the device does not have, so the
-  // program is wrong. The rest is a gap of this driver.
-  fatal = missingType != NULL;
-  return missingType ? missingType : missing;
+  return result;
 }
 
 bool Program::build(bool fastMath, const std::string &asmFileName, std::string &log) {
@@ -184,12 +170,9 @@ bool Program::compile(bool optimize, bool structurize, bool relaxMath, const std
   variableSet = unit.getVariableSet();
   if (OCL_OUTPUT_GEN_IR) std::cout << unit;
   for (const auto &[name, function] : unit.getFunctionSet()) {
-    bool fatal = false;
-    if (const char *what = unsupportedFeature(*function, fatal)) {
-      log +=
-          name + (fatal ? ": error: " : ": warning: kernel left out: ") + "this device does not support " + what + "\n";
-      if (fatal) return false;
-      continue;
+    if (usesHalf(*function)) {
+      log += name + ": error: this device does not support calculations with half (cl_khr_fp16)\n";
+      return false;
     }
     std::unique_ptr<Kernel> kernel = compileKernel(unit, *function, relaxMath, asmFileName);
     if (!kernel) {
@@ -198,7 +181,7 @@ bool Program::compile(bool optimize, bool structurize, bool relaxMath, const std
     }
     kernels.emplace(name, std::move(kernel));
   }
-  return !kernels.empty() || unit.getFunctionSet().empty();
+  return true;
 }
 
 std::unique_ptr<Kernel> Program::compileKernel(const ir::Unit &unit, ir::Function &function, bool relaxMath,
