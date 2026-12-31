@@ -235,7 +235,7 @@ bool llvmToGen(ir::Unit &unit, Module &module, bool optimize, bool strictMath, s
   replaceVariables(mod, unit);
   passes.legacy({createExpandConstantExprPass(), createLowerPointersPass()});
   passes.legacy({createLoadStoreOptimizationPass()});
-  passes.opt(std::string("function(instsimplify,mem2reg") + (optimize ? ",gvn)" : ")"));
+  passes.opt(std::string("function(instsimplify,mem2reg") + (optimize ? ",gvn,slsr,early-cse,instsimplify,dce)" : ")"));
   passes.legacy({createPrintfParserPass(unit),
                  createExpandConstantExprPass(),  // expand ConstantExpr
                  createLowerUnaryOpsPass(),       // fneg/freeze -> forms the backend knows

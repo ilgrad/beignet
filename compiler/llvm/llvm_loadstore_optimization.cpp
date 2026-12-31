@@ -24,6 +24,8 @@
 
 #include "llvm_includes.hpp"
 
+#include "llvm/llvm_gen_backend.hpp"
+
 using namespace llvm;
 namespace gbe {
 class GenLoadStoreOptimization : public FunctionPass {
@@ -33,18 +35,21 @@ public:
   ScalarEvolution *SE;
   AAResults *AA;
   const DataLayout *TD;
+  std::function<bool(const Value *)> isDense;
   GenLoadStoreOptimization() : FunctionPass(ID) {}
 
   void getAnalysisUsage(AnalysisUsage &AU) const {
     AU.addRequired<ScalarEvolutionWrapperPass>();
     AU.addPreserved<ScalarEvolutionWrapperPass>();
     AU.addRequired<AAResultsWrapperPass>();
+    AU.addRequired<LoopInfoWrapperPass>();
     AU.setPreservesCFG();
   }
 
   virtual bool runOnFunction(Function &F) {
     bool changedAnyBlock = false;
     AA = &getAnalysis<AAResultsWrapperPass>().getAAResults();
+    isDense = findDenseAddresses(F, getAnalysis<LoopInfoWrapperPass>().getLoopInfo());
     for (BasicBlock &BB : F) {
       SE = &getAnalysis<ScalarEvolutionWrapperPass>().getSE();
       TD = &BB.getModule()->getDataLayout();
@@ -154,21 +159,11 @@ void GenLoadStoreOptimization::mergeLoad(BasicBlock &BB, SmallVector<Instruction
   // insert before first load
   Builder.SetInsertPoint(ld);
 
-  //modify offset
   Value *newPtr = ld->getPointerOperand();
-  if (offset != 0) {
-    Type *ptype = ld->getPointerOperand()->getType();
-    unsigned typeSize = TD->getPointerTypeSize(ptype);
-    ptype = (typeSize == 4) ? Builder.getInt32Ty() : Builder.getInt64Ty();
-    Value *StartAddr = Builder.CreatePtrToInt(ld->getPointerOperand(), ptype);
-    Value *offsetVal = ConstantInt::get(ptype, offset);
-    Value *newAddr = Builder.CreateAdd(StartAddr, offsetVal);
-    newPtr = Builder.CreateIntToPtr(newAddr, ld->getPointerOperand()->getType());
-  }
+  if (offset != 0) newPtr = Builder.CreateGEP(Builder.getInt8Ty(), newPtr, Builder.getInt32(offset));
 
   FixedVectorType *vecTy = FixedVectorType::get(ld->getType(), size);
-  Value *vecPtr = newPtr;
-  LoadInst *vecValue = Builder.CreateLoad(vecTy, vecPtr);
+  LoadInst *vecValue = Builder.CreateLoad(vecTy, newPtr);
   if (align) vecValue->setAlignment(commonAlignment(*align, offset));
 
   for (unsigned i = 0; i < size; ++i) {
@@ -344,19 +339,8 @@ void GenLoadStoreOptimization::mergeStore(BasicBlock &BB, SmallVector<Instructio
   Value *stPointer = st->getPointerOperand();
   if (!stPointer) return;
 
-  //modify offset
-  Value *newSPtr = stPointer;
-  if (offset != 0) {
-    unsigned typeSize = TD->getPointerTypeSize(stPointer->getType());
-    Type *ptype = (typeSize == 4) ? Builder.getInt32Ty() : Builder.getInt64Ty();
-    Value *StartAddr = Builder.CreatePtrToInt(stPointer, ptype);
-    Value *offsetVal = ConstantInt::get(ptype, offset);
-    Value *newAddr = Builder.CreateAdd(StartAddr, offsetVal);
-    newSPtr = Builder.CreateIntToPtr(newAddr, stPointer->getType());
-  }
-
-  Value *newPtr = newSPtr;
-  StoreInst *newST = Builder.CreateStore(parent, newPtr);
+  if (offset != 0) stPointer = Builder.CreateGEP(Builder.getInt8Ty(), stPointer, Builder.getInt32(offset));
+  StoreInst *newST = Builder.CreateStore(parent, stPointer);
   if (align) newST->setAlignment(commonAlignment(*align, offset));
 }
 
@@ -390,6 +374,11 @@ bool GenLoadStoreOptimization::optimizeLoadStore(BasicBlock &BB) {
       if (!ty) continue;
       if (ty->isVectorTy()) continue;
       if (!ty->isFloatTy() && !ty->isIntegerTy(32) && !ty->isIntegerTy(16) && !ty->isIntegerTy(8)) continue;
+      // One dword of 16 neighbours takes a clock, but 3 or 4 of them in one message take 4 or 5
+      const unsigned space = getAddressSpace(&*BBI);
+      if (isLoad && ty->getPrimitiveSizeInBits() == 32 && (space == 1 || space == 2) &&
+          isDense(getPointerOperand(&*BBI)))
+        continue;
 
       int addrOffset = 0;
       Instruction *first = nullptr, *last = nullptr;

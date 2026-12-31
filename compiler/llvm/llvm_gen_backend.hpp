@@ -84,6 +84,9 @@ llvm::Type *getEltType(llvm::Type *eltTy, uint32_t index = 0);
 /*! In which order of the dimensions should the work items fill the threads? */
 std::array<uint32_t, 3> findLaneOrder(llvm::Function &function, const llvm::LoopInfo &loops);
 
+/*! Tells whether an address of neighbouring lanes is the same or 4 bytes apart */
+std::function<bool(const llvm::Value *)> findDenseAddresses(llvm::Function &function, const llvm::LoopInfo &loops);
+
 /*! whether this is a kernel function */
 bool isKernelFunction(const llvm::Function &f);
 

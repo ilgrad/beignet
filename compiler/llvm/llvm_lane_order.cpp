@@ -94,6 +94,14 @@ private:
     case Instruction::IntToPtr:
     case Instruction::BitCast:
     case Instruction::AddrSpaceCast: return operand(0);
+    case Instruction::GetElementPtr: {
+      SmallMapVector<Value *, APInt, 4> factors;
+      APInt constant(64, 0);
+      double all = operand(0);
+      if (!cast<GEPOperator>(inst).collectOffset(inst.getDataLayout(), 64, factors, constant)) break;
+      for (const auto &[index, factor] : factors) all = sum(all, product(of(index), factor.signedRoundToDouble()));
+      return all;
+    }
     case Instruction::Call:
       switch (intrinsic(inst)) {
       case GEN_OCL_GET_LOCAL_ID0: return dimension == 0;
@@ -161,5 +169,10 @@ std::array<uint32_t, 3> findLaneOrder(Function &function, const LoopInfo &loops)
   if (std::min(cost[1], cost[2]) <= cost[0]) order = {2, 1, 0};
   std::stable_sort(order.begin(), order.end(), [&](uint32_t a, uint32_t b) { return cost[a] < cost[b]; });
   return order;
+}
+
+std::function<bool(const Value *)> findDenseAddresses(Function &function, const LoopInfo &loops) {
+  const Distances distances(function, findLaneOrder(function, loops)[0]);
+  return [=](const Value *address) { return std::abs(distances.of(address)) <= 4; };
 }
 } // namespace gbe
