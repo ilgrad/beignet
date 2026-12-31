@@ -113,6 +113,8 @@ bool parseBuildOptions(std::string_view text, BuildOptions &options, std::string
       precompiledHeader = false;
   }
   out.push_back("-cl-std=" + standard);
+  // Many programs read the same memory with different types
+  if (std::ranges::find(words, "-cl-strict-aliasing") == words.end()) out.push_back("-relaxed-aliasing");
 
   out.push_back("-I" + dataFile("OCL_HEADER_FILE_DIR", "include"));
   const std::string header = dataFile("OCL_PCH_PATH", ("beignet-" + standard + ".pch").c_str());

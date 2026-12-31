@@ -67,7 +67,7 @@ output("${include}/ocl_defines.h" COMMAND cat ${defines} DEPENDS ${defines})
 list(TRANSFORM headers PREPEND "${include}/")
 list(TRANSFORM headers APPEND ".h")
 
-set(cc1 "${clang}" -cc1 -triple spir -fno-builtin -ffp-contract=off -cl-kernel-arg-info
+set(cc1 "${clang}" -cc1 -triple spir -fno-builtin -relaxed-aliasing -ffp-contract=off -cl-kernel-arg-info
         -fdenormal-fp-math-f32=preserve-sign,preserve-sign
         -DGEN7_SAMPLER_CLAMP_BORDER_WORKAROUND -cl-ext=${BEIGNET_CL_EXTENSIONS} "-I${include}")
 

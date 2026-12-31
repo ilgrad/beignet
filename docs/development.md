@@ -48,7 +48,7 @@ The checks in `tests/python` need `pyopencl` and `numpy`, the random programs al
 
 | Check | What it does |
 |---|---|
-| `utest` | 666 tests of the API and of single features |
+| `utest` | 679 tests of the API and of single features |
 | `kernels-*` | compiles all test kernels for Ivy Bridge, Bay Trail and Haswell, twice, the code must be the same |
 | `check-api` | buffers, queues, events, threads, binaries, error codes |
 | `check-images` | 25 formats, 6 image types, all samplers, copies, fills, maps |
@@ -60,7 +60,7 @@ The checks in `tests/python` need `pyopencl` and `numpy`, the random programs al
 | `check-pown` | powers with constant exponents, which have short forms |
 | `check-divide` | `float` divided by constants |
 | `check-double` | operators, conversions and functions of `double`: exact, or within the limits of the specification |
-| `fuzz`, `fuzz-types` | random programs against gcc, also with relaxed math; `fuzz.py SECONDS SEED` |
+| `fuzz`, `fuzz-types`, `fuzz-memory` | random programs against gcc, also with relaxed math; `fuzz.py SECONDS SEED` |
 
 GitHub has no old Intel graphics, so its workflow builds the package, compiles all kernels, looks for memory errors
 and checks the format. Run the tests on the graphics unit before a release.

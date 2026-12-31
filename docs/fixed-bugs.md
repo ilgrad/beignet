@@ -54,6 +54,7 @@ rows compare the LLVM 14 version. Its image checks are fewer because a failed co
 | Memory and work-groups | Constants of large kernels were cut off, kernels with many buffers could not start | Limits of the driver were not checked |
 | Memory and work-groups | `work_group_reduce_*`, `work_group_scan_*` and `sub_group_*` destroyed their argument | It shared a register with the messages between the threads |
 | Memory and work-groups | Atomics failed if the buffer is chosen at run time | This was not implemented |
+| Memory and work-groups | Memory written with one type and read with another could give the old value | The compiler assumed that they are different places, but OpenCL C has the option `-cl-strict-aliasing` for that |
 | Integers | Arithmetic with overflow flags gave no code | It was not implemented |
 | Integers | `sub_sat(x, constant)` saturated at the wrong place | The negated constant wrapped around |
 | Integers | `hadd`, `rhadd`, `abs`, `abs_diff`, `mad_hi`, `mul_hi`, `clz`, `ctz` failed at the edges of their range | Overflow in their own steps, undefined upper halves |
