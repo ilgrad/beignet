@@ -119,9 +119,6 @@ private:
   WorkSet unvisitBlocks;
 };
 
-/*! Output a nice ASCII reprensation of the liveness */
-std::ostream &operator<<(std::ostream &out, const Liveness &liveness);
-
 } /* namespace ir */
 } /* namespace gbe */
 

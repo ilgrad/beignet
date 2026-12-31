@@ -47,7 +47,7 @@ typedef struct HoleRegTag {
 } HoleRegTag;
 
 typedef struct BlockRegInterval {
-  int32_t blockID, defID, useID;
+  int32_t useID;
 } BlockRegInterval;
 
 typedef map<ir::Register, SpillRegTag> SpilledRegs;

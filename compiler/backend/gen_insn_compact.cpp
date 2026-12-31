@@ -141,12 +141,11 @@ union SrcRegBits {
 };
 
 void decompactInstruction(GenCompactInstruction *p, void *insn) {
-  GenNativeInstruction *pNative = (union GenNativeInstruction *)insn;
-  Gen7NativeInstruction *pOut = (union Gen7NativeInstruction *)insn;
-  memset(pOut, 0, sizeof(Gen7NativeInstruction));
+  GenNativeInstruction *pOut = (GenNativeInstruction *)insn;
+  memset(pOut, 0, sizeof(GenNativeInstruction));
   union ControlBits control_bits;
   control_bits.data = control_table[(uint32_t)p->bits1.control_index].bit_pattern;
-  pNative->low.low = (uint32_t)p->bits1.opcode | ((control_bits.data & 0xffff) << 8);
+  pOut->low.low = (uint32_t)p->bits1.opcode | ((control_bits.data & 0xffff) << 8);
   pOut->header.destreg_or_condmod = p->bits1.destreg_or_condmod;
   pOut->header.saturate = control_bits.saturate;
   pOut->header.acc_wr_control = p->bits1.acc_wr_control;
@@ -160,7 +159,7 @@ void decompactInstruction(GenCompactInstruction *p, void *insn) {
   subreg_bits.data = subreg_table[(uint32_t)p->bits1.sub_reg_index].bit_pattern;
   src0_bits.data = srcreg_table[p->bits1.src0_index_lo | p->bits2.src0_index_hi << 2].bit_pattern;
 
-  pNative->low.high |= data_type_bits.data & 0x7fff;
+  pOut->low.high |= data_type_bits.data & 0x7fff;
   pOut->bits1.da1.dest_horiz_stride = data_type_bits.dest_horiz_stride;
   pOut->bits1.da1.dest_address_mode = data_type_bits.dest_address_mode;
   pOut->bits1.da1.dest_reg_nr = p->bits2.dest_reg_nr;
@@ -168,7 +167,7 @@ void decompactInstruction(GenCompactInstruction *p, void *insn) {
 
   pOut->bits2.da1.src0_subreg_nr = subreg_bits.src0_subreg_nr;
   pOut->bits2.da1.src0_reg_nr = p->bits2.src0_reg_nr;
-  pNative->high.low |= (src0_bits.data << 13);
+  pOut->high.low |= (src0_bits.data << 13);
   pOut->bits2.da1.flag_sub_reg_nr = control_bits.flag_sub_reg_nr;
   pOut->bits2.da1.flag_reg_nr = control_bits.flag_reg_nr;
 
@@ -180,7 +179,7 @@ void decompactInstruction(GenCompactInstruction *p, void *insn) {
     src1_bits.data = srcreg_table[p->bits2.src1_index].bit_pattern;
     pOut->bits3.da1.src1_subreg_nr = subreg_bits.src1_subreg_nr;
     pOut->bits3.da1.src1_reg_nr = p->bits2.src1_reg_nr;
-    pNative->high.high |= (src1_bits.data << 13);
+    pOut->high.high |= (src1_bits.data << 13);
   }
 }
 

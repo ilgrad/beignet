@@ -49,7 +49,6 @@
 #include <assert.h>
 
 #include "backend/gen_defs.hpp"
-#include "backend/gen7_instruction.hpp"
 #include "gen_devices.h"
 
 static const struct {
@@ -477,8 +476,8 @@ static int column;
 
 static int gen_version;
 
-#define GEN_BITS_FIELD(inst, field) ((int)((const union Gen7NativeInstruction *)(inst))->field)
-#define GEN_BITS_FIELD_WITH_TYPE(inst, field, TYPE) ((TYPE)((const union Gen7NativeInstruction *)(inst))->field)
+#define GEN_BITS_FIELD(inst, field) ((int)((const union GenNativeInstruction *)(inst))->field)
+#define GEN_BITS_FIELD_WITH_TYPE(inst, field, TYPE) ((TYPE)((const union GenNativeInstruction *)(inst))->field)
 
 #define PRED_CTRL(inst)            GEN_BITS_FIELD(inst, header.predicate_control)
 #define PRED_INV(inst)             GEN_BITS_FIELD(inst, header.predicate_inverse)
@@ -495,10 +494,6 @@ static int gen_version;
 #define SATURATE(inst)             GEN_BITS_FIELD(inst, header.saturate)
 #define DEBUG_CONTROL(inst)        GEN_BITS_FIELD(inst, header.debug_control)
 #define MATH_FUNCTION(inst)        GEN_BITS_FIELD(inst, header.destreg_or_condmod)
-#define MATH_SATURATE(inst)        GEN_BITS_FIELD(inst, bits3.math_gen5.saturate)
-#define MATH_SIGNED(inst)          GEN_BITS_FIELD(inst, bits3.math_gen5.int_type)
-#define MATH_SCALAR(inst)          GEN_BITS_FIELD(inst, bits3.math_gen5.data_type)
-#define MATH_PRECISION(inst)       GEN_BITS_FIELD(inst, bits3.math_gen5.precision)
 #define COND_DST_OR_MODIFIER(inst) GEN_BITS_FIELD(inst, header.destreg_or_condmod)
 #define EXECUTION_SIZE(inst)       GEN_BITS_FIELD(inst, header.execution_size)
 #define BRANCH_JIP(inst)           GEN_BITS_FIELD(inst, bits3.gen7_branch.jip)

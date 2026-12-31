@@ -42,13 +42,11 @@ enum RegisterFamily : uint8_t {
   FAMILY_WORD = 2,
   FAMILY_DWORD = 3,
   FAMILY_QWORD = 4,
-  FAMILY_OWORD = 5,
-  FAMILY_HWORD = 6,
-  FAMILY_REG = 7
+  FAMILY_REG = 5
 };
 
 INLINE char getFamilyName(RegisterFamily family) {
-  static char registerFamilyName[] = {'b', 'B', 'W', 'D', 'Q', 'O', 'H', 'R'};
+  static char registerFamilyName[] = {'b', 'B', 'W', 'D', 'Q', 'R'};
   return registerFamilyName[family];
 }
 

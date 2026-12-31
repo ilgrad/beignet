@@ -70,9 +70,6 @@ private:
   void iterateLiveOut(void);
 };
 
-/*! Debug print of the liveout set */
-std::ostream &operator<<(std::ostream &out, LiveOutSet &set);
-
 LiveOutSet::LiveOutSet(Liveness &liveness, const FunctionDAG &dag) : liveness(liveness), dag(dag) {
   this->initializeInstructionDef();
   this->initializeOtherDef();
@@ -254,37 +251,6 @@ LiveOutSet::~LiveOutSet(void) {
     for (auto regSet : *block) this->regDefSetPool.destroy(regSet.second);
     this->blockDefMapPool.destroy(block);
   }
-}
-
-std::ostream &operator<<(std::ostream &out, LiveOutSet &set) {
-  for (const auto &pair : set.defMap) {
-    // To recognize the block, just print its instructions
-    out << "Block:" << std::endl;
-    for (const auto &insn : *pair.first) out << insn << std::endl;
-
-    // Iterate over all alive registers to get their definitions
-    const LiveOutSet::BlockDefMap *defMap = pair.second;
-    if (defMap->size() > 0) out << "LiveSet:" << std::endl;
-    for (const auto &pair : *defMap) {
-      const Register reg = pair.first;
-      const LiveOutSet::RegDefSet *set = pair.second;
-      for (auto def : *set) {
-        const ValueDef::Type type = def->getType();
-        if (type == ValueDef::DEF_FN_ARG)
-          out << "%" << reg << ": " << "function input" << std::endl;
-        else if (type == ValueDef::DEF_FN_PUSHED)
-          out << "%" << reg << ": " << "pushed register" << std::endl;
-        else if (type == ValueDef::DEF_SPECIAL_REG)
-          out << "%" << reg << ": " << "special register" << std::endl;
-        else {
-          const Instruction *insn = def->getInstruction();
-          out << "%" << reg << ": " << insn << " " << *insn << std::endl;
-        }
-      }
-    }
-    out << std::endl;
-  }
-  return out;
 }
 
 FunctionDAG::FunctionDAG(Liveness &liveness) : fn(liveness.getFunction()) {
@@ -503,50 +469,6 @@ const ValueUse *FunctionDAG::getUseAddress(const Instruction *insn, uint32_t src
   auto it = useName.find(use);
   GBE_ASSERT(it != useName.end() && it->second != NULL);
   return it->second;
-}
-
-std::ostream &operator<<(std::ostream &out, const FunctionDAG &dag) {
-  const Function &fn = dag.getFunction();
-
-  // Print all uses for the definitions and all definitions for each uses
-  fn.foreachInstruction([&](const Instruction &insn) {
-    out << &insn << ": " << insn << std::endl;
-
-    // Display the set of definition for each destination
-    const uint32_t dstNum = insn.getDstNum();
-    if (dstNum > 0) out << "USES:" << std::endl;
-    for (uint32_t dstID = 0; dstID < dstNum; ++dstID) {
-      const Register reg = insn.getDst(dstID);
-      const auto &uses = dag.getUse(&insn, dstID);
-      for (auto use : uses) {
-        const Instruction *other = use->getInstruction();
-        out << "  %" << reg << " " << other << ": " << *other << std::endl;
-      }
-    }
-
-    // Display the set of definitions for each source
-    const uint32_t srcNum = insn.getSrcNum();
-    if (srcNum > 0) out << "DEFS:" << std::endl;
-    for (uint32_t srcID = 0; srcID < srcNum; ++srcID) {
-      const Register reg = insn.getSrc(srcID);
-      const auto &defs = dag.getDef(&insn, srcID);
-      for (auto def : defs) {
-        if (def->getType() == ValueDef::DEF_FN_PUSHED)
-          out << "  %" << reg << " # pushed register" << std::endl;
-        else if (def->getType() == ValueDef::DEF_FN_ARG)
-          out << "  %" << reg << " # function argument" << std::endl;
-        else if (def->getType() == ValueDef::DEF_SPECIAL_REG)
-          out << "  %" << reg << " # special register" << std::endl;
-        else {
-          const Instruction *other = def->getInstruction();
-          out << "  %" << reg << " " << other << ": " << *other << std::endl;
-        }
-      }
-    }
-    out << std::endl;
-  });
-
-  return out;
 }
 
 } /* namespace ir */

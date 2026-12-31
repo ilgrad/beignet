@@ -235,9 +235,6 @@ private:
   const Function &fn;                //!< Function we are referring to
 };
 
-/*! Pretty print of the function DAG */
-std::ostream &operator<<(std::ostream &out, const FunctionDAG &dag);
-
 } /* namespace ir */
 } /* namespace gbe */
 

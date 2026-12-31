@@ -681,7 +681,6 @@ ALU1(RNDE)
 ALU1(RNDD)
 ALU1(RNDU)
 ALU1(FBH)
-ALU1(FBL)
 ALU1(CBIT)
 ALU2(SEL)
 ALU1(NOT)
@@ -848,8 +847,8 @@ void GenEncoder::patchJMPI(uint32_t insnID, int32_t jip, int32_t uip) {
     GBE_ASSERT(insnID < this->store.size());
     insn2.header.predicate_control = GEN_PREDICATE_NONE;
     insn2.header.opcode = GEN_OPCODE_ADD;
-    insn2.gen7_insn.header.execution_size = GEN_WIDTH_1;
-    insn2.gen7_insn.header.mask_control = 1; // whatever the first channel does
+    insn2.header.execution_size = GEN_WIDTH_1;
+    insn2.header.mask_control = 1; // whatever the first channel does
     this->setDst(&insn2, GenRegister::ip());
     this->setSrc0(&insn2, GenRegister::ip());
     this->setSrc1(&insn2, GenRegister::immd((jip - 2) * 8));

@@ -33,66 +33,62 @@ static const uint32_t untypedRWMask[] = {GEN_UNTYPED_ALPHA | GEN_UNTYPED_BLUE | 
 
 namespace gbe {
 void Gen75Encoder::setHeader(GenNativeInstruction *insn) {
-  Gen7NativeInstruction *gen7_insn = &insn->gen7_insn;
   if (this->curr.execWidth == 8)
-    gen7_insn->header.execution_size = GEN_WIDTH_8;
+    insn->header.execution_size = GEN_WIDTH_8;
   else if (this->curr.execWidth == 16)
-    gen7_insn->header.execution_size = GEN_WIDTH_16;
+    insn->header.execution_size = GEN_WIDTH_16;
   else if (this->curr.execWidth == 1)
-    gen7_insn->header.execution_size = GEN_WIDTH_1;
+    insn->header.execution_size = GEN_WIDTH_1;
   else if (this->curr.execWidth == 4)
-    gen7_insn->header.execution_size = GEN_WIDTH_4;
+    insn->header.execution_size = GEN_WIDTH_4;
   else
     NOT_IMPLEMENTED;
-  gen7_insn->header.acc_wr_control = this->curr.accWrEnable;
-  gen7_insn->header.quarter_control = this->curr.quarterControl;
-  gen7_insn->bits1.ia1.nib_ctrl = this->curr.nibControl;
-  gen7_insn->header.mask_control = this->curr.noMask;
+  insn->header.acc_wr_control = this->curr.accWrEnable;
+  insn->header.quarter_control = this->curr.quarterControl;
+  insn->bits1.ia1.nib_ctrl = this->curr.nibControl;
+  insn->header.mask_control = this->curr.noMask;
   if (insn->header.opcode == GEN_OPCODE_MAD) {
-    gen7_insn->bits1.da3src.flag_reg_nr = this->curr.flag;
-    gen7_insn->bits1.da3src.flag_sub_reg_nr = this->curr.subFlag;
+    insn->bits1.da3src.flag_reg_nr = this->curr.flag;
+    insn->bits1.da3src.flag_sub_reg_nr = this->curr.subFlag;
   } else {
-    gen7_insn->bits2.ia1.flag_reg_nr = this->curr.flag;
-    gen7_insn->bits2.ia1.flag_sub_reg_nr = this->curr.subFlag;
+    insn->bits2.ia1.flag_reg_nr = this->curr.flag;
+    insn->bits2.ia1.flag_sub_reg_nr = this->curr.subFlag;
   }
   if (this->curr.predicate != GEN_PREDICATE_NONE) {
-    gen7_insn->header.predicate_control = this->curr.predicate;
-    gen7_insn->header.predicate_inverse = this->curr.inversePredicate;
+    insn->header.predicate_control = this->curr.predicate;
+    insn->header.predicate_inverse = this->curr.inversePredicate;
   }
-  gen7_insn->header.saturate = this->curr.saturate;
+  insn->header.saturate = this->curr.saturate;
 }
 
 void Gen75Encoder::setDPUntypedRW(GenNativeInstruction *insn, uint32_t bti, uint32_t rgba, uint32_t msg_type,
                                   uint32_t msg_length, uint32_t response_length) {
-  Gen7NativeInstruction *gen7_insn = &insn->gen7_insn;
   const GenMessageTarget sfid = GEN_SFID_DATAPORT1_DATA;
   setMessageDescriptor(insn, sfid, msg_length, response_length);
-  gen7_insn->bits3.gen7_untyped_rw.msg_type = msg_type;
-  gen7_insn->bits3.gen7_untyped_rw.bti = bti;
-  gen7_insn->bits3.gen7_untyped_rw.rgba = rgba;
+  insn->bits3.gen7_untyped_rw.msg_type = msg_type;
+  insn->bits3.gen7_untyped_rw.bti = bti;
+  insn->bits3.gen7_untyped_rw.rgba = rgba;
   if (curr.execWidth == 8)
-    gen7_insn->bits3.gen7_untyped_rw.simd_mode = GEN_UNTYPED_SIMD8;
+    insn->bits3.gen7_untyped_rw.simd_mode = GEN_UNTYPED_SIMD8;
   else if (curr.execWidth == 16)
-    gen7_insn->bits3.gen7_untyped_rw.simd_mode = GEN_UNTYPED_SIMD16;
+    insn->bits3.gen7_untyped_rw.simd_mode = GEN_UNTYPED_SIMD16;
   else
     NOT_SUPPORTED;
 }
 
 void Gen75Encoder::setTypedWriteMessage(GenNativeInstruction *insn, unsigned char bti, unsigned char msg_type,
                                         uint32_t msg_length, bool header_present) {
-  Gen7NativeInstruction *gen7_insn = &insn->gen7_insn;
   const GenMessageTarget sfid = GEN_SFID_DATAPORT1_DATA;
   setMessageDescriptor(insn, sfid, msg_length, 0, header_present);
-  gen7_insn->bits3.gen7_typed_rw.bti = bti;
-  gen7_insn->bits3.gen7_typed_rw.msg_type = msg_type;
+  insn->bits3.gen7_typed_rw.bti = bti;
+  insn->bits3.gen7_typed_rw.msg_type = msg_type;
 
   /* Always using the low 8 slots here. */
-  gen7_insn->bits3.gen7_typed_rw.slot = 1;
+  insn->bits3.gen7_typed_rw.slot = 1;
 }
 
 unsigned Gen75Encoder::setAtomicMessageDesc(GenNativeInstruction *insn, unsigned function, unsigned bti,
                                             unsigned srcNum, bool reply) {
-  Gen7NativeInstruction *gen7_insn = &insn->gen7_insn;
   uint32_t msg_length = 0;
   uint32_t response_length = 0;
 
@@ -107,18 +103,18 @@ unsigned Gen75Encoder::setAtomicMessageDesc(GenNativeInstruction *insn, unsigned
 
   const GenMessageTarget sfid = GEN_SFID_DATAPORT1_DATA;
   setMessageDescriptor(insn, sfid, msg_length, response_length);
-  gen7_insn->bits3.gen7_atomic_op.msg_type = GEN75_P1_UNTYPED_ATOMIC_OP;
-  gen7_insn->bits3.gen7_atomic_op.bti = bti;
-  gen7_insn->bits3.gen7_atomic_op.return_data = reply;
-  gen7_insn->bits3.gen7_atomic_op.aop_type = function;
+  insn->bits3.gen7_atomic_op.msg_type = GEN75_P1_UNTYPED_ATOMIC_OP;
+  insn->bits3.gen7_atomic_op.bti = bti;
+  insn->bits3.gen7_atomic_op.return_data = reply;
+  insn->bits3.gen7_atomic_op.aop_type = function;
 
   if (this->curr.execWidth == 8)
-    gen7_insn->bits3.gen7_atomic_op.simd_mode = GEN_ATOMIC_SIMD8;
+    insn->bits3.gen7_atomic_op.simd_mode = GEN_ATOMIC_SIMD8;
   else if (this->curr.execWidth == 16)
-    gen7_insn->bits3.gen7_atomic_op.simd_mode = GEN_ATOMIC_SIMD16;
+    insn->bits3.gen7_atomic_op.simd_mode = GEN_ATOMIC_SIMD16;
   else
     NOT_SUPPORTED;
-  return gen7_insn->bits3.ud;
+  return insn->bits3.ud;
 }
 
 void Gen75Encoder::ATOMIC(GenRegister dst, uint32_t function, GenRegister src, GenRegister bti, uint32_t srcNum) {

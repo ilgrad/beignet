@@ -51,7 +51,20 @@
 #ifndef __GEN7_INSTRUCTION_HPP__
 #define __GEN7_INSTRUCTION_HPP__
 
-union Gen7NativeInstruction {
+#include <stdint.h>
+
+struct GenInstruction {
+  uint32_t low;
+  uint32_t high;
+};
+
+/* The 128 bits of one instruction */
+union GenNativeInstruction {
+  struct {
+    struct GenInstruction low;
+    struct GenInstruction high;
+  };
+
   struct {
     struct {
       uint32_t opcode : 7;
@@ -127,17 +140,6 @@ union Gen7NativeInstruction {
         uint32_t dest_horiz_stride : 2;
         uint32_t dest_address_mode : 1;
       } ia16;
-
-      struct {
-        uint32_t dest_reg_file : 2;
-        uint32_t dest_reg_type : 3;
-        uint32_t src0_reg_file : 2;
-        uint32_t src0_reg_type : 3;
-        uint32_t src1_reg_file : 2;
-        uint32_t src1_reg_type : 3;
-        uint32_t pad : 1;
-        int jump_count : 16;
-      } branch_gen6;
 
       struct {
         uint32_t dest_reg_file : 1;
@@ -275,21 +277,6 @@ union Gen7NativeInstruction {
       } ia1;
 
       struct {
-        uint32_t src1_swz_x : 2;
-        uint32_t src1_swz_y : 2;
-        int src1_indirect_offset : 6;
-        uint32_t src1_subreg_nr : 3;
-        uint32_t src1_abs : 1;
-        uint32_t src1_negate : 1;
-        uint32_t pad0 : 1;
-        uint32_t src1_swz_z : 2;
-        uint32_t src1_swz_w : 2;
-        uint32_t pad1 : 1;
-        uint32_t src1_vert_stride : 4;
-        uint32_t pad2 : 7;
-      } ia16;
-
-      struct {
         uint32_t function_control : 19;
         uint32_t header_present : 1;
         uint32_t response_length : 5;
@@ -324,22 +311,6 @@ union Gen7NativeInstruction {
         uint32_t end_of_thread : 1;
       } spawner_gen5;
 
-      /** Ironlake PRM, Volume 4 Part 1, Section 6.1.1.1 */
-      struct {
-        uint32_t function : 4;
-        uint32_t int_type : 1;
-        uint32_t precision : 1;
-        uint32_t saturate : 1;
-        uint32_t data_type : 1;
-        uint32_t snapshot : 1;
-        uint32_t pad0 : 10;
-        uint32_t header_present : 1;
-        uint32_t response_length : 5;
-        uint32_t msg_length : 4;
-        uint32_t pad1 : 2;
-        uint32_t end_of_thread : 1;
-      } math_gen5;
-
       struct {
         uint32_t bti : 8;
         uint32_t sampler : 4;
@@ -366,23 +337,6 @@ union Gen7NativeInstruction {
         uint32_t pad1 : 2;
         uint32_t end_of_thread : 1;
       } vme_gen7;
-
-      /**
-       * Message for the Sandybridge Sampler Cache or Constant Cache Data Port.
-       *
-       * See the Sandybridge PRM, Volume 4 Part 1, Section 3.9.2.1.1.
-       **/
-      struct {
-        uint32_t bti : 8;
-        uint32_t msg_control : 5;
-        uint32_t msg_type : 3;
-        uint32_t pad0 : 3;
-        uint32_t header_present : 1;
-        uint32_t response_length : 5;
-        uint32_t msg_length : 4;
-        uint32_t pad1 : 2;
-        uint32_t end_of_thread : 1;
-      } gen6_dp_sampler_const_cache;
 
       /*! Data port untyped read / write messages */
       struct {

@@ -162,24 +162,5 @@ void Liveness::computeExtraLiveInOut(set<Register> &extentRegs) {
   }
 }
 
-std::ostream &operator<<(std::ostream &out, const Liveness &live) {
-  const Function &fn = live.getFunction();
-  fn.foreachBlock([&](const BasicBlock &bb) {
-    out << std::endl;
-    out << "Label $" << bb.getLabelIndex() << std::endl;
-    const Liveness::BlockInfo &bbInfo = live.getBlockInfo(&bb);
-    out << "liveIn:" << std::endl;
-    for (auto &x : bbInfo.upwardUsed) {
-      out << x << " ";
-    }
-    out << std::endl << "liveOut:" << std::endl;
-    for (auto &x : bbInfo.liveOut) out << x << " ";
-    out << std::endl << "varKill:" << std::endl;
-    for (auto &x : bbInfo.varKill) out << x << " ";
-    out << std::endl;
-  });
-  return out;
-}
-
 } /* namespace ir */
 } /* namespace gbe */
