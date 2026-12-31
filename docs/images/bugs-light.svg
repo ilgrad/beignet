@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="820" height="362" viewBox="0 0 820 362" role="img" font-family="system-ui, -apple-system, 'Segoe UI', 'Liberation Sans', sans-serif" font-size="13">
-<title>Fixed bugs by part: 92</title><desc>Rows of the table of fixed bugs</desc>
+<title>Fixed bugs by part: 93</title><desc>Rows of the table of fixed bugs</desc>
 <rect x=".5" y=".5" width="819" height="361" rx="8" fill="#ffffff" stroke="#e1e1e1"/>
-<text x="24.0" y="34.0" fill="#191919" font-size="17" font-weight="600">Fixed bugs by part: 92</text>
+<text x="24.0" y="34.0" fill="#191919" font-size="17" font-weight="600">Fixed bugs by part: 93</text>
 <text x="24.0" y="56.0" fill="#666666" >Rows of the table of fixed bugs</text>
 <path d="M250.0 84V322" stroke="#c2c2c2"/>
 <text x="250.0" y="342.0" fill="#666666" text-anchor="middle">0</text>
@@ -36,10 +36,10 @@
 <text x="238.0" y="173.5" fill="#191919" text-anchor="end">Math</text>
 <path d="M250 160.0h268.7a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-268.7z" fill="#257de0"/>
 <text x="529.7" y="173.5" fill="#191919" >12</text>
-<text x="238.0" y="207.5" fill="#191919" text-anchor="end">Memory and work-groups</text>
-<path d="M250 194.0h246.0a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-246.0z" fill="#257de0"/>
-<text x="507.0" y="207.5" fill="#191919" >11</text>
-<text x="238.0" y="241.5" fill="#191919" text-anchor="end">Images</text>
+<text x="238.0" y="207.5" fill="#191919" text-anchor="end">Images</text>
+<path d="M250 194.0h268.7a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-268.7z" fill="#257de0"/>
+<text x="529.7" y="207.5" fill="#191919" >12</text>
+<text x="238.0" y="241.5" fill="#191919" text-anchor="end">Memory and work-groups</text>
 <path d="M250 228.0h246.0a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-246.0z" fill="#257de0"/>
 <text x="507.0" y="241.5" fill="#191919" >11</text>
 <text x="238.0" y="275.5" fill="#191919" text-anchor="end">Registers and branches</text>

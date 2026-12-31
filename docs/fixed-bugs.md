@@ -16,7 +16,7 @@ compared bit by bit with the same code compiled by gcc. Most of these bugs are a
 |---|---|---|
 | Random programs, all types (`fuzz-types.py`) | 58 of 190 | 0 of 1,042 |
 | Random programs, uint and ulong (`fuzz.py`) | 22 of 141 | 0 of 987 |
-| Images (`check-images.py`) | 206 of 4,052 | 0 of 6,772 |
+| Images (`check-images.py`) | 206 of 4,052 | 0 of 6,808 |
 | Integer operations (`check-single-ops.py`) | 17 of 451 | 0 of 451 |
 | Math functions (`check-math.py`) | 3 of 168 | 0 of 168 |
 
@@ -96,6 +96,7 @@ rows compare the LLVM 14 version. Its image checks are fewer because a failed co
 | Math | `sin`, `tan`, `sincos`, `sinpi`, `tanpi`, `atan`, `atanpi`, `ldexp` and `remquo` made +0 of -0 | The sign came from `x < 0`, which is false for -0, or from a sum with +0 |
 | Images | Wrong pixels with a constant `CLK_ADDRESS_CLAMP` sampler | A rounding flag was inverted |
 | Images | Coordinates just below 0 read a pixel instead of the border | The sampler rounds to 1/256 of a pixel |
+| Images | A linear filter mixed too little of the border color into the pixels at the left, upper and front edge | The sampler rounds coordinates in pixels below 0 up, not to the nearest 1/256 |
 | Images | `image1d_buffer_t` had a wrong width, and failed on a part of a large buffer | The width of the whole buffer, rounded up, was used |
 | Images | 1D images and arrays could not be copied to and from buffers | There were only kernels for 2D and 3D images |
 | Images | Mapped images in memory of the application were written back to the wrong rows | The row length of the application was used for the graphics memory |

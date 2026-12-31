@@ -20,6 +20,7 @@
 #include "ocl_integer.h"
 #include "ocl_common.h"
 #include "ocl_convert.h"
+#include "ocl_relational.h"
 
 #define int1 int
 #define float1 float
@@ -208,6 +209,25 @@ bool __gen_sampler_need_rounding_fix(const sampler_t sampler)
   return (__gen_ocl_sampler_to_int(sampler) & CLK_NORMALIZED_COORDS_TRUE) == 0;
 }
 
+bool __gen_sampler_need_linear_fix(const sampler_t sampler)
+{
+  return (__gen_ocl_sampler_to_int(sampler) & (__CLK_ADDRESS_MASK | __CLK_FILTER_MASK | CLK_NORMALIZED_COORDS_TRUE)) ==
+         (CLK_ADDRESS_CLAMP | CLK_FILTER_LINEAR);
+}
+
+// The sampler rounds a coordinate in pixels below 0 up to 1/256 of a pixel, not
+// to the nearest one, so that the weight of the border color is too small.
+#define GEN_ROUND_NEG_COORD(type)                                             \
+INLINE_OVERLOADABLE type __gen_round_neg_coord(type coord)                    \
+{                                                                             \
+  return select(coord, rint(coord * 0x1p8f) * 0x1p-8f, coord < 0);            \
+}
+GEN_ROUND_NEG_COORD(float)
+GEN_ROUND_NEG_COORD(float2)
+GEN_ROUND_NEG_COORD(float3)
+GEN_ROUND_NEG_COORD(float4)
+#undef GEN_ROUND_NEG_COORD
+
 // The sampler rounds to 1/256 of a pixel, so that a coordinate just below 0
 // would not get the border color.
 INLINE_OVERLOADABLE float __gen_fixup_float_coord(float tmpCoord)
@@ -379,7 +399,8 @@ INLINE_OVERLOADABLE float3 __gen_fixup_neg_boundary(float3 coord)
             return __gen_ocl_read_image ##suffix(                             \
                      cl_image, sampler, convert_int ##n(tmpCoord), 1);        \
         }                                                                     \
-      }                                                                       \
+      } else if (__gen_sampler_need_linear_fix(sampler))                      \
+        tmpCoord = __gen_round_neg_coord(tmpCoord);                           \
     }                                                                         \
     return  __gen_ocl_read_image ##suffix(cl_image, sampler,                  \
                                           convert_float ##n (tmpCoord), 0);   \
@@ -523,7 +544,8 @@ INLINE_OVERLOADABLE int4 __gen_fixup_1darray_coord(int2 coord, image1d_array_t i
             return __gen_ocl_read_image ##suffix(                             \
                      cl_image, sampler, convert_int4(newCoord), 2);         \
         }                                                                     \
-      }                                                                       \
+      } else if (__gen_sampler_need_linear_fix(sampler))                      \
+        tmpCoord = __gen_round_neg_coord(tmpCoord);                           \
     }                                                                         \
     return  __gen_ocl_read_image ##suffix(cl_image, sampler,                \
                                           convert_float2 (tmpCoord), 0);      \

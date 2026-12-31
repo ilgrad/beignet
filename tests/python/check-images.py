@@ -295,6 +295,18 @@ def test_sampler(t, f, norm, addr, linear, const, ints):
     if not good: j = int(text.split("(")[1].split(",")[0]) if "(" in text else 0; text += f" at coordinate {cs[j]}"
     report(f"sampler {'linear' if linear else 'nearest'} {addr} {'normalized' if norm else 'pixels'} {'int' if ints else 'float'} {'const' if const else 'arg'}|{t} {f.name} {s}", good, text)
 
+def test_border_weight(t, f):     # a pixel of 1 next to the border of 0: the result is the weight, right to half of 1/256
+    axes = {"1d": 1, "1d_array": 1, "2d": 2, "2d_array": 2, "3d": 3}.get(t, 0); s = tuple(16 if k < axes else 1 for k in range(3))[::-1]
+    if not axes: return
+    im = image(t, f, s, np.ones(s + (f.n,), np.float32).view(f.dt)); x = np.arange(-.5, .5, 1 / 2048); x = np.concatenate([x, 16 - x]); w = np.minimum(x, 16 - x) + .5; n = len(x)
+    for axis, norm, const in itertools.product(range(axes), (0, 1), (0, 1)):
+        c = np.zeros((n, 4), np.float32); c[:, :axes] = 5.5; c[:, axis] = x; c /= 16 if norm else 1
+        o = np.empty((n, 4), np.float32); b = cl.Buffer(ctx, cl.mem_flags.COPY_HOST_PTR, hostbuf=c); ob = cl.Buffer(ctx, cl.mem_flags.WRITE_ONLY, o.nbytes)
+        sm = f"CLK_NORMALIZED_COORDS_{'TRUE' if norm else 'FALSE'} | CLK_ADDRESS_CLAMP | CLK_FILTER_LINEAR"
+        head, tail = (f"constant sampler_t s = {sm}; ", "") if const else ("", ", sampler_t s"); arg = [] if const else [cl.Sampler(ctx, bool(norm), cl.addressing_mode.CLAMP, cl.filter_mode.LINEAR)]
+        kernel("t", f"{head}kernel void t(read_only image{t}_t im, global const float4 *C, global float4 *o{tail}) {{ size_t i = get_global_id(0); float4 c = C[i]; o[i] = read_imagef(im, s, {COORD[t][0]}); }}")(q, (n,), None, im, b, ob, *arg)
+        cl.enqueue_copy(q, o, ob); report(f"weight at the border {'normalized' if norm else 'pixels'}|{t} axis {axis} {'const' if const else 'arg'}", *same(o[:, 0], w, .501 / 256))
+
 def test_info(t, f):
     s = dims(t); im = image(t, f, s); d, h, w = s
     q2 = {"1d": "get_image_width(im), 0, 0, 0", "1d_buffer": "get_image_width(im), 0, 0, 0", "1d_array": "get_image_width(im), get_image_array_size(im), 0, 0", "2d": "get_image_width(im), get_image_height(im), get_image_dim(im)",
@@ -364,6 +376,7 @@ for t in TYPES:
         for fn in (test_basic, test_copy, test_map, test_info): guarded(fn, t, f)
         if f.name in ("R/unorm8", "R/uint16", "RG/uint16", "RGBA/uint16", "RGBA/unorm8", "RGBA/float32", "BGRA/unorm8"):
             for fn in (test_large, test_pairs): guarded(fn, t, f)
+        if f.name == "R/float32": guarded(test_border_weight, t, f)
     some = [f for f in fs if f.name in ("RGBA/unorm8", "R/float32", "RGBA/float32", "RGBA/uint8", "R/int32", "BGRA/unorm8", "RG/unorm16", "A/unorm8", "I/float32", "L/unorm8", "RGBA/int16", "R/unorm8", "RGBA/float16", "R/uint16")]
     for f in some:
         for norm, addr, linear, const, ints in itertools.product((0, 1), ("NONE", "CLAMP_TO_EDGE", "CLAMP", "REPEAT", "MIRRORED_REPEAT"), (0, 1), (0, 1), (0, 1)):
