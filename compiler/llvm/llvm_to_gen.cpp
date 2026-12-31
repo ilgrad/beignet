@@ -236,13 +236,15 @@ bool llvmToGen(ir::Unit &unit, Module &module, bool optimize, bool strictMath, s
                  createLowerInt64DivPass()});     // 64-bit / and % with float estimates
   // legalize will generate some silly instructions
   passes.opt(std::string("function(") + instcombine + ",instsimplify)");
-  passes.legacy({createExpandConstantExprPass(),        // constant prop may generate ConstantExpr
-                 createLowerUnaryOpsPass(),             // instcombine forms min/max/... of any width again
-                 createSplitVectorCastsPass(),          // instcombine sees char3 as i24 again
-                 createPromoteIntegersPass(),           // align integer size to power of two
-                 createRemoveGEPPass()});               // Constant prop may generate gep
-  passes.opt("function(dce,simplifycfg,lower-switch)"); // simplify cfg will generate switch-case instruction
-  passes.legacy({createLowerUnaryOpsPass(),             // fneg/freeze -> forms the backend knows
+  passes.legacy({createExpandConstantExprPass(), // constant prop may generate ConstantExpr
+                 createLowerUnaryOpsPass(),      // instcombine forms min/max/... of any width again
+                 createSplitVectorCastsPass(),   // instcombine sees char3 as i24 again
+                 createPromoteIntegersPass(),    // align integer size to power of two
+                 createRemoveGEPPass()});        // Constant prop may generate gep
+  // simplify cfg will generate switch-case instruction
+  passes.opt("function(early-cse,dce,simplifycfg,lower-switch)");
+  passes.legacy({createExpandConstantExprPass(), // early-cse folds addresses of constants
+                 createLowerUnaryOpsPass(),      // fneg/freeze -> forms the backend knows
                  createSplitVectorCastsPass(),
                  createScalarizePass(), // Expand all vector ops
                  createLowerDoubleCastsPass(), createNarrowInt64MulPass()});
