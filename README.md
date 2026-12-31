@@ -40,8 +40,8 @@ The package works on 64-bit x86 systems with glibc 2.39 or newer: Ubuntu 24.04, 
 No root is needed.
 
     mkdir -p ~/.local/lib ~/.config/OpenCL/vendors
-    curl -L https://github.com/ilgrad/beignet/releases/download/v1.6.0/beignet-1.6.0-Linux-x86_64.tar.xz | tar -xJ -C ~/.local/lib
-    echo ~/.local/lib/beignet-1.6.0-Linux-x86_64/libbeignet.so > ~/.config/OpenCL/vendors/beignet.icd
+    curl -L https://github.com/ilgrad/beignet/releases/download/v2.0.0/beignet-2.0.0-Linux-x86_64.tar.xz | tar -xJ -C ~/.local/lib
+    echo ~/.local/lib/beignet-2.0.0-Linux-x86_64/libbeignet.so > ~/.config/OpenCL/vendors/beignet.icd
     export OCL_ICD_VENDORS=~/.config/OpenCL/vendors     # also put this line into ~/.bashrc
 
 `clinfo -l` now shows the graphics unit. For all users put `beignet.icd` into `/etc/OpenCL/vendors` instead, then the
