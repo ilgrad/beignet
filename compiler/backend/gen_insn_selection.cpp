@@ -3054,8 +3054,15 @@ public:
     };
     const GenRegister high = sel.selReg(sel.reg(FAMILY_DWORD, sel.isScalarReg(insn.getDst(0))), type);
     sel.MUL(high, src0, half(src1, 1));
-    sel.MUL(dst, src0, half(src1, 0));
-    sel.ADD(half(dst, 1), half(dst, 1), half(high, 0));
+    if (sel.ctx.reservedSpillRegs == 0) {
+      sel.MUL(dst, src0, half(src1, 0));
+      sel.ADD(half(dst, 1), half(dst, 1), half(high, 0));
+    } else { // a register that is moved to the memory has to be written as a whole
+      const GenRegister low = sel.selReg(sel.reg(FAMILY_DWORD, sel.isScalarReg(insn.getDst(0))), type);
+      sel.SHL(high, high, GenRegister::immud(16));
+      sel.MUL(low, src0, half(src1, 0));
+      sel.ADD(dst, low, high);
+    }
     sel.pop();
 
     // All children are marked as root

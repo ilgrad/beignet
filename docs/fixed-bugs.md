@@ -39,6 +39,7 @@ rows compare the LLVM 14 version. Its image checks are fewer because a failed co
 | Registers and branches | Loops with a 32-bit multiplication returned 0 | The same free gap of a register was recorded twice |
 | Registers and branches | Lanes that had skipped a load got its value | The copy after a predicated load was not predicated |
 | Registers and branches | A 64-bit `select` lost half of its lanes | The spill used the predicate of the `select` |
+| Registers and branches | 32-bit products were wrong in kernels with more values than registers | The upper half was added to the register alone, not to its copy in memory |
 | Registers and branches | A comparison was ignored after a 64-bit operation | The scheduler did not know that the operation writes the flag |
 | Registers and branches | Branches longer than about 256 KB did not compile | Their distances have 16 bits, now jumps are used |
 | Registers and branches | Loops with `continue` and a later `break` gave wrong results or never ended | A part of the loop was placed behind the code after it, there it destroyed the values of lanes that had left the loop |

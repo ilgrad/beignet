@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="820" height="362" viewBox="0 0 820 362" role="img" font-family="system-ui, -apple-system, 'Segoe UI', 'Liberation Sans', sans-serif" font-size="13">
-<title>Fixed bugs by part: 95</title><desc>Rows of the table of fixed bugs</desc>
+<title>Fixed bugs by part: 96</title><desc>Rows of the table of fixed bugs</desc>
 <rect x=".5" y=".5" width="819" height="361" rx="8" fill="#191919" stroke="#333333"/>
-<text x="24.0" y="34.0" fill="#efefef" font-size="17" font-weight="600">Fixed bugs by part: 95</text>
+<text x="24.0" y="34.0" fill="#efefef" font-size="17" font-weight="600">Fixed bugs by part: 96</text>
 <text x="24.0" y="56.0" fill="#9c9c9c" >Rows of the table of fixed bugs</text>
 <path d="M250.0 84V322" stroke="#474747"/>
 <text x="250.0" y="342.0" fill="#9c9c9c" text-anchor="middle">0</text>
@@ -43,8 +43,8 @@
 <path d="M250 228.0h268.7a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-268.7z" fill="#338ced"/>
 <text x="529.7" y="241.5" fill="#efefef" >12</text>
 <text x="238.0" y="275.5" fill="#efefef" text-anchor="end">Registers and branches</text>
-<path d="M250 262.0h200.5a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-200.5z" fill="#338ced"/>
-<text x="461.5" y="275.5" fill="#efefef" >9</text>
+<path d="M250 262.0h223.3a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-223.3z" fill="#338ced"/>
+<text x="484.3" y="275.5" fill="#efefef" >10</text>
 <text x="238.0" y="309.5" fill="#efefef" text-anchor="end">Integers</text>
 <path d="M250 296.0h177.8a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-177.8z" fill="#338ced"/>
 <text x="438.8" y="309.5" fill="#efefef" >8</text>
