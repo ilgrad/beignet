@@ -128,6 +128,15 @@ static void foldConstantSamplers(Function &samplerToInt) {
   }
 }
 
+/*! The library has short forms for arguments that are constants */
+static void answerIsConstant(Function &isConstant) {
+  for (User *user : make_early_inc_range(isConstant.users())) {
+    CallInst *call = cast<CallInst>(user);
+    call->replaceAllUsesWith(ConstantInt::getBool(call->getContext(), isa<Constant>(call->getArgOperand(0))));
+    call->eraseFromParent();
+  }
+}
+
 static void runModulePass(PassRunner &passes, Module &mod, bool optimize, bool strictMath) {
   const std::string IC = instcombine;
   passes.opt("function(verify,simplifycfg,sroa<modify-cfg>,early-cse,lower-expect)");
@@ -141,6 +150,7 @@ static void runModulePass(PassRunner &passes, Module &mod, bool optimize, bool s
   passes.inlineAll();
   passes.legacy({createStripAttributesPass(false)}); // Strip unsupported attributes and calling conventions.
   if (Function *samplerToInt = mod.getFunction("__gen_ocl_sampler_to_int")) foldConstantSamplers(*samplerToInt);
+  if (Function *isConstant = mod.getFunction("__gen_ocl_is_constant")) answerIsConstant(*isConstant);
 
   const std::string sroa = optimize ? "sroa<modify-cfg>," : "";
   const std::string gvn = optimize ? "sroa<modify-cfg>,gvn" : "verify";

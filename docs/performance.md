@@ -111,7 +111,7 @@ Largest error of `check-math.py`, in units of the last digit (ulp):
 
 | | `sin` | `cos` | `exp` | `log` | `sqrt` | `rootn` | `pow` |
 |---|---|---|---|---|---|---|---|
-| this version | 2.5 | 2.5 | 2.7 | 2.5 | 0.9 | 4 | 13 |
+| this version | 2.5 | 2.5 | 2.1 | 1.9 | 0.9 | 2.3 | 5.2 |
 | allowed by OpenCL | 4 | 4 | 3 | 3 | 3 | 16 | 16 |
 
 The same for `double`, largest error of `check-double.py`:

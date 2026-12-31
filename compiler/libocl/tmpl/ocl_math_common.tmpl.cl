@@ -43,6 +43,7 @@ CONST float __gen_ocl_rsqrt(float x);
 CONST float __gen_ocl_log(float x) __asm("llvm.log2" ".f32");
 CONST float __gen_ocl_exp(float x) __asm("llvm.exp2" ".f32");
 CONST float __gen_ocl_pow(float x, float y) __asm("llvm.pow" ".f32");
+CONST bool __gen_ocl_is_constant(float x); /* the compiler answers it when all functions are inline */
 CONST float __gen_ocl_rcp(float x);
 CONST float __gen_ocl_rndz(float x) __asm("llvm.trunc" ".f32");
 CONST float __gen_ocl_rnde(float x) __asm("llvm.rint" ".f32");
@@ -61,7 +62,24 @@ OVERLOADABLE float native_log(float x) {
 OVERLOADABLE float native_log10(float x) {
   return native_log2(x) * 0.3010299956f;
 }
-OVERLOADABLE float native_powr(float x, float y) { return __gen_ocl_pow(x,y); }
+/* The exponents that need only a few multiplications, once the compiler knows them */
+INLINE bool __gen_ocl_is_easy_power(float y) {
+  float a = __gen_ocl_fabs(y);
+  return __gen_ocl_is_constant(y) && (a == 0.5f || a == 1.0f || a == 2.0f || a == 3.0f || a == 4.0f);
+}
+INLINE float __gen_ocl_easy_power(float x, float y) {
+  float a = __gen_ocl_fabs(y);
+  if (a == 0.5f) /* -0 gives 0 and -infinity gives infinity */
+    x = x == -INFINITY ? INFINITY : __gen_ocl_sqrt(x) + 0.0f;
+  if (y < 0.0f)
+    x = __gen_ocl_rcp(x);
+  float square = x * x;
+  return a <= 1.0f ? x : a == 2.0f ? square : a == 3.0f ? square * x : square * square;
+}
+
+OVERLOADABLE float native_powr(float x, float y) {
+  return __gen_ocl_is_easy_power(y) ? __gen_ocl_easy_power(x, y) : __gen_ocl_pow(x, y);
+}
 OVERLOADABLE float native_recip(float x) { return __gen_ocl_rcp(x); }
 OVERLOADABLE float native_tan(float x) {
   return native_sin(x) / native_cos(x);
@@ -155,89 +173,48 @@ OVERLOADABLE float __gen_ocl_internal_copysign(float x, float y) {
   return ux.f;
 }
 
-OVERLOADABLE float inline __gen_ocl_internal_log_valid(float x) {
-/*
- *  Conversion to float by Ian Lance Taylor, Cygnus Support, ian@cygnus.com
- * ====================================================
- * Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
- *
- * Developed at SunPro, a Sun Microsystems, Inc. business.
- * Permission to use, copy, modify, and distribute this
- * software is freely granted, provided that this notice
- * is preserved.
- * ====================================================
- */
-  union { unsigned int i; float f; } u;
-  const float
-  ln2_hi = 6.9313812256e-01,  /* 0x3f317180 */
-  ln2_lo = 9.0580006145e-06,  /* 0x3717f7d1 */
-  two25 =  3.355443200e+07, /* 0x4c000000 */
-  Lg1 = 6.6666668653e-01, /* 3F2AAAAB */
-  Lg2 = 4.0000000596e-01, /* 3ECCCCCD */
-  Lg3 = 2.8571429849e-01, /* 3E924925 */
-  Lg4 = 2.2222198546e-01; /* 3E638E29 */
-
-  const float zero   =  0.0;
-  float fsq, f, s, z, R, w, t1, t2, partial;
-  int k, ix, i, j;
-
-  u.f = x;  ix = u.i;
-  k = 0;
-
-  k += (ix>>23) - 127;
-  ix &= 0x007fffff;
-  i = (ix + (0x95f64<<3)) & 0x800000;
-  u.i = ix | (i^0x3f800000); x = u.f;
-  k += (i>>23);
-  f = x - 1.0f;
-  fsq = f * f;
-  s = mad(-2.0f, 1.0f / (2.0f + f), 1.0f);
-  z = s * s;
-  w = z * z;
-  t1 = w * mad(w, Lg4, Lg2);
-  R = mad(z, mad(w, Lg3, Lg1), t1);
-  w = 0.5f * fsq;
-  partial = -mad(s, w, -w);
-  return mad(k, ln2_lo, mad(k, ln2_hi, mad(s, R, f) - partial));
+/* log(1 + f) for |f| < 0.1 */
+INLINE float __gen_ocl_log_near_1(float f) {
+  float p = mad(-0x1.5986e4p-3f, f, 0x1.9db598p-3f);
+  p = mad(p, f, -0x1.fffb50p-3f);
+  p = mad(p, f, 0x1.5553b4p-2f);
+  p = mad(p, f, -0.5f);
+  return mad(f * f, p, f);
 }
 
-OVERLOADABLE float __gen_ocl_internal_log(float x)
-{
-  return __gen_ocl_internal_log_valid(x) + (x - x);
+/* The logarithm of the hardware is only bad near 1. mad rounds once, like fma. */
+OVERLOADABLE float __gen_ocl_internal_log(float x) {
+  float f = x - 1.0f, near = __gen_ocl_log_near_1(f), far = native_log(x);
+  return __gen_ocl_fabs(f) < 0.1f ? near : far;
 }
 
-OVERLOADABLE float __gen_ocl_internal_log10(float x)
-{
-  union { float f; unsigned i; } u;
-  const float
-  ivln10     =  4.3429449201e-01, /* 0x3ede5bd9 */
-  log10_2hi  =  3.0102920532e-01, /* 0x3e9a2080 */
-  log10_2lo  =  7.9034151668e-07; /* 0x355427db */
-
-  float y, z;
-  int i, k;
-  unsigned int hx;
-
-  u.f = x; hx = u.i;
-  if (hx >= 0x7f800000)
-    return NAN;
-
-  k = (hx >> 23) - 127;
-  i  = ((unsigned)k & 0x80000000) >> 31;
-  hx = (hx&0x007fffff) | ((0x7f-i) << 23);
-  y  = (float)(k + i);
-  u.i = hx; x = u.f;
-
-  return  y * log10_2lo + y * log10_2hi + ivln10 * __gen_ocl_internal_log_valid(x);
+OVERLOADABLE float __gen_ocl_internal_log2(float x) {
+  float f = x - 1.0f, near = __gen_ocl_log_near_1(f) * M_LOG2E_F, far = native_log2(x);
+  return __gen_ocl_fabs(f) < 0.1f ? near : far;
 }
 
-OVERLOADABLE float __gen_ocl_internal_log2(float x)
-{
-  const float zero   =  0.0,
-  invln2 = 0x1.715476p+0f;
-
-  return invln2 * __gen_ocl_internal_log_valid(x) + (x - x);
+OVERLOADABLE float __gen_ocl_internal_log10(float x) {
+  float f = x - 1.0f, near = __gen_ocl_log_near_1(f) * M_LOG10E_F, far = native_log10(x);
+  return __gen_ocl_fabs(f) < 0.1f ? near : far;
 }
+
+/* log(1 + z), or log(2 * x) if x is large and 1 + z could be infinite */
+INLINE float __gen_ocl_log1p_large(float z, bool large, float x) {
+  float u = large ? x : 1.0f + z;
+  float lost = z - (u - 1.0f); /* the rounding error of u */
+  float l = native_log2(u), rest = lost * __gen_ocl_rcp(u);
+  l = large ? l + 1.0f : l;
+  rest = large || __gen_ocl_fabs(l) == INFINITY ? 0.0f : rest;
+  l = mad(l, 0x1.62e430p-1f, rest);
+  float p = mad(0x1.2ec4dep-3f, z, -0x1.5f9e76p-3f);
+  p = mad(p, z, 0x1.99769cp-3f);
+  p = mad(p, z, -0x1.ffe252p-3f);
+  p = mad(p, z, 0x1.555566p-2f);
+  p = mad(p, z, -0x1.000006p-1f);
+  p = mad(z * z, p, z);
+  return __gen_ocl_fabs(z) < 0.15f ? p : l;
+}
+
 
 float __gen_ocl_scalbnf (float x, int n){
   /* copy from fdlibm */
@@ -374,26 +351,18 @@ int payne_hanek(float x, float *y) {
   return intPart;
 }
 
-int argumentReduceSmall(float x, float * remainder) {
-    float halfPi = 2.0f/3.14159265f;
-    // pi/2 = 0.C90FDAA22168C234C4p+1;
-    float halfPi_p1 = (float) 0xC908/0x1.0p15,
-            halfPi_p2 = (float) 0x7DAA/0x1.0p27,
-            halfPi_p3 = (float) 0x22168C/0x1.0p51,
-            halfPi_p4 = (float) 0x234C4/0x1.0p71;
-
-    uint iy = (uint)mad(halfPi, x, 0.5f);
-    float y = (float)iy;
-    float rem = mad(y, -halfPi_p1, x);
-    rem = mad(y, -halfPi_p2, rem);
-    rem = mad(y, -halfPi_p3, rem);
-    *remainder = rem;
-
-    return iy;
+/* mad rounds once, so three parts of pi / 2 are enough */
+int argumentReduceSmall(float x, float *remainder) {
+  int n = mad(0x1.45f306p-1f, x, 0.5f);
+  float y = n;
+  float r = mad(y, -0x1.921fb6p+0f, x);
+  r = mad(y, 0x1.777a5cp-25f, r);
+  *remainder = mad(y, 0x1.ee59dap-50f, r);
+  return n;
 }
 
 int __ieee754_rem_pio2f(float x, float *y) {
-  if (x < 2.5e2) {
+  if (x < 1e5f) {
     return argumentReduceSmall(x, y);
   } else {
     return payne_hanek(x, y);
@@ -414,31 +383,6 @@ OVERLOADABLE float __kernel_sinf(float x)
   r = mad(z, mad(z, mad(z, S4, S3), S2), S1);
 
   return mad(v, r, x);
-}
-
-float __kernel_cosf(float x, float y)
-{
-  /* copied from fdlibm */
-  const float
-  one =  1.0000000000e+00, /* 0x3f800000 */
-  C1  =  4.1666667908e-02, /* 0x3d2aaaab */
-  C2  = -1.3888889225e-03, /* 0xbab60b61 */
-  C3  =  2.4801587642e-05; /* 0x37d00d01 */
-  float a,hz,z,r,qx;
-  int ix;
-  GEN_OCL_GET_FLOAT_WORD(ix,x);
-  ix &= 0x7fffffff;     /* ix = |x|'s high word*/
-  z  = x*x;
-  r = z * mad(z, mad(z, C3, C2), C1);
-
-  if(ix < 0x3e99999a)       /* if |x| < 0.3 */
-      return one - ((float)0.5*z - (z*r - x*y));
-  else {
-      GEN_OCL_SET_FLOAT_WORD(qx,ix-0x01000000); /* x/4 */
-      hz = (float)0.5*z-qx;
-      a  = one-qx;
-      return a - (hz - (z*r-x*y));
-  }
 }
 
 OVERLOADABLE float sin(float x)
@@ -509,62 +453,6 @@ OVERLOADABLE float cos(float x)
   return mad(v, ss, na);
 }
 
-float __kernel_tanf(float x, float y, int iy)
-{
-  /* copied from fdlibm */
-        float z,r,v,w,s;
-        int ix,hx;
-        const float
-        one   =  1.0000000000e+00, /* 0x3f800000 */
-        pio4  =  7.8539812565e-01, /* 0x3f490fda */
-        pio4lo=  3.7748947079e-08; /* 0x33222168 */
-        float T[13];// =  {
-         T[0] = 3.3333334327e-01; /* 0x3eaaaaab */
-         T[1] = 1.3333334029e-01; /* 0x3e088889 */
-         T[2] = 5.3968254477e-02; /* 0x3d5d0dd1 */
-         T[3] = 2.1869488060e-02; /* 0x3cb327a4 */
-         T[4] = 8.8632395491e-03; /* 0x3c11371f */
-         T[5] = 3.5920790397e-03; /* 0x3b6b6916 */
-         T[6] = 1.4562094584e-03; /* 0x3abede48 */
-         T[7] = 5.8804126456e-04; /* 0x3a1a26c8 */
-
-        GEN_OCL_GET_FLOAT_WORD(hx,x);
-        ix = hx&0x7fffffff;     /* high word of |x| */
-        if(ix<0x31800000)                       /* x < 2**-28 */
-            {if((int)x==0) {                    /* generate inexact */
-                if((ix|(iy+1))==0) return one/__gen_ocl_fabs(x);
-                else return (iy==1)? x: -one/x;
-            }
-            }
-        if(ix>=0x3f2ca140) {                    /* |x|>=0.6744 */
-            if(hx<0) {x = -x; y = -y;}
-            z = pio4-x;
-            w = pio4lo-y;
-            x = z+w; y = 0.0;
-        }
-        z       =  x*x;
-        w       =  z*z;
-		/* Break x^5*(T[1]+x^2*T[2]+...) into
-		 *    x^5(T[1]+x^4*T[3]+...+x^20*T[11]) +
-		 *    x^5(x^2*(T[2]+x^4*T[4]+...+x^22*[T12]))
-		 */
-
-        r = mad(w, mad(w, mad(w, T[7], T[5]), T[3]), T[1]);
-        v = z* mad(w, mad(w, T[6], T[4]), T[2]);
-
-        s = z*x;
-        r = mad(z, mad(s, r + v, y), y);
-        r += T[0]*s;
-        w = x+r;
-        if(ix>=0x3f2ca140) {
-            v = (float)iy;
-            return (float)(1-((hx>>30)&2))*(v-(float)2.0*(x-(w*w/(w+v)-r)));
-        }
-        if(iy==1) return w;
-        else
-        	return -1.0/(x+r);
-}
-
 /*Author : David Defour, Catherine Daramy, Florent de Dinechin, Christoph Lauter Contact :
 David.Defour@ens-lyon.fr, catherine_daramy@ens-lyon.fr
     
@@ -619,64 +507,26 @@ OVERLOADABLE float tan(float x)
     return as_float(as_uint(__kernel_tanf_fast(y, 0.0f, (n&1)) + na) ^ negative);
 }
 
-OVERLOADABLE float __gen_ocl_internal_cospi(float x) {
-  int ix;
-  if(isinf(x) || isnan(x)) { return NAN; }
-  if(x < 0.0f) { x = -x; }
-  GEN_OCL_GET_FLOAT_WORD(ix, x);
-  if(x> 0x1.0p24) return 1.0f;
-  float m = __gen_ocl_internal_floor(x);
-  ix = (int)m;
-  m = x-m;
-  if((ix&0x1) != 0) m+=1.0f;
-    ix = __gen_ocl_internal_floor(m*4.0f);
+/* sin(pi * x) for |x| <= 0.5 */
+INLINE float __gen_ocl_sinpi_half(float x) {
+  float z = x * x, p = mad(0x1.3db054p-4f, z, -0x1.324cd2p-1f);
+  p = mad(p, z, 0x1.4668b0p+1f);
+  p = mad(p, z, -0x1.4abbc2p+2f);
+  p = mad(p, z, 0x1.921fb6p+1f);
+  return x * p;
+}
 
-  switch(ix) {
-   case 0:
-    return __kernel_cosf(m*M_PI_F, 0.0f);
-   case 1:
-   case 2:
-    return __kernel_sinf((0.5f-m)*M_PI_F);
-   case 3:
-   case 4:
-    return -__kernel_cosf((m-1.0f)*M_PI_F, 0.0f);
-   case 5:
-   case 6:
-    return __kernel_sinf((m-1.5f)*M_PI_F);
-   default:
-    return __kernel_cosf((2.0f-m)*M_PI_F, 0.0f);
-   }
+OVERLOADABLE float __gen_ocl_internal_cospi(float x) {
+  x = mad(-2.0f, __gen_ocl_rnde(x * 0.5f), x); /* -1 to 1 */
+  return __gen_ocl_sinpi_half(0.5f - __gen_ocl_fabs(x));
 }
 
 OVERLOADABLE float __gen_ocl_internal_sinpi(float x) {
-  float sign = __gen_ocl_internal_copysign(1.0f, x);
-  int ix;
-  if(isinf(x)) return NAN;
-  x = __gen_ocl_fabs(x);
-  GEN_OCL_GET_FLOAT_WORD(ix, x);
-  if(x> 0x1.0p24) return sign*0.0f;
-  float m = __gen_ocl_internal_floor(x);
-  ix = (int)m;
-  m = x-m;
-  if((ix&0x1) != 0) m+=1.0f;
-    ix = __gen_ocl_internal_floor(m*4.0f);
-
-  switch(ix) {
-   case 0:
-    return sign*__kernel_sinf(m*M_PI_F);
-   case 1:
-   case 2:
-    return sign*__kernel_cosf((m-0.5f)*M_PI_F, 0.0f);
-   case 3:
-   case 4:
-    return sign*__kernel_sinf((1.0f-m)*M_PI_F);  // sinpi(1) is +0
-   case 5:
-   case 6:
-    return -sign*__kernel_cosf((m-1.5f)*M_PI_F, 0.0f);
-   default:
-    return -sign*__kernel_sinf((2.0f-m)*M_PI_F);
-   }
-
+  float a = __gen_ocl_fabs(x);
+  a = mad(-2.0f, __gen_ocl_rnde(a * 0.5f), a); /* -1 to 1 */
+  float b = __gen_ocl_fabs(a), r = __gen_ocl_sinpi_half(min(b, 1.0f - b));
+  r = __gen_ocl_internal_copysign(r, a) + 0.0f; /* +0 for every whole a */
+  return as_float(as_uint(r) ^ (as_uint(x) & 0x80000000u));
 }
 
 OVERLOADABLE float lgamma(float x) {
@@ -872,93 +722,8 @@ OVERLOADABLE float lgamma(float x) {
 OVERLOADABLE float log1p(float x) {
   if (__ocl_math_fastpath_flag)
     return __gen_ocl_internal_fastpath_log1p(x);
-/*
- *  Conversion to float by Ian Lance Taylor, Cygnus Support, ian@cygnus.com
- * ====================================================
- * Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
- *
- * Developed at SunPro, a Sun Microsystems, Inc. business.
- * Permission to use, copy, modify, and distribute this
- * software is freely granted, provided that this notice
- * is preserved.
- * ====================================================
- */
-  const float
-  ln2_hi =   6.9313812256e-01,  /* 0x3f317180 */
-  ln2_lo =   9.0580006145e-06,  /* 0x3717f7d1 */
-  two25 =    3.355443200e+07, /* 0x4c000000 */
-  Lp1 = 6.6666668653e-01, /* 3F2AAAAB */
-  Lp2 = 4.0000000596e-01, /* 3ECCCCCD */
-  Lp3 = 2.8571429849e-01, /* 3E924925 */
-  Lp4 = 2.2222198546e-01; /* 3E638E29 */
-  const float zero = 0.0;
-  float hfsq,f,c,s,z,R,u;
-  int k,hx,hu,ax;
-  union {float f; unsigned i;} un;
-  un.f = x;  hx = un.i;
-  ax = hx&0x7fffffff;
 
-  k = 1;
-  if (hx < 0x3ed413d7) {      /* x < 0.41422  */
-      if(ax>=0x3f800000) {    /* x <= -1.0 */
-    if(x==(float)-1.0) return -two25/zero; /* log1p(-1)=+inf */
-    else return (x-x)/(x-x);  /* log1p(x<-1)=NaN */
-      }
-      if(ax<0x31000000) {     /* |x| < 2**-29 */
-    if(two25+x>zero     /* raise inexact */
-              &&ax<0x24800000)    /* |x| < 2**-54 */
-        return x;
-    else
-        return x - x*x*(float)0.5;
-      }
-      if(hx>0||hx<=((int)0xbe95f61f)) {
-    k=0;f=x;hu=1;}  /* -0.2929<x<0.41422 */
-  }
-  if (hx >= 0x7f800000) return x+x;
-  if(k!=0) {
-      if(hx<0x5a000000) {
-    u  = (float)1.0+x;
-
-    un.f = u; hu = un.i;
-          k  = (hu>>23)-127;
-    /* correction term */
-          c  = (k>0)? (float)1.0-(u-x):x-(u-(float)1.0);
-    c /= u;
-      } else {
-    u  = x;
-    un.f = u; hu = un.i;
-          k  = (hu>>23)-127;
-    c  = 0;
-      }
-      hu &= 0x007fffff;
-      if(hu<0x3504f7) {
-          un.i = hu|0x3f800000; u = un.f;/* normalize u */
-      } else {
-          k += 1;
-          un.i = hu|0x3f000000; u = un.f;  /* normalize u/2 */
-          hu = (0x00800000-hu)>>2;
-      }
-      f = u-(float)1.0;
-  }
-  hfsq=(float)0.5*f*f;
-  if(hu==0)
-  { /* |f| < 2**-20 */
-      if(f==zero)
-      {
-    	  if(k==0) return zero;
-    	  else {c = mad(k , ln2_lo, c); return mad(k, ln2_hi, c);}
-      }
-      R = mad(hfsq, 1.0f, -0.66666666666666666f * f);
-      if(k==0) return f-R; else
-    	  return k * ln2_hi - (R - mad(k, ln2_lo, c) - f);
-  }
-  s = f/((float)2.0+f);
-  z = s*s;
-  R = z * mad(z, mad(z, mad(z, Lp4, Lp3), Lp2), Lp1);
-  if(k==0)
-	  return f + mad(hfsq + R, s, -hfsq);
-  else
-	  return k*ln2_hi-( (hfsq - mad(s, hfsq + R, mad(k, ln2_lo, c))) - f);
+  return __gen_ocl_log1p_large(x, false, x);
 }
 
 OVERLOADABLE float logb(float x) {
@@ -998,214 +763,83 @@ OVERLOADABLE float nan(uint code) {
   return NAN;
 }
 OVERLOADABLE float __gen_ocl_internal_tanpi(float x) {
-  float sign = __gen_ocl_internal_copysign(1.0f, x);
-  int ix;
-  if(isinf(x)) return NAN;
-  x = __gen_ocl_fabs(x);
-  GEN_OCL_GET_FLOAT_WORD(ix, x);
-  if(x> 0x1.0p24) return sign*0.0f;
-  float m = __gen_ocl_internal_floor(x);
-  ix = (int)m;
-  m = x-m;
-  int n = __gen_ocl_internal_floor(m*4.0f);
-  if(m == 0.5f) {
-    return (ix&0x1) == 0 ? sign*INFINITY : sign*-INFINITY;
-  }
-  if(m == 0.0f) {
-    return (ix&0x1) == 0 ? sign*0.0f : sign*-0.0f;
-  }
-
-  switch(n) {
-    case 0:
-      return sign * __kernel_tanf(m*M_PI_F, 0.0f, 1);
-    case 1:
-      return sign * 1.0f/__kernel_tanf((0.5f-m)*M_PI_F, 0.0f, 1);
-    case 2:
-      return sign * 1.0f/__kernel_tanf((0.5f-m)*M_PI_F, 0.0f, 1);
-    default:
-      return sign * -1.0f*__kernel_tanf((1.0f-m)*M_PI_F, 0.0f, 1);
-  }
+  float a = __gen_ocl_fabs(x);
+  a = mad(-2.0f, __gen_ocl_rndd(a * 0.5f), a); /* 0 to 2 */
+  float b = a - __gen_ocl_rndd(a), c = min(b, 1.0f - b), d = 0.5f - c;
+  bool negative = ((a > 0.5f) & (a <= 1.0f)) | (a >= 1.5f), steep = c > 0.25f;
+  c = steep ? d : c;
+  float z = c * c, p = mad(0x1.aeedaep+14f, z, 0x1.aa06a6p+9f);
+  p = mad(p, z, 0x1.6ea928p+9f);
+  p = mad(p, z, 0x1.4242b8p+7f);
+  p = mad(p, z, 0x1.4694dcp+5f);
+  p = mad(p, z, 0x1.4abb28p+3f);
+  p = mad(p, z, 0x1.921fb6p+1f);
+  p *= c;
+  float r = __gen_ocl_rcp(p);
+  r = steep ? r : p;
+  return as_float(as_uint(r) ^ (as_uint(x) & 0x80000000u) ^ (negative ? 0x80000000u : 0u));
 }
 OVERLOADABLE float __gen_ocl_internal_cbrt(float x) {
-  /* copied from fdlibm */
-  const unsigned
-  B1 = 709958130, /* B1 = (84+2/3-0.03306235651)*2**23 */
-  B2 = 642849266; /* B2 = (76+2/3-0.03306235651)*2**23 */
-
-  const float
-  C =  5.4285717010e-01, /* 19/35     = 0x3f0af8b0 */
-  D = -7.0530611277e-01, /* -864/1225 = 0xbf348ef1 */
-  E =  1.4142856598e+00, /* 99/70     = 0x3fb50750 */
-  F =  1.6071428061e+00, /* 45/28     = 0x3fcdb6db */
-  G =  3.5714286566e-01; /* 5/14      = 0x3eb6db6e */
-
-  float r,s,t, w;
-  int hx;
-  uint sign;
-  uint high;
-
-  GEN_OCL_GET_FLOAT_WORD(hx,x);
-  sign=hx&0x80000000;     /* sign= sign(x) */
-  hx  ^=sign;
-  if(hx>=0x7f800000) return(x+x); /* cbrt(NaN,INF) is itself */
-  if(hx==0)
-      return(x);    /* cbrt(0) is itself */
-
-  GEN_OCL_SET_FLOAT_WORD(x,hx); /* x <- |x| */
-    /* rough cbrt to 5 bits */
-  if(hx<0x00800000)     /* subnormal number */
-    {
-    //SET_FLOAT_WORD(t,0x4b800000); /* set t= 2**24 */
-     //t*=x; GET_FLOAT_WORD(high,t); SET_FLOAT_WORD(t,high/3+B2);
-      return as_float(sign);  // the hardware flushes subnormal numbers
-    }
-  else
-    GEN_OCL_SET_FLOAT_WORD(t,hx/3+B1);
-
-    /* new cbrt to 23 bits */
-  r=t*t/x;
-  s=mad(r, t, C);
-  t*=G+F/(s+E+D/s);
-    /* one step newton iteration to 53 bits with error less than 0.667 ulps */
-  s=t*t;    /* t*t is exact */
-  r=x/s;
-  w=t+t;
-  r=(r-t)/(w+r);  /* r-s is exact */
-  t=mad(t, r, t);
-
-    /* retore the sign bit */
-  GEN_OCL_GET_FLOAT_WORD(high,t);
-  GEN_OCL_SET_FLOAT_WORD(t,high|sign);
-  return(t);
+  float a = __gen_ocl_fabs(x), large = a * 0x1p60f;
+  bool small = a < 0x1p-60f; /* a^3 - x would be subnormal */
+  large = small ? large : a;
+  float t = native_exp2(native_log2(large) * 0x1.555556p-2f), t2 = t * t;
+  t = mad(-mad(t2, t, -large), __gen_ocl_rcp(3.0f * t2), t); /* Newton */
+  float r = t * 0x1p-20f;
+  r = small ? r : t;
+  float same = x + x; /* 0, infinite or NaN */
+  r = ((a > 0.0f) & (a < INFINITY)) ? r : same;
+  return __gen_ocl_internal_copysign(r, x);
 }
 
-INLINE float __gen_ocl_asin_util(float x) {
-/*
- * ====================================================
- * Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
- *
- * Developed at SunSoft, a Sun Microsystems, Inc. business.
- * Permission to use, copy, modify, and distribute this
- * software is freely granted, provided that this notice
- * is preserved.
- * ====================================================
- */
-  float
-  pS0 =  1.66666666666666657415e-01,
-  pS1 = -3.25565818622400915405e-01,
-  pS2 =  2.01212532134862925881e-01,
-  pS3 = -4.00555345006794114027e-02,
-  pS4 =  7.91534994289814532176e-04,
-  qS1 = -2.40339491173441421878e+00,
-  qS2 =  2.02094576023350569471e+00,
-  qS3 = -6.88283971605453293030e-01,
-  qS4 =  7.70381505559019352791e-02;
+/* asin(s) for 0 <= s <= 0.5, z = s * s */
+INLINE float __gen_ocl_asin_half(float s, float z) {
+  float p = mad(0x1.596cdcp-5f, z, 0x1.8c289cp-6f);
+  p = mad(p, z, 0x1.747e40p-5f);
+  p = mad(p, z, 0x1.3301e4p-4f);
+  p = mad(p, z, 0x1.5555c8p-3f);
+  return mad(s * z, p, s);
+}
 
-  float t = x*x;
-  float p = t * mad(t, mad(t, mad(t, mad(t, pS4, pS3), pS2), pS1), pS0);
-  float q = mad(t, mad(t, mad(t, mad(t, qS4, qS3), qS2), qS1), 1.0f);
-  float w = p / q;
-  return mad(x, w, x);
+/* asin(a) for a <= 0.5, else (pi / 2 - asin(a)) / 2 */
+INLINE float __gen_ocl_asin_part(float a) {
+  float z = mad(-0.5f, a, 0.5f), s = __gen_ocl_sqrt(z), a2 = a * a;
+  return __gen_ocl_asin_half(a > 0.5f ? s : a, a > 0.5f ? z : a2);
 }
 
 OVERLOADABLE float __gen_ocl_internal_asin(float x) {
-    float asinX2 =__gen_ocl_asin_util(x);
-    float absX = fabs(x);
-    float asinX1 = mad(2.0f , __gen_ocl_asin_util(native_sqrt(mad(-0.5f, absX, 0.5f))) , -M_PI_2_F);
-
-    float retVal = (x < 0.0f)?asinX1:-asinX1;
-    retVal = (absX > 0.5f)?retVal:asinX2;
-    retVal = (absX > 1.0f)?NAN:retVal;
-    return retVal;
+  float a = __gen_ocl_fabs(x), r = __gen_ocl_asin_part(a), rest = mad(-2.0f, r, M_PI_2_F);
+  return __gen_ocl_internal_copysign(a > 0.5f ? rest : r, x);
 }
 OVERLOADABLE float __gen_ocl_internal_asinpi(float x) {
   return __gen_ocl_internal_asin(x) / M_PI_F;
 }
 OVERLOADABLE float __gen_ocl_internal_acos(float x) {
-    float absX = fabs(x);
-    float asinX2 =__gen_ocl_asin_util(x);
-    float tmp = __gen_ocl_asin_util(native_sqrt(mad(-0.5f, absX, 0.5f)));
-    float asinX1 = mad(2.0f ,tmp, -M_PI_2_F);
-
-    float retVal = (x < 0.0f)?asinX1:-asinX1;
-    retVal = (absX > 0.5f)?retVal:asinX2;
-    retVal = (x <= 0.5f) ? M_PI_2_F - retVal:2.0f*tmp;
-    return retVal;
+  float a = __gen_ocl_fabs(x), r = __gen_ocl_asin_part(a);
+  float middle = M_PI_2_F - __gen_ocl_internal_copysign(r, x);
+  float near_1 = 2.0f * r, near_minus_1 = mad(-2.0f, r, M_PI_F);
+  near_1 = x < 0.0f ? near_minus_1 : near_1;
+  return a > 0.5f ? near_1 : middle;
 }
 OVERLOADABLE float __gen_ocl_internal_acospi(float x) {
   return __gen_ocl_internal_acos(x) / M_PI_F;
 }
-__constant float atanhi[4] = {
-  4.6364760399e-01, /* atan(0.5)hi 0x3eed6338 */
-  7.8539812565e-01, /* atan(1.0)hi 0x3f490fda */
-  9.8279368877e-01, /* atan(1.5)hi 0x3f7b985e */
-  1.5707962513e+00, /* atan(inf)hi 0x3fc90fda */
-};
-__constant float atanlo[4] = {
-  5.0121582440e-09, /* atan(0.5)lo 0x31ac3769 */
-  3.7748947079e-08, /* atan(1.0)lo 0x33222168 */
-  3.4473217170e-08, /* atan(1.5)lo 0x33140fb4 */
-  7.5497894159e-08, /* atan(inf)lo 0x33a22168 */
-};
+
+/* atan(a) for 0 <= a <= 1 */
+INLINE float __gen_ocl_atan_1(float a) {
+  float z = a * a, p = mad(0x1.7ed1c6p-9f, z, -0x1.0c2be0p-6f);
+  p = mad(p, z, 0x1.61fdb2p-5f);
+  p = mad(p, z, -0x1.3556a6p-4f);
+  p = mad(p, z, 0x1.b4e124p-4f);
+  p = mad(p, z, -0x1.230adap-3f);
+  p = mad(p, z, 0x1.9978f4p-3f);
+  p = mad(p, z, -0x1.5554dcp-2f);
+  return mad(a * z, p, a);
+}
 
 OVERLOADABLE float __gen_ocl_internal_atan(float x) {
-	/* copied from fdlibm */
-	 float aT[11];
-	 aT[0] = 3.3333334327e-01; /* 0x3eaaaaaa */
-	 aT[1] =  -2.0000000298e-01; /* 0xbe4ccccd */
-	 aT[2] =   1.4285714924e-01; /* 0x3e124925 */
-	 aT[3] =  -1.1111110449e-01; /* 0xbde38e38 */
-	 aT[4] =   9.0908870101e-02; /* 0x3dba2e6e */
-	 aT[5] =  -7.6918758452e-02; /* 0xbd9d8795 */
-	 aT[6] =   6.6610731184e-02; /* 0x3d886b35 */
-	 const float one = 1.0f, huge = 1.0e30;
-
-	 float w,s1,s2,z;
-	 int ix,hx;
-	 float extraVal = 0.0f;
-	 GEN_OCL_GET_FLOAT_WORD(hx,x);
-	 ix = hx&0x7fffffff;
-
-	 x = __gen_ocl_fabs(x);
-	 if (ix >= 0x3ee00000)
-	 {
-		 if (ix < 0x3f980000)
-		 {	  /* |x| < 1.1875 */
-			 if (ix < 0x3f300000)
-			 {	/* 7/16 <=|x|<11/16 */
-				 extraVal = 0.4636476040f;
-				 x = mad(2.0f, x,  -1.0f)/(2.0f+x);
-			 }
-			 else
-			 {		/* 11/16<=|x|< 19/16 */
-				 extraVal = 0.7853981853f;
-				 x	= (x-one)/(x+one);
-			 }
-		 }
-		 else
-		 {
-			 if (ix < 0x401c0000)
-			 {	/* |x| < 2.4375 */
-				 extraVal = 0.9827937484f;
-				 x	= (x-1.5f)/mad(1.5f, x, one);
-			 }
-			 else
-			 {		/* 2.4375 <= |x| < 2^66 */
-				 extraVal = 1.5707963705f;
-				 x	= -1.0f/x;
-			 }
-		 }
-	 }
-
-	 /* end of argument reduction */
-	 z = x*x;
-	 w = z*z;
-	 /* break sum from i=0 to 10 aT[i]z**(i+1) into odd and even poly */
-	 s1 = z * mad(w, mad(w, mad(w, aT[6], aT[4]), aT[2]), aT[0]);
-	 s2 = w * mad(w, mad(w, aT[5], aT[3]), aT[1]);
-
-	 float retVal = mad(x, (-s1-s2), extraVal + x);
-	 return as_float(as_uint(retVal) ^ (hx & 0x80000000u));
+  float a = __gen_ocl_fabs(x), r = __gen_ocl_atan_1(min(a, __gen_ocl_rcp(a))), rest = M_PI_2_F - r;
+  return __gen_ocl_internal_copysign(a > 1.0f ? rest : r, x);
 }
 OVERLOADABLE float __gen_ocl_internal_atanpi(float x) {
   return __gen_ocl_internal_atan(x) / M_PI_F;
@@ -1237,47 +871,19 @@ OVERLOADABLE float rsqrt(float x) { return native_rsqrt(x); }
  * THE SOFTWARE.
  */
 OVERLOADABLE float __gen_ocl_internal_atan2(float y, float x) {
-    const float pi = 0x1.921fb6p+1f;
-    const float piby2 = 0x1.921fb6p+0f;
-    const float piby4 = 0x1.921fb6p-1f;
-    const float threepiby4 = 0x1.2d97c8p+1f;
-
-    float ax = fabs(x);
-    float ay = fabs(y);
-    float v = min(ax, ay);
-    float u = max(ax, ay);
-
-    // Scale since u could be large, as in "regular" divide
-    float s = u > 0x1.0p+96f ? 0x1.0p-32f : 1.0f;
-    float vbyu = s * v/ (s*u);
-
-    float vbyu2 = vbyu * vbyu;
-
-    float p = mad(vbyu2, mad(vbyu2, -0x1.7e1f78p-9f, -0x1.7d1b98p-3f), -0x1.5554d0p-2f) * vbyu2 * vbyu;
-    float q = mad(vbyu2, mad(vbyu2, 0x1.1a714cp-2f, 0x1.287c56p+0f), 1.0f);
-
-    // Octant 0 result
-    float a = mad(p, 1.0f/q, vbyu);
-
-    // Fix up 3 other octants
-    float at = piby2 - a;
-    a = ay > ax ? at : a;
-    at = pi - a;
-    a = x < 0.0F ? at : a;
-
-    // y == 0 => 0 for x >= 0, pi for x < 0
-    int hx = as_int(x);
-    at = (hx < 0) ? pi : 0.0f;
-    a = y == 0.0f ? at : a;
-
-    at = x > 0.0f ? piby4 : threepiby4;
-    a = ax == INFINITY && ay == INFINITY ? at : a;
-
-    // x or y is NaN
-    a = isnan(x) || isnan(y) ? NAN : a;
-
-    // Fixup sign and return
-    return copysign(a, y);
+  float ax = __gen_ocl_fabs(x), ay = __gen_ocl_fabs(y), u = max(ax, ay), v = min(ax, ay);
+  float scale = u > 0x1p96f ? 0x1p-32f : 1.0f; /* 1 / u must not be subnormal */
+  float su = scale * u, sv = scale * v, i = __gen_ocl_rcp(su), a = sv * i;
+  a = mad(i, mad(-a, su, sv), a);
+  a = u == INFINITY ? 0.0f : a;
+  a = u == v ? 1.0f : a;
+  a = u == 0.0f ? 0.0f : a;
+  float r = __gen_ocl_atan_1(a), rest = M_PI_2_F - r;
+  r = ay > ax ? rest : r;
+  rest = M_PI_F - r;
+  r = as_int(x) < 0 ? rest : r;
+  r = isnan(x) | isnan(y) ? NAN : r;
+  return __gen_ocl_internal_copysign(r, y);
 }
 
 OVERLOADABLE float __gen_ocl_internal_atan2pi(float y, float x) {
@@ -1296,129 +902,30 @@ OVERLOADABLE float __gen_ocl_internal_rint(float x) {
   return __gen_ocl_rnde(x);
 }
 
+/* 2^h * (1 + t). The argument of an exponential function rounded to h has the error t, the result needs it.
+ * h is at most the last number with a finite result, more makes t large. */
+#define __GEN_OCL_EXP2_MAX 0x1.fffffep+6f
+INLINE float __gen_ocl_exp2_sum(float h, float t) {
+  float y = native_exp2(h), sum = mad(y, t, y);
+  return h > -128.0f ? sum : y;
+}
+
+/* x - h * log(2) */
+INLINE float __gen_ocl_exp_rest(float h, float x) {
+  return mad(h, 0x1.05c610p-29f, mad(h, -0x1.62e430p-1f, x));
+}
+
 OVERLOADABLE float __gen_ocl_internal_exp(float x) {
-  float o_threshold = 8.8721679688e+01,  /* 0x42b17180 */
-  u_threshold = -1.0397208405e+02,  /* 0xc2cff1b5 */
-  twom100 = 7.8886090522e-31, 	 /* 2**-100=0x0d800000 */
-  ivln2	 =	1.4426950216e+00, /* 0x3fb8aa3b =1/ln2 */
-  one = 1.0,
-  huge = 1.0e+30,
-  P1 = 1.6666667163e-01, /* 0x3e2aaaab */
-  P2 = -2.7777778450e-03; /* 0xbb360b61 */
-  float y,hi=0.0,lo=0.0,c,t;
-  int k=0,xsb;
-  unsigned hx;
-  float ln2HI_0 = 6.9313812256e-01;	/* 0x3f317180 */
-  float ln2HI_1 = -6.9313812256e-01;	/* 0xbf317180 */
-  float ln2LO_0 = 9.0580006145e-06;  	/* 0x3717f7d1 */
-  float ln2LO_1 = -9.0580006145e-06; /* 0xb717f7d1 */
-  float half_0 = 0.5;
-  float half_1 =	-0.5;
-
-  GEN_OCL_GET_FLOAT_WORD(hx,x);
-  xsb = (hx>>31)&1;		/* sign bit of x */
-  hx &= 0x7fffffff;		/* high word of |x| */
-
-  /* filter out non-finite argument */
-  if(hx >= 0x42b17218) {			/* if |x|>=88.721... */
-    if(hx>0x7f800000)
-      return x+x;			/* NaN */
-    if(hx==0x7f800000)
-      return (xsb==0)? x:0.0; 	/* exp(+-inf)={inf,0} */
-    if(x > o_threshold) return huge*huge; /* overflow */
-    if(x < u_threshold) return twom100*twom100; /* underflow */
-  }
-  /* argument reduction */
-  if(hx > 0x3eb17218) {		/* if  |x| > 0.5 ln2 */
-    if(hx < 0x3F851592) {	/* and |x| < 1.5 ln2 */
-      hi = x-(xsb ==1 ? ln2HI_1 : ln2HI_0); lo= xsb == 1? ln2LO_1 : ln2LO_0; k = 1-xsb-xsb;
-    } else {
-      float tmp = xsb == 1 ? half_1 : half_0;
-      k  = ivln2*x+tmp;
-      t  = k;
-      hi = x - t*ln2HI_0;	/* t*ln2HI is exact here */
-      lo = t*ln2LO_0;
-    }
-    x  = hi - lo;
-  }
-  else if(hx < 0x31800000)  { /* when |x|<2**-28 */
-    if(huge+x>one) return one+x;/* trigger inexact */
-  }
-  else k = 0;
-
-  /* x is now in primary range */
-  t  = x*x;
-  c  = x - t*(P1+t*P2);
-  if(k==0)
-    return one-((x*c)/(c-(float)2.0)-x);
-  else
-    y = one-((lo-(x*c)/((float)2.0-c))-hi);
-  if(k >= -125) {
-    unsigned hy;
-    GEN_OCL_GET_FLOAT_WORD(hy,y);
-    GEN_OCL_SET_FLOAT_WORD(y,hy+(k<<23));	/* add k to y's exponent */
-    return y;
-  } else {
-    unsigned hy;
-    GEN_OCL_GET_FLOAT_WORD(hy,y);
-    GEN_OCL_SET_FLOAT_WORD(y,hy+((k+100)<<23)); /* add k to y's exponent */
-    return y*twom100;
-  }
+  float h = min(x * M_LOG2E_F, __GEN_OCL_EXP2_MAX);
+  return __gen_ocl_exp2_sum(h, __gen_ocl_exp_rest(h, x));
 }
 
-OVERLOADABLE float __gen_ocl_internal_simple_exp(float x) {
-  float o_threshold = 8.8721679688e+01, /* 0x42b17180 */
-      u_threshold = -1.0397208405e+02,  /* 0xc2cff1b5 */
-      twom100 = 7.8886090522e-31,       /* 2**-100=0x0d800000 */
-      ivln2 = 1.4426950216e+00,         /* 0x3fb8aa3b =1/ln2 */
-      one = 1.0, P1 = 1.6666667163e-01, /* 0x3e2aaaab */
-      P2 = -2.7777778450e-03;           /* 0xbb360b61 */
-  float y, hi = 0.0, lo = 0.0, c, t;
-  int k = 0;
-  unsigned hx;
-  float ln2HI_0 = 6.9313812256e-01;  /* 0x3f317180 */
-  float ln2HI_1 = -6.9313812256e-01; /* 0xbf317180 */
-  float ln2LO_0 = 9.0580006145e-06;  /* 0x3717f7d1 */
-  float ln2LO_1 = -9.0580006145e-06; /* 0xb717f7d1 */
-  float half_0 = 0.5;
-  float half_1 = -0.5;
-  float retVal = -1.0f;
-  hx = as_uint(fabs(x));
-
-  /* filter out non-finite argument */
-  /* if |x|>=88.721... */
-  if (hx >= 0x42b17218) {
-    float tmp = (x > 0) ? x : 0.0;
-    retVal = (x > 0) ? INFINITY : retVal; /* overflow */
-    retVal = (hx > 0x7f800000) ? NAN : retVal;
-    retVal = (hx == 0x7f800000) ? tmp : retVal;
-    retVal = (x < u_threshold) ? 0.0 : retVal; /* underflow */
-
-    if (retVal != -1.0f)
-      return retVal;
-  }
-
-  /* argument reduction */
-  float tmp = (x < 0) ? half_1 : half_0;
-  k = mad(ivln2, x, tmp);
-  t = k;
-  hi = mad(t, -ln2HI_0, x); /* t*ln2HI is exact here */
-  lo = t * ln2LO_0;
-  x = hi - lo;
-
-  /* x is now in primary range */
-  t = x * x;
-  c = mad(t, mad(t, -P2, -P1), x);
-  y = one - ((lo + (x * c) / (c - 2.0f)) - hi);
-
-  unsigned hy;
-  GEN_OCL_GET_FLOAT_WORD(hy, y);
-
-  float factor = (k >= -125) ? 1.0f : twom100;
-  k = (k >= -125) ? k : k + 100;
-  GEN_OCL_SET_FLOAT_WORD(y, hy + (k << 23)); /* add k to y's exponent */
-  return y * factor;
+/* exp(x) / 2 for x >= 0 */
+INLINE float __gen_ocl_half_exp(float x) {
+  float h = min(x * M_LOG2E_F, 0x1.01fffep+7f), y = native_exp2(h - 1.0f);
+  return mad(y, __gen_ocl_exp_rest(h, x), y);
 }
+
 
 /* erf,erfc from glibc s_erff.c -- float version of s_erf.c.
  * Conversion to float by Ian Lance Taylor, Cygnus Support, ian@cygnus.com.
@@ -1435,646 +942,156 @@ OVERLOADABLE float __gen_ocl_internal_simple_exp(float x) {
  * ====================================================
  */
 
+/* erf(|x|) with the sign of x */
+INLINE float __gen_ocl_erf(float x) {
+  float a = __gen_ocl_fabs(x), z = a * a;
+  float p = mad(-0x1.274192p-11f, z, 0x1.42477cp-8f);
+  p = mad(p, z, -0x1.b5a386p-6f);
+  p = mad(p, z, 0x1.ce0948p-4f);
+  p = mad(p, z, -0x1.812676p-2f);
+  p = mad(p, z, 0x1.06eba2p-3f);
+  p = mad(p, a, a);
+  /* 1 - exp(-t * q(t)), from 4 on the result is 1 */
+  float t = a > 4.0f ? 4.0f : a, q = mad(-0x1.be7a86p-13f, t, 0x1.a43538p-9f);
+  q = mad(q, t, -0x1.768d2cp-6f);
+  q = mad(q, t, 0x1.aef6f2p-4f);
+  q = mad(q, t, 0x1.45817ap-1f);
+  q = mad(q, t, 0x1.20e5a0p+0f);
+  q = 1.0f - native_exp2(q * t * -M_LOG2E_F);
+  return __gen_ocl_internal_copysign(a < 1.0f ? p : q, x);
+}
+
 INLINE_OVERLOADABLE float __gen_ocl_internal_erf(float x) {
-/*...*/
-const float
-tiny = 1.0e-30,
-half_val=  5.0000000000e-01, /* 0x3F000000 */
-one =  1.0000000000e+00, /* 0x3F800000 */
-two =  2.0000000000e+00, /* 0x40000000 */
-	/* c = (subfloat)0.84506291151 */
-erx =  8.4506291151e-01, /* 0x3f58560b */
-/*
- * Coefficients for approximation to  erf on [0,0.84375]
- */
-efx =  1.2837916613e-01, /* 0x3e0375d4 */
-efx8=  1.0270333290e+00, /* 0x3f8375d4 */
-pp0  =  1.2837916613e-01, /* 0x3e0375d4 */
-pp1  = -3.2504209876e-01, /* 0xbea66beb */
-pp2  = -2.8481749818e-02, /* 0xbce9528f */
-pp3  = -5.7702702470e-03, /* 0xbbbd1489 */
-pp4  = -2.3763017452e-05, /* 0xb7c756b1 */
-qq1  =  3.9791721106e-01, /* 0x3ecbbbce */
-qq2  =  6.5022252500e-02, /* 0x3d852a63 */
-qq3  =  5.0813062117e-03, /* 0x3ba68116 */
-qq4  =  1.3249473704e-04, /* 0x390aee49 */
-qq5  = -3.9602282413e-06, /* 0xb684e21a */
-/*
- * Coefficients for approximation to  erf  in [0.84375,1.25]
- */
-pa0  = -2.3621185683e-03, /* 0xbb1acdc6 */
-pa1  =  4.1485610604e-01, /* 0x3ed46805 */
-pa2  = -3.7220788002e-01, /* 0xbebe9208 */
-pa3  =  3.1834661961e-01, /* 0x3ea2fe54 */
-pa4  = -1.1089469492e-01, /* 0xbde31cc2 */
-pa5  =  3.5478305072e-02, /* 0x3d1151b3 */
-pa6  = -2.1663755178e-03, /* 0xbb0df9c0 */
-qa1  =  1.0642088205e-01, /* 0x3dd9f331 */
-qa2  =  5.4039794207e-01, /* 0x3f0a5785 */
-qa3  =  7.1828655899e-02, /* 0x3d931ae7 */
-qa4  =  1.2617121637e-01, /* 0x3e013307 */
-qa5  =  1.3637083583e-02, /* 0x3c5f6e13 */
-qa6  =  1.1984500103e-02, /* 0x3c445aa3 */
- /*
- * Coefficients for approximation to  erfc in [1.25,1/0.35]
- */ra0  = -9.8649440333e-03, /* 0xbc21a093 */
-ra1  = -6.9385856390e-01, /* 0xbf31a0b7 */
-ra2  = -1.0558626175e+01, /* 0xc128f022 */
-ra3  = -6.2375331879e+01, /* 0xc2798057 */
-ra4  = -1.6239666748e+02, /* 0xc322658c */
-ra5  = -1.8460508728e+02, /* 0xc3389ae7 */
-ra6  = -8.1287437439e+01, /* 0xc2a2932b */
-ra7  = -9.8143291473e+00, /* 0xc11d077e */
-sa1  =  1.9651271820e+01, /* 0x419d35ce */
-sa2  =  1.3765776062e+02, /* 0x4309a863 */
-sa3  =  4.3456588745e+02, /* 0x43d9486f */
-sa4  =  6.4538726807e+02, /* 0x442158c9 */
-sa5  =  4.2900814819e+02, /* 0x43d6810b */
-sa6  =  1.0863500214e+02, /* 0x42d9451f */
-sa7  =  6.5702495575e+00, /* 0x40d23f7c */
-sa8  = -6.0424413532e-02, /* 0xbd777f97 */
-/*
- * Coefficients for approximation to  erfc in [1/.35,28]
- */
-rb0  = -9.8649431020e-03, /* 0xbc21a092 */
-rb1  = -7.9928326607e-01, /* 0xbf4c9dd4 */
-rb2  = -1.7757955551e+01, /* 0xc18e104b */
-rb3  = -1.6063638306e+02, /* 0xc320a2ea */
-rb4  = -6.3756646729e+02, /* 0xc41f6441 */
-rb5  = -1.0250950928e+03, /* 0xc480230b */
-rb6  = -4.8351919556e+02, /* 0xc3f1c275 */
-sb1  =  3.0338060379e+01, /* 0x41f2b459 */
-sb2  =  3.2579251099e+02, /* 0x43a2e571 */
-sb3  =  1.5367296143e+03, /* 0x44c01759 */
-sb4  =  3.1998581543e+03, /* 0x4547fdbb */
-sb5  =  2.5530502930e+03, /* 0x451f90ce */
-sb6  =  4.7452853394e+02, /* 0x43ed43a7 */
-sb7  = -2.2440952301e+01; /* 0xc1b38712 */
-
-	int hx,ix,i;
-	float R,S,P,Q,s,y,z,r;
-	GEN_OCL_GET_FLOAT_WORD(hx,x);
-	ix = hx&0x7fffffff;
-	if(ix>=0x7f800000) {		/* erf(nan)=nan */
-	    i = ((unsigned int)hx>>31)<<1;
-	    return (float)(1-i)+one/x;	/* erf(+-inf)=+-1 */
-	}
-
-	if(ix < 0x3f580000) {		/* |x|<0.84375 */
-	    if(ix < 0x31800000) { 	/* |x|<2**-28 */
-	        if (ix < 0x04000000)
-		    /*avoid underflow */
-		    return (float)0.125*((float)8.0*x+efx8*x);
-		return x + efx*x;
-	    }
-	    z = x*x;
-	    r = mad(z, mad(z, mad(z, mad(z, pp4, pp3), pp2), pp1), pp0);
-	    s = mad(z, mad(z, mad(z, mad(z, mad(z, qq5,qq4), qq3), qq2), qq1), one);
-	    y = r / s;
-	    return mad(x, y, x);
-	}
-	if(ix < 0x3fa00000) {		/* 0.84375 <= |x| < 1.25 */
-	    s = __gen_ocl_internal_fabs(x)-one;
-	    P = mad(s, mad(s, mad(s, mad(s, mad(s, mad(s, pa6, pa5), pa4), pa3), pa2), pa1), pa0);
-	    Q = mad(s, mad(s, mad(s, mad(s, mad(s, mad(s, qa6, qa5), qa4), qa3), qa2), qa1), one);
-	    if(hx>=0) return erx + P/Q; else return -erx - P/Q;
-	}
-	if (ix >= 0x40c00000) {		/* inf>|x|>=6 */
-	    if(hx>=0) return one-tiny; else return tiny-one;
-	}
-	x = __gen_ocl_internal_fabs(x);
-    s = one/(x*x);
-	if(ix< 0x4036DB6E) {	/* |x| < 1/0.35 */
-	    R = mad(s, mad(s, mad(s, mad(s, mad(s, mad(s, mad(s,
-	    		ra7, ra6), ra5), ra4), ra3), ra2), ra1), ra0);
-	    S = mad(s, mad(s, mad(s, mad(s, mad(s, mad(s, mad(s, mad(s,
-	    		sa8, sa7), sa6), sa5), sa4), sa3), sa2), sa1), one);
-	} else {	/* |x| >= 1/0.35 */
-	    R = mad(s, mad(s, mad(s, mad(s, mad(s, mad(s,
-	    		rb6, rb5), rb4), rb3), rb2), rb1), rb0);
-	    S = mad(s, mad(s, mad(s, mad(s, mad(s, mad(s, mad(s,
-	    		sb7, sb6), sb5), sb4), sb3), sb2), sb1), one);
-	}
-	GEN_OCL_GET_FLOAT_WORD(ix,x);
-	GEN_OCL_SET_FLOAT_WORD(z,ix&0xfffff000);
-	r  =  __gen_ocl_internal_exp(-z*z-(float)0.5625)*__gen_ocl_internal_exp((z-x)*(z+x)+R/S);
-	if(hx>=0) return one-r/x; else return  r/x-one;
+  return __gen_ocl_erf(x);
 }
 INLINE_OVERLOADABLE float __gen_ocl_internal_erfc(float x) {
-/*...*/
-const float
-tiny = 1.0e-30,
-half_val=  5.0000000000e-01, /* 0x3F000000 */
-one =  1.0000000000e+00, /* 0x3F800000 */
-two =  2.0000000000e+00, /* 0x40000000 */
-	/* c = (subfloat)0.84506291151 */
-erx =  8.4506291151e-01, /* 0x3f58560b */
-/*
- * Coefficients for approximation to  erf on [0,0.84375]
- */
-efx =  1.2837916613e-01, /* 0x3e0375d4 */
-efx8=  1.0270333290e+00, /* 0x3f8375d4 */
-pp0  =  1.2837916613e-01, /* 0x3e0375d4 */
-pp1  = -3.2504209876e-01, /* 0xbea66beb */
-pp2  = -2.8481749818e-02, /* 0xbce9528f */
-pp3  = -5.7702702470e-03, /* 0xbbbd1489 */
-pp4  = -2.3763017452e-05, /* 0xb7c756b1 */
-qq1  =  3.9791721106e-01, /* 0x3ecbbbce */
-qq2  =  6.5022252500e-02, /* 0x3d852a63 */
-qq3  =  5.0813062117e-03, /* 0x3ba68116 */
-qq4  =  1.3249473704e-04, /* 0x390aee49 */
-qq5  = -3.9602282413e-06, /* 0xb684e21a */
-/*
- * Coefficients for approximation to  erf  in [0.84375,1.25]
- */
-pa0  = -2.3621185683e-03, /* 0xbb1acdc6 */
-pa1  =  4.1485610604e-01, /* 0x3ed46805 */
-pa2  = -3.7220788002e-01, /* 0xbebe9208 */
-pa3  =  3.1834661961e-01, /* 0x3ea2fe54 */
-pa4  = -1.1089469492e-01, /* 0xbde31cc2 */
-pa5  =  3.5478305072e-02, /* 0x3d1151b3 */
-pa6  = -2.1663755178e-03, /* 0xbb0df9c0 */
-qa1  =  1.0642088205e-01, /* 0x3dd9f331 */
-qa2  =  5.4039794207e-01, /* 0x3f0a5785 */
-qa3  =  7.1828655899e-02, /* 0x3d931ae7 */
-qa4  =  1.2617121637e-01, /* 0x3e013307 */
-qa5  =  1.3637083583e-02, /* 0x3c5f6e13 */
-qa6  =  1.1984500103e-02, /* 0x3c445aa3 */
- /*
- * Coefficients for approximation to  erfc in [1.25,1/0.35]
- */ra0  = -9.8649440333e-03, /* 0xbc21a093 */
-ra1  = -6.9385856390e-01, /* 0xbf31a0b7 */
-ra2  = -1.0558626175e+01, /* 0xc128f022 */
-ra3  = -6.2375331879e+01, /* 0xc2798057 */
-ra4  = -1.6239666748e+02, /* 0xc322658c */
-ra5  = -1.8460508728e+02, /* 0xc3389ae7 */
-ra6  = -8.1287437439e+01, /* 0xc2a2932b */
-ra7  = -9.8143291473e+00, /* 0xc11d077e */
-sa1  =  1.9651271820e+01, /* 0x419d35ce */
-sa2  =  1.3765776062e+02, /* 0x4309a863 */
-sa3  =  4.3456588745e+02, /* 0x43d9486f */
-sa4  =  6.4538726807e+02, /* 0x442158c9 */
-sa5  =  4.2900814819e+02, /* 0x43d6810b */
-sa6  =  1.0863500214e+02, /* 0x42d9451f */
-sa7  =  6.5702495575e+00, /* 0x40d23f7c */
-sa8  = -6.0424413532e-02, /* 0xbd777f97 */
-/*
- * Coefficients for approximation to  erfc in [1/.35,28]
- */
-rb0  = -9.8649431020e-03, /* 0xbc21a092 */
-rb1  = -7.9928326607e-01, /* 0xbf4c9dd4 */
-rb2  = -1.7757955551e+01, /* 0xc18e104b */
-rb3  = -1.6063638306e+02, /* 0xc320a2ea */
-rb4  = -6.3756646729e+02, /* 0xc41f6441 */
-rb5  = -1.0250950928e+03, /* 0xc480230b */
-rb6  = -4.8351919556e+02, /* 0xc3f1c275 */
-sb1  =  3.0338060379e+01, /* 0x41f2b459 */
-sb2  =  3.2579251099e+02, /* 0x43a2e571 */
-sb3  =  1.5367296143e+03, /* 0x44c01759 */
-sb4  =  3.1998581543e+03, /* 0x4547fdbb */
-sb5  =  2.5530502930e+03, /* 0x451f90ce */
-sb6  =  4.7452853394e+02, /* 0x43ed43a7 */
-sb7  = -2.2440952301e+01; /* 0xc1b38712 */
-	int hx,ix;
-	float R,S,P,Q,s,y,z,r;
-	GEN_OCL_GET_FLOAT_WORD(hx,x);
-	ix = hx&0x7fffffff;
-	if(ix>=0x7f800000) {			/* erfc(nan)=nan */
-						/* erfc(+-inf)=0,2 */
-	    return (float)(((unsigned int)hx>>31)<<1)+one/x;
-	}
-
-	if(ix < 0x3f580000) {		/* |x|<0.84375 */
-	    if(ix < 0x23800000)  	/* |x|<2**-56 */
-		return one-x;
-	    z = x*x;
-	    r = mad(z, mad(z, mad(z, mad(z, pp4, pp3), pp2), pp1), pp0);
-	    s = mad(z, mad(z, mad(z, mad(z, mad(z, qq5, qq4), qq3), qq2), qq1), one);
-	    y = r/s;
-	    if(hx < 0x3e800000) {  	/* x<1/4 */
-		return one-(x+x*y);
-	    } else {
-		r = x*y;
-		r += (x-half_val);
-	        return half_val - r ;
-	    }
-	}
-	if(ix < 0x3fa00000) {		/* 0.84375 <= |x| < 1.25 */
-	    s = __gen_ocl_internal_fabs(x)-one;
-	    P = mad(s, mad(s, mad(s, mad(s, mad(s, mad(s, pa6, pa5), pa4), pa3), pa2), pa1), pa0);
-	    Q = mad(s, mad(s, mad(s, mad(s, mad(s, mad(s, qa6, qa5), qa4), qa3), qa2), qa1), one);
-	    if(hx>=0) {
-	        z  = one-erx; return z - P/Q;
-	    } else {
-		z = erx+P/Q; return one+z;
-	    }
-	}
-	if (ix < 0x41e00000) {		/* |x|<28 */
-	    x = __gen_ocl_internal_fabs(x);
-        s = one/(x*x);
-	    if(ix< 0x4036DB6D) {	/* |x| < 1/.35 ~ 2.857143*/
-		    R = mad(s, mad(s, mad(s, mad(s, mad(s, mad(s, mad(s,
-		    		ra7, ra6), ra5), ra4), ra3), ra2), ra1), ra0);
-		    S = mad(s, mad(s, mad(s, mad(s, mad(s, mad(s, mad(s, mad(s,
-		    		sa8, sa7), sa6), sa5), sa4), sa3), sa2), sa1), one);
-	    } else {			/* |x| >= 1/.35 ~ 2.857143 */
-		if(hx<0&&ix>=0x40c00000) return two-tiny;/* x < -6 */
-		    R = mad(s, mad(s, mad(s, mad(s, mad(s, mad(s,
-		    		rb6, rb5), rb4), rb3), rb2), rb1), rb0);
-		    S = mad(s, mad(s, mad(s, mad(s, mad(s, mad(s, mad(s,
-		    		sb7, sb6), sb5), sb4), sb3), sb2), sb1), one);
-	    }
-	    GEN_OCL_GET_FLOAT_WORD(ix,x);
-	    GEN_OCL_SET_FLOAT_WORD(z,ix&0xffffe000);
-	    r  =  __gen_ocl_internal_exp(-z*z-(float)0.5625)*
-			__gen_ocl_internal_exp((z-x)*(z+x)+R/S);
-	    if(hx>0) {
-		float ret = r/x;
-		return ret;
-	    } else
-		return two-r/x;
-	} else {
-	    if(hx>0) {
-		return tiny*tiny;
-	    } else
-		return two-tiny;
-	}
+  float near = 1.0f - __gen_ocl_erf(x);
+  /* exp(-a^2) * u * p(u), u = 1 / (1 + a / 2) */
+  float a = x > 10.5f ? 10.5f : x, z = a * a, h = z * -M_LOG2E_F;
+  float y = native_exp2(h);
+  y = mad(y, __gen_ocl_exp_rest(h, -z) - mad(a, a, -z), y);
+  float u = __gen_ocl_rcp(mad(0.5f, a, 1.0f)), p = mad(-0x1.f7eebap-5f, u, 0x1.3084e8p-2f);
+  p = mad(p, u, -0x1.0722b4p-1f);
+  p = mad(p, u, 0x1.3b0540p-2f);
+  p = mad(p, u, -0x1.768446p-5f);
+  p = mad(p, u, 0x1.ae3d3cp-3f);
+  p = mad(p, u, 0x1.ee7138p-3f);
+  p = mad(p, u, 0x1.215c72p-2f);
+  p = mad(p, u, 0x1.20d898p-2f);
+  float far = p * u * y;
+  return x < 0.5f ? near : far;
 }
 
-OVERLOADABLE float __gen_ocl_internal_fmod (float x, float y) {
-  //return x-y*__gen_ocl_rndz(x/y);
-  float one = 1.0;
-  float Zero[2];
-  int n,hx,hy,hz,ix,iy,sx,i;
-  Zero[0] = 0.0;
-  Zero[1] = -0.0;
-  GEN_OCL_GET_FLOAT_WORD(hx,x);
-  GEN_OCL_GET_FLOAT_WORD(hy,y);
-  sx = hx&0x80000000;		/* sign of x */
-  hx ^=sx;		/* |x| */
-  hy &= 0x7fffffff;	/* |y| */
-  /* purge off exception values */
-  if(hy==0||(hx>=0x7f800000)||		/* y=0,or x not finite */
-  (hy>0x7f800000))			/* or y is NaN */
-    return (x*y)/(x*y);
-  if(hx<hy) return x;			/* |x|<|y| return x */
-  if(hx==hy)
-    return Zero[(unsigned)sx>>31];	/* |x|=|y| return x*0*/
+/* |x| - n * |y| with the nearest n, in units of the power of 2 in y. ix and iy are the bits of |x| >= |y| / 4 and |y|,
+ * normal numbers. Each step is exact and finds 20 bits of n, *quotient gets the last 32. */
+INLINE float __gen_ocl_rem_loop(int ix, int iy, int *quotient) {
+  int e = (ix >> 23) - (iy >> 23), n = 0;
+  float m = as_float((iy & 0x7fffff) | 0x3f800000), r = as_float((ix & 0x7fffff) | 0x3f800000);
+  float inverse = __gen_ocl_rcp(m);
+  do {
+    int k = min(e, 20);
+    r *= as_float((k + 127) << 23);
+    float q = __gen_ocl_rnde(r * inverse);
+    r = mad(-q, m, r);
+    n = (n << (k & 31)) + (int)q;
+    e -= k;
+  } while (e > 0);
+  *quotient = n;
+  return r;
+}
 
-  /* determine ix = ilogb(x) */
-  if(hx<0x00800000) {	/* subnormal x */
-    for (ix = -126,i=(hx<<8); i>0; i<<=1) ix -=1;
-  } else ix = (hx>>23)-127;
+INLINE bool __gen_ocl_rem_defined(int ix, int iy) {
+  return (ix < 0x7f800000) & (iy >= 0x00800000) & (iy <= 0x7f800000);
+}
 
-  /* determine iy = ilogb(y) */
-  if(hy<0x00800000) {	/* subnormal y */
-    for (iy = -126,i=(hy<<8); i>=0; i<<=1) iy -=1;
-  } else iy = (hy>>23)-127;
+OVERLOADABLE float __gen_ocl_internal_fmod(float x, float y) {
+  int ix = as_int(__gen_ocl_fabs(x)), iy = as_int(__gen_ocl_fabs(y)), n;
+  bool defined = __gen_ocl_rem_defined(ix, iy);
+  float r = x;
+  if (defined & (ix >= iy)) {
+    r = __gen_ocl_rem_loop(ix, iy, &n);
+    float up = r + as_float((iy & 0x7fffff) | 0x3f800000);
+    r = r < 0.0f ? up : r;
+    r = __gen_ocl_internal_copysign(r * as_float(iy & 0x7f800000), x);
+  }
+  return defined ? r : NAN;
+}
 
-  /* set up {hx,lx}, {hy,ly} and align y to x */
-  if(ix >= -126)
-    hx = 0x00800000|(0x007fffff&hx);
-  else {		/* subnormal x, shift x to normal */
-    n = -126-ix;
-    hx = hx<<n;
+float __gen_ocl_remquo(float x, float y, private int *quotient) {
+  int ix = as_int(__gen_ocl_fabs(x)), iy = as_int(__gen_ocl_fabs(y)), n = 0;
+  bool defined = __gen_ocl_rem_defined(ix, iy);
+  float r = ix < 0x00800000 ? __gen_ocl_internal_copysign(0.0f, x) : x; /* no subnormal numbers */
+  if (defined & (ix >= max(iy - 0x00800000, 0x00800000)) & (iy < 0x7f800000)) {
+    r = __gen_ocl_rem_loop(ix, iy, &n);
+    float m = as_float((iy & 0x7fffff) | 0x3f800000), twice = 2.0f * __gen_ocl_fabs(r);
+    float other = r - __gen_ocl_internal_copysign(m, r);
+    /* a tie goes to the even quotient */
+    bool wrong = (twice > m) | ((twice == m) & (n & 1));
+    n += wrong ? (r < 0.0f ? -1 : 1) : 0;
+    r = (wrong ? other : r) * as_float(iy & 0x7f800000);
+    r = r == 0.0f ? 0.0f : r;
+    r = as_float(as_uint(r) ^ (as_uint(x) & 0x80000000u));
   }
-  if(iy >= -126)
-    hy = 0x00800000|(0x007fffff&hy);
-  else {		/* subnormal y, shift y to normal */
-    n = -126-iy;
-    hy = hy<<n;
-  }
-  /* fix point fmod */
-  n = ix - iy;
-  while(n--) {
-    hz=hx-hy;
-    if(hz<0){hx = hx+hx;}
-    else {
-      if(hz==0)		/* return sign(x)*0 */
-        return Zero[(unsigned)sx>>31];
-      hx = hz+hz;
-    }
-  }
-  hz=hx-hy;
-  if(hz>=0) {hx=hz;}
-
-    /* convert back to floating value and restore the sign */
-  if(hx==0)			/* return sign(x)*0 */
-    return Zero[(unsigned)sx>>31];
-  while(hx<0x00800000) {		/* normalize x */
-    hx = hx+hx;
-    iy -= 1;
-  }
-  if(iy>= -126) {		/* normalize output */
-    hx = ((hx-0x00800000)|((iy+127)<<23));
-	GEN_OCL_SET_FLOAT_WORD(x,hx|sx);
-   } else {		/* subnormal output */
-     n = -126 - iy;
-     hx >>= n;
-     GEN_OCL_SET_FLOAT_WORD(x,hx|sx);
-     x *= one;		/* create necessary signal */
-  }
-  return x;		/* exact output */
+  n = defined ? n & 0x7f : 0;
+  *quotient = (as_int(x) ^ as_int(y)) < 0 ? -n : n;
+  return defined ? r : NAN;
 }
 
 OVERLOADABLE float __gen_ocl_internal_expm1(float x) {
-  //return __gen_ocl_pow(M_E_F, x) - 1;
-  float	Q1 = -3.3333335072e-02, /* 0xbd088889 */
-  ln2_hi = 6.9313812256e-01,	/* 0x3f317180 */
-  ln2_lo = 9.0580006145e-06,	/* 0x3717f7d1 */
-  Q2 = 1.5873016091e-03, /* 0x3ad00d01 */
-  huge = 1.0e30,
-  tiny = 1.0e-30,
-  ivln2 = 1.4426950216e+00, /* 0x3fb8aa3b =1/ln2 */
-  one	=  1.0,
-  o_threshold=  8.8721679688e+01;  /* 0x42b17180 */
-  float y,hi,lo,c,t,e,hxs,hfx,r1;
-  int k,xsb;
-  int hx;
-  GEN_OCL_GET_FLOAT_WORD(hx,x);
-  xsb = hx&0x80000000;
-  /* sign bit of x */
-  //if(xsb==0)
-  //y=x;
-  //else
-  //y= -x; /* y = |x| */
-  y = __gen_ocl_internal_fabs(x);
-  hx &= 0x7fffffff;		/* high word of |x| */
-  /* filter out huge and non-finite argument */
-  if(hx >= 0x4195b844) {			/* if |x|>=27*ln2 */
-    if(hx >= 0x42b17218) {		/* if |x|>=88.721... */
-      if(hx>0x7f800000)
-        return x+x; 	 /* NaN */
-      if(hx==0x7f800000)
-        return (xsb==0)? x:-1.0;/* exp(+-inf)={inf,-1} */
-      if(x > o_threshold)
-        return huge*huge; /* overflow */
-    }
-    if(xsb!=0) { /* x < -27*ln2, return -1.0 with inexact */
-      if(x+tiny<(float)0.0)	/* raise inexact */
-        return tiny-one;	/* return -1 */
-    }
-  }
-  /* argument reduction */
-  if(hx > 0x3eb17218) {/* if  |x| > 0.5 ln2 */
-    if(hx < 0x3F851592) {/* and |x| < 1.5 ln2 */
-      if(xsb==0){
-        hi = x - ln2_hi; lo = ln2_lo;  k =  1;
-      }	else {
-        hi = x + ln2_hi; lo = -ln2_lo;  k = -1;
-      }
-    } else {
-      k  = ivln2*x+((xsb==0)?(float)0.5:(float)-0.5);
-      t  = k;
-      hi = x - t*ln2_hi;/* t*ln2_hi is exact here */
-      lo = t*ln2_lo;
-    }
-    x  = hi - lo;
-    c  = (hi-x)-lo;
-  } else if(hx < 0x33000000) {	/* when |x|<2**-25, return x */
-    //t = huge+x; /* return x with inexact flags when x!=0 */
-    //return x - (t-(huge+x));
-    return x;
-  } else k = 0;
-  /* x is now in primary range */
-  hfx = (float)0.5*x;
-  hxs = x*hfx;
-  r1 = one+hxs*(Q1+hxs*Q2);
-  t = (float)3.0-r1*hfx;
-  e = hxs*((r1-t)/((float)6.0 - x*t));
-  if(k==0)
-    return x - (x*e-hxs);		/* c is 0 */
-  else{
-    e = (x*(e-c)-c);
-    e -= hxs;
-    if(k== -1)return (float)0.5*(x-e)-(float)0.5;
-    if(k==1){
-      if(x < (float)-0.25)
-        return -(float)2.0*(e-(x+(float)0.5));
-      else
-        return  (one+(float)2.0*(x-e));
-    }
-    if (k <= -2 || k>56) {	 /* suffice to return exp(x)-1 */
-      int i;
-      y = one-(e-x);
-      GEN_OCL_GET_FLOAT_WORD(i,y);
-      GEN_OCL_SET_FLOAT_WORD(y,i+(k<<23));	/* add k to y's exponent */
-      return y-one;
-    }
-    t = one;
-    if(k<23) {
-      int i;
-      GEN_OCL_SET_FLOAT_WORD(t,0x3f800000 - (0x1000000>>k)); /* t=1-2^-k */
-      y = t-(e-x);
-      GEN_OCL_GET_FLOAT_WORD(i,y);
-      GEN_OCL_SET_FLOAT_WORD(y,i+(k<<23));	/* add k to y's exponent */
-    } else {
-      int i;
-      GEN_OCL_SET_FLOAT_WORD(t,((0x7f-k)<<23));	/* 2^-k */
-      y = x-(e+t);
-      y += one;
-      GEN_OCL_GET_FLOAT_WORD(i,y);
-      GEN_OCL_SET_FLOAT_WORD(y,i+(k<<23));	/* add k to y's exponent */
-    }
-  }
-  return y;
+  float h = min(x * M_LOG2E_F, __GEN_OCL_EXP2_MAX), y = native_exp2(h);
+  float far = y - 1.0f, sum = mad(y, __gen_ocl_exp_rest(h, x), far);
+  far = h > -128.0f ? sum : far;
+  float p = mad(0x1.720ca8p-19f, x, 0x1.ac79ecp-16f);
+  p = mad(p, x, 0x1.a04cb6p-13f);
+  p = mad(p, x, 0x1.6beba0p-10f);
+  p = mad(p, x, 0x1.111052p-7f);
+  p = mad(p, x, 0x1.5555c2p-5f);
+  p = mad(p, x, 0x1.555558p-3f);
+  p = mad(p, x, 0x1.fffffep-2f);
+  p = mad(x * x, p, x);
+  return __gen_ocl_internal_copysign(__gen_ocl_fabs(x) < 1.1f ? p : far, x);
 }
 
 OVERLOADABLE float __gen_ocl_internal_acosh(float x) {
-  //return native_log(x + native_sqrt(x + 1) * native_sqrt(x - 1));
-  float one	= 1.0,
-  ln2	= 6.9314718246e-01;/* 0x3f317218 */
-  float t;
-  int hx;
-  GEN_OCL_GET_FLOAT_WORD(hx,x);
-  if(hx<0x3f800000) {	/* x < 1 */
-    return (x-x)/(x-x);
-  } else if(hx >=0x4d800000) {	/* x > 2**28 */
-    if(hx >=0x7f800000) {/* x is inf of NaN */
-      return x+x;
-    } else
-      return __gen_ocl_internal_log(x)+ln2;/* acosh(huge)=log(2x) */
-  } else if (hx==0x3f800000) {
-    return 0.0;			/* acosh(1) = 0 */
-  } else if (hx > 0x40000000) {	/* 2**28 > x > 2 */
-    t=x*x;
-    return __gen_ocl_internal_log((float)2.0*x-one/(x+__gen_ocl_sqrt(t-one)));
-  } else {			/* 1<x<2 */
-    t = x-one;
-    return log1p(t+__gen_ocl_sqrt((float)2.0*t+t*t));
-  }
+  float t = x - 1.0f;
+  float r = __gen_ocl_log1p_large(t + __gen_ocl_sqrt(t * (t + 2.0f)), x > 0x1p30f, x);
+  return x < 1.0f ? NAN : r;
 }
 
-OVERLOADABLE float __gen_ocl_internal_asinh(float x){
-  //return native_log(x + native_sqrt(x * x + 1));
-  float one =  1.0000000000e+00, /* 0x3F800000 */
-  ln2 =  6.9314718246e-01, /* 0x3f317218 */
-  huge=  1.0000000000e+30;
-  float w;
-  int hx,ix;
-  GEN_OCL_GET_FLOAT_WORD(hx,x);
-  ix = hx&0x7fffffff;
-  if(ix< 0x38000000) {	/* |x|<2**-14 */
-    if(huge+x>one) return x;	/* return x inexact except 0 */
-  }
-  if(ix>0x47000000) {/* |x| > 2**14 */
-    if(ix>=0x7f800000) return x+x;/* x is inf or NaN */
-    w = __gen_ocl_internal_log(__gen_ocl_internal_fabs(x))+ln2;
-  } else {
-    float xa = __gen_ocl_internal_fabs(x);
-    if (ix>0x40000000) {/* 2**14 > |x| > 2.0 */
-      w = __gen_ocl_internal_log(mad(xa, 2.0f, one / (__gen_ocl_sqrt(mad(xa, xa, one)) + xa)));
-    } else {		/* 2.0 > |x| > 2**-14 */
-      float t = xa*xa;
-      w =log1p(xa+t/(one+__gen_ocl_sqrt(one+t)));
-    }
-  }
-  return __gen_ocl_internal_copysign(w, x);
+OVERLOADABLE float __gen_ocl_internal_asinh(float x) {
+  /* asinh(a) = log(1 + a + a / (1/a + sqrt(1/a^2 + 1))) */
+  float a = __gen_ocl_fabs(x), i = __gen_ocl_rcp(a);
+  float z = mad(a, __gen_ocl_rcp(i + __gen_ocl_sqrt(mad(i, i, 1.0f))), a);
+  return __gen_ocl_internal_copysign(__gen_ocl_log1p_large(z, a > 0x1p30f, a), x);
 }
 
-OVERLOADABLE float __gen_ocl_internal_sinh(float x){
-  //return (1 - native_exp(-2 * x)) / (2 * native_exp(-x));
-  float one = 1.0,
-  shuge = 1.0e37;
-  float t,w,h;
-  int ix,jx;
-  GEN_OCL_GET_FLOAT_WORD(jx,x);
-  ix = jx&0x7fffffff;
-  /* x is INF or NaN */
-  if(ix>=0x7f800000) return x+x;
-  h = 0.5;
-  if (jx<0) h = -h;
-  /* |x| in [0,22], return sign(x)*0.5*(E+E/(E+1))) */
-  if (ix < 0x41b00000) {		/* |x|<22 */
-    if (ix<0x31800000)	/* |x|<2**-28 */
-      if(shuge+x>one) return x;/* sinh(tiny) = tiny with inexact */
-    t = __gen_ocl_internal_expm1(__gen_ocl_internal_fabs(x));
-    if(ix<0x3f800000) return h*((float)2.0*t-t*t/(t+one));
-      return h*(t+t/(t+one));
-  }
-  /* |x| in [22, log(maxdouble)] return 0.5*exp(|x|) */
-  if (ix < 0x42b17180)  return h*__gen_ocl_internal_exp(__gen_ocl_internal_fabs(x));
-  /* |x| in [log(maxdouble), overflowthresold] */
-  if (ix<=0x42b2d4fc) {
-    w = __gen_ocl_internal_exp((float)0.5*__gen_ocl_internal_fabs(x));
-    t = h*w;
-    return t*w;
-  }
-  /* |x| > overflowthresold, sinh(x) overflow */
-  return x*shuge;
+OVERLOADABLE float __gen_ocl_internal_sinh(float x) {
+  float a = __gen_ocl_fabs(x), z = x * x, e = __gen_ocl_half_exp(a);
+  float far = __gen_ocl_internal_copysign(mad(-0.25f, __gen_ocl_rcp(e), e), x);
+  float p = mad(0x1.ab3c60p-13f, z, 0x1.10f77cp-7f);
+  p = mad(p, z, 0x1.555598p-3f);
+  p = mad(x * z, p, x);
+  return a < 1.0f ? p : far;
 }
 
 OVERLOADABLE float __gen_ocl_internal_tanh(float x) {
-  //float y = native_exp(-2 * x);
-  //return (1 - y) / (1 + y);
-  float one=1.0, two=2.0, tiny = 1.0e-30;
-  float t,z;
-  int jx,ix;
-  GEN_OCL_GET_FLOAT_WORD(jx,x);
-  ix = jx&0x7fffffff;
-  /* x is INF or NaN */
-  if(ix>=0x7f800000) {
-    if (jx>=0)
-      return one/x+one; /* tanh(+-inf)=+-1 */
-    else
-      return one/x-one; /* tanh(NaN) = NaN */
-  }
-
-  if (ix < 0x41b00000) { /* |x|<22 */
-    if (ix == 0)
-      return x;		/* x == +-0 */
-    if (ix<0x24000000) 	/* |x|<2**-55 */
-      return x*(one+x);    	/* tanh(small) = small */
-    if (ix>=0x3f800000) {	/* |x|>=1  */
-      t = __gen_ocl_internal_expm1(two*__gen_ocl_internal_fabs(x));
-      z = one - two/(t+two);
-    } else {
-      t = __gen_ocl_internal_expm1(-two*__gen_ocl_internal_fabs(x));
-      z= -t/(t+two);
-    }
-  } else { /* |x| > 22, return +-1 */
-    z = one - tiny;		/* raised inexact flag */
-  }
-  return (jx>=0)? z: -z;
+  float a = __gen_ocl_fabs(x), z = x * x;
+  float far = mad(-2.0f, __gen_ocl_rcp(native_exp2(a * (2.0f * M_LOG2E_F)) + 1.0f), 1.0f);
+  float p = mad(0x1.0d503cp-6f, z, -0x1.af7ccep-5f);
+  p = mad(p, z, 0x1.10cef6p-3f);
+  p = mad(p, z, -0x1.555452p-2f);
+  p = mad(x * z, p, x);
+  return __gen_ocl_internal_copysign(a < 0.55f ? p : far, x);
 }
 
 OVERLOADABLE float __gen_ocl_internal_cosh(float x) {
-  //return (1 + native_exp(-2 * x)) / (2 * native_exp(-x));
-  float halF = 0.5,
-  huge = 1.0e+30,
-  tiny = 1.0e-30,
-  one = 1.0;
-  float t,w;
-  int ix;
-  GEN_OCL_GET_FLOAT_WORD(ix,x);
-  ix &= 0x7fffffff;
-  /* |x| in [0,22] */
-  if (ix < 0x41b00000) {
-    /* |x| in [0,0.5*ln2], return 1+expm1(|x|)^2/(2*exp(|x|)) */
-    if(ix<0x3eb17218) {
-      t = __gen_ocl_internal_expm1(__gen_ocl_fabs(x));
-      w = one+t;
-      if (ix<0x24000000) return w;	/* cosh(tiny) = 1 */
-      return one+(t*t)/(w+w);
-    }
-    /* |x| in [0.5*ln2,22], return (exp(|x|)+1/exp(|x|)/2; */
-    t = __gen_ocl_internal_exp(__gen_ocl_fabs(x));
-    return halF*t+halF/t;
-  }
-  /* |x| in [22, log(maxdouble)] return half*exp(|x|) */
-  if (ix < 0x42b17180)  return halF*__gen_ocl_internal_exp(__gen_ocl_fabs(x));
-  /* |x| in [log(maxdouble), overflowthresold] */
-  if (ix<=0x42b2d4fc) {
-    w = __gen_ocl_internal_exp(halF*__gen_ocl_fabs(x));
-    t = halF*w;
-    return t*w;
-  }
-  /* x is INF or NaN */
-  if(ix>=0x7f800000) return x*x;
-  /* |x| > overflowthresold, cosh(x) overflow */
-  return huge*huge;
+  float e = __gen_ocl_half_exp(__gen_ocl_fabs(x));
+  return mad(0.25f, __gen_ocl_rcp(e), e);
 }
 
-OVERLOADABLE float __gen_ocl_internal_remainder(float x, float p){
-  //return x-y*__gen_ocl_rnde(x/y);
-  float zero = 0.0;
-  int hx,hp;
-  unsigned sx;
-  float p_half;
-  GEN_OCL_GET_FLOAT_WORD(hx,x);
-  GEN_OCL_GET_FLOAT_WORD(hp,p);
-  sx = hx&0x80000000;
-  hp &= 0x7fffffff;
-  hx &= 0x7fffffff;
-  /* purge off exception values */
-  if(hp<0x00800000) return NAN;         /* p = 0 or flushed to 0 */
-  if((hx>=0x7f800000)||               /* x not finite */
-    ((hp>0x7f800000)))	               /* p is NaN */
-    return (x*p)/(x*p);
-  if (hp<=0x7effffff) x = __gen_ocl_internal_fmod(x,p+p); /* now x < 2p */
-  if ((hx-hp)==0) return zero*x;
-  if (hp<0x01000000) {
-    /* Halves of p are denormal and would be flushed: count in units of 2**-149. */
-    hx = as_int(x) & 0x7fffffff;
-    if (hx >= 0x01000000) hx = ((hx & 0x007fffff) | 0x00800000) << 1;
-    if (hx+hx>hp) {
-      hx -= hp;
-      if (hx+hx>=hp) hx -= hp;
-    }
-    if (hx < 0) { hx = -hx; sx ^= 0x80000000; }
-    return as_float(hx | sx);
-  } else {
-    x = __gen_ocl_fabs(x);
-    p = __gen_ocl_fabs(p);
-    p_half = (float)0.5*p;
-    if(x>p_half) {
-      x-=p;
-      if(x>=p_half) x -= p;
-    }
-  }
-  GEN_OCL_GET_FLOAT_WORD(hx,x);
-  GEN_OCL_SET_FLOAT_WORD(x,hx^sx);
-  return x;
+OVERLOADABLE float __gen_ocl_internal_remainder(float x, float p) {
+  int n;
+  return __gen_ocl_remquo(x, p, &n);
 }
 
 OVERLOADABLE float __gen_ocl_internal_ldexp(float x, int n) {
@@ -2083,71 +1100,15 @@ OVERLOADABLE float __gen_ocl_internal_ldexp(float x, int n) {
 }
 
 OVERLOADABLE float __gen_ocl_internal_atanh(float x) {
-  //return 0.5f * native_sqrt((1 + x) / (1 - x));
-  float xa = __gen_ocl_fabs (x);
-  float t;
-  if (isless (xa, 0.5f)){
-    if (xa < 0x1.0p-28f) return x;
-    t = xa + xa;
-    t = 0.5f * log1p (t + t * xa / (1.0f - xa));
-  } else if (isless (xa, 1.0f)){
-    t = 0.5f * log1p ((xa + xa) / (1.0f - xa));
-  } else{
-    if (isgreater (xa, 1.0f)) return (x - x) / (x - x);
-    return x / 0.0f;
-  }
-  return __gen_ocl_internal_copysign(t, x);
+  float a = __gen_ocl_fabs(x);
+  float r = 0.5f * log1p(2.0f * a * __gen_ocl_rcp(1.0f - a));
+  return __gen_ocl_internal_copysign(a > 1.0f ? NAN : r, x);
 }
 
-OVERLOADABLE float __gen_ocl_internal_exp10(float x){
-  float px, qx,ans;
-  short n;
-  int i;
-  float*p;
-  float MAXL10 = 38.230809449325611792;
-  float LOG210 = 3.32192809488736234787e0;
-  float LG102A = 3.00781250000000000000E-1;
-  float LG102B = 2.48745663981195213739E-4;
-  float P[6];
-  P[0] = 2.063216740311022E-001;
-  P[1] = 5.420251702225484E-001;
-  P[2] = 1.171292686296281E+000;
-  P[3] = 2.034649854009453E+000;
-  P[4] = 2.650948748208892E+000;
-  P[5] = 2.302585167056758E+000;
-
-  if( x < -MAXL10 ) return 0.0;
-
-  if( isinf(x))  return INFINITY;
-  /* The following is necessary because range reduction blows up: */
-  if( x == 0 )return 1.0;
-
-  /* Express 10**x = 10**g 2**n
-    *	 = 10**g 10**( n log10(2) )
-    *	 = 10**( g + n log10(2) )
-    */
-  px = x * LOG210;
-  qx = __gen_ocl_internal_floor( px + 0.5 );
-  n = qx;
-  x -= qx * LG102A;
-  x -= qx * LG102B;
-
-  /* rational approximation for exponential
-    * of the fractional part:
-    * 10**x - 1  =  2x P(x**2)/( Q(x**2) - P(x**2) )
-    */
-  p = P;
-  ans = *p++;
-  i = 5;
-  do{
-    ans = ans * x  +  *p++;
-  }
-  while( --i );
-  px = 1.0 + x * ans;
-
-  /* multiply by power of 2 */
-  x = __gen_ocl_internal_ldexp( px, n );
-  return x;
+OVERLOADABLE float __gen_ocl_internal_exp10(float x) {
+  float h = min(x * M_LOG210_F, __GEN_OCL_EXP2_MAX);
+  float t = mad(h, 0x1.ec10c0p-27f, mad(h, -0x1.344136p-2f, x)); /* x - h * log10(2) */
+  return __gen_ocl_exp2_sum(h, t * M_LN10_F);
 }
 
 OVERLOADABLE float cospi(float x) {
@@ -2325,238 +1286,50 @@ OVERLOADABLE float __gen_ocl_internal_fdim(float x, float y) {
  * ====================================================
  */
 
+/* log2(a) for a >= 0, the sum of the result and *low has about 30 right bits */
+INLINE float __gen_ocl_log2_sum(float a, float *low) {
+  /* a = 2^k * m, sqrt(0.5) <= m < sqrt(2) */
+  int i = as_int(a), k = (i - 0x3f3504f3) >> 23;
+  float m = as_float(i - (k << 23)), f = m - 1.0f, g = m + 1.0f;
+  /* s + s_low = f / (m + 1), log2(m) = 2 / log(2) * atanh(s) */
+  float r = __gen_ocl_rcp(g), s = f * r, z = s * s;
+  float s_low = mad(-s, m - (g - 1.0f), mad(-s, g, f)) * r;
+  float q = mad(0x1.745d18p-4f, z, 0x1.c71c72p-4f);
+  q = mad(q, z, 0x1.24924ap-3f);
+  q = mad(q, z, 0x1.99999ap-3f);
+  q = mad(q, z, 0x1.555556p-2f);
+  float p = s * 0x1.715476p+1f;
+  float p_low = mad(s, 0x1.4ae0c0p-25f, mad(s, 0x1.715476p+1f, -p));
+  p_low = mad(p, q * z, mad(s_low, 0x1.715476p+1f, p_low));
+  /* k + p + p_low */
+  float sum = p + p_low, whole = k, h = whole + sum;
+  p_low = (p_low - (sum - p)) + (sum - (h - whole));
+  bool normal = as_uint(i - 0x00800000) < 0x7f000000u;
+  *low = normal ? p_low : 0.0f;
+  return normal ? h : native_log2(a);
+}
+
+/* log2(a) * y for a >= 0 and |y| <= 2^40, the sum of the result and *low */
+INLINE float __gen_ocl_pow_log2(float a, float y, float *low) {
+  float l_low, l = __gen_ocl_log2_sum(a, &l_low);
+  float h = min(y * l, __GEN_OCL_EXP2_MAX);
+  *low = mad(y, l_low, mad(y, l, -h));
+  return h;
+}
+
+/* Beyond that the result is 0, 1 or infinite, and 2^40 is as even as infinity */
+INLINE float __gen_ocl_pow_limit(float y) {
+  return __gen_ocl_fabs(y) > 0x1p40f ? __gen_ocl_internal_copysign(0x1p40f, y) : y;
+}
+
 OVERLOADABLE float __gen_ocl_internal_pow(float x, float y) {
-  float z,ax,z_h,z_l,p_h,p_l;
-  float y1,t1,t2,r,s,sn,t,u,v,w;
-  int i,j,k,yisint,n;
-  int hy,ix,iy,is;
-  unsigned int hx;
-  float bp,dp_h,dp_l,
-  zero    =  0.0,
-  one	=  1.0,
-  two	=  2.0,
-  two24	=  16777216.0,	/* 0x4b800000 */
-  huge	=  1.0e30,
-  tiny    =  1.0e-30,
-  /* poly coefs for (3/2)*(log(x)-2s-2/3*s**3 */
-  L1  =  6.0000002384e-01, /* 0x3f19999a */
-  L2  =  4.2857143283e-01, /* 0x3edb6db7 */
-  P1   =  1.6666667163e-01, /* 0x3e2aaaab */
-  P2   = -2.7777778450e-03, /* 0xbb360b61 */
-  lg2  =  6.9314718246e-01, /* 0x3f317218 */
-  lg2_h  =  6.93145752e-01, /* 0x3f317200 */
-  lg2_l  =  1.42860654e-06, /* 0x35bfbe8c */
-  ovt =  4.2995665694e-08, /* -(128-log2(ovfl+.5ulp)) */
-  cp    =  9.6179670095e-01, /* 0x3f76384f =2/(3ln2) */
-  cp_h  =  9.6179199219e-01, /* 0x3f763800 =head of cp */
-  cp_l  =  4.7017383622e-06, /* 0x369dc3a0 =tail of cp_h */
-  ivln2    =  1.4426950216e+00, /* 0x3fb8aa3b =1/ln2 */
-  ivln2_h  =  1.4426879883e+00, /* 0x3fb8aa00 =16b 1/ln2*/
-  ivln2_l  =  7.0526075433e-06; /* 0x36eca570 =1/ln2 tail*/
-  bp = 1.0;//,bp1 = 1.5,
-  dp_h = 0.0;//,dp_h[1] = 5.84960938e-01,
-  dp_l = 0.0;//,dp_l[1] = 1.56322085e-06;
-
-  float retVal = 0.0f;
-  bool bRet = false;
-
-  hx = as_uint(x);
-  GEN_OCL_GET_FLOAT_WORD(hy,y);
-  ax   = __gen_ocl_fabs(x);
-  ix = as_int(ax);  iy = as_int(fabs(y));
-
-  if(ix < 0x00800000)  /* the hardware flushes subnormal numbers */
-  {
-     hx &= 0x80000000;
-     ix = 0;
-     ax = 0.0f;
-  }
-
-  if(iy < 0x00800000)
-  {
-     bRet = true;
-     retVal = one;
-  }
-  else if (iy > 0x7f800000)
-  {
-       bRet = true;
-       retVal = NAN;
-  }
-
-  /* determine if y is an odd int when x < 0
-     * yisint = 0	... y is not an integer
-     * yisint = 1	... y is an odd int
-     * yisint = 2	... y is an even int
-     */
-  sn = one; /* s (sign of result -ve**odd) = -1 else = 1 */
-
-  if(hx >= 0x7f800000)
-  {
-    yisint  = 0;
-    n = (hx>>31)-1;
-
-    if (!retVal && ix > 0x7f800000)
-    {
-      bRet = true;
-      retVal = NAN;
-    }
-
-    if(hx >= 0x80000000) {
-      k = (iy>>23)-0x7f;		 /* exponent */
-      j = iy>>(23-k);
-      yisint = (iy>=0x3f800000 && (j<<(23-k))==iy)? 2-(j&1):yisint;
-      yisint = (iy>=0x4b800000) ? 2:yisint;
-    }
-
-      /* special value of x */
-    if(ix==0x7f800000||ix==0||ix==0x3f800000){
-      z = ax;     /*x is +-0,+-inf,+-1*/
-      z = (hy < 0)? one/z:z;
-      z = (((ix-0x3f800000)|yisint)==0)? NAN:z;
-      z = (yisint==1)? -z:z;
-      retVal = (bRet)? retVal:z;
-      bRet = true;
-    }
-
-    /* (x<0)**(non-int) is NaN */
-    if(!bRet && (n|yisint)==0)
-    {
-       bRet= true;
-       retVal = NAN;
-    }
-
-    if((n|(yisint-1))==0) sn = -one;/* (-ve)**(odd int) */
-  }
-
-    /* special value of x */
-  if((ix&0x7fffff) == 0) {
-    if(hx == 0x3f800000)
-    {
-      retVal = one;
-      bRet = true;
-    }
-
-    if(ix==0x7f800000||ix==0) {
-      z = ax;			/*x is +0,+inf*/
-      z = (hy < 0)? one/z:z;
-      retVal = (bRet)? retVal:z;
-      bRet = true;
-    }
-  }
-
-  /* |y| is not huge */
-  if(iy <= 0x4d000000)
-  {
-    float s2,s_h,s_l,t_h,t_l;
-    n  = ((ix)>>23)-0x7f;
-    j  = ix&0x007fffff;
-    /* determine interval */
-    ix = j|0x3f800000; /* normalize ix */
-
-    if(x > 0x1.0p-6 && x < 0x1.2p7 && fabs(y) < 0x1.0p4)
-    {
-      GEN_OCL_SET_FLOAT_WORD(ax,ix);
-      t1 = n;
-      t2 = native_log2(ax);
-    }
-    else
-    {
-      n = (j >= 0x5db3d7)?n+1:n;
-      ix = (j >= 0x5db3d7)? ix - 0x00800000:ix;
-      k = (j<=0x1cc471 || j >= 0x5db3d7)? 0:1;
-
-      GEN_OCL_SET_FLOAT_WORD(ax,ix);
-
-      bp = k? 1.5:bp;
-      dp_h = k? 5.84960938e-01:dp_h;
-      dp_l = k? 1.56322085e-06:dp_l;
-
-      /* compute s = s_h+s_l = (x-1)/(x+1) or (x-1.5)/(x+1.5) */
-      u = ax-bp;		/* bp[0]=1.0, bp[1]=1.5 */
-      v = one/(ax+bp);
-      s = u*v;
-      s_h = s;
-      GEN_OCL_GET_FLOAT_WORD(is,s_h);
-      GEN_OCL_SET_FLOAT_WORD(s_h,is&0xfffff000);
-      /* t_h=ax+bp[k] High */
-      is = ((ix>>1)&0xfffff000)|0x20000000;
-      GEN_OCL_SET_FLOAT_WORD(t_h,is+0x00400000+(k<<21));
-      t_l = ax - (t_h-bp);
-      s_l = v*(mad(-s_h, t_l, mad(-s_h, t_h, u)));
-
-      /* compute log(ax) */
-      s2 = s*s;
-      r = s2*s2*(mad(s2, L2, L1));
-      r = mad(s_l, (s_h+s), r);
-      t_h = mad(s_h, s_h, 3.0f)+r;
-      GEN_OCL_GET_FLOAT_WORD(is,t_h);
-      GEN_OCL_SET_FLOAT_WORD(t_h,is&0xffffe000);
-      t_l = r-(mad(-s_h, s_h, (t_h-3.0f)));
-      /* u+v = s*(1+...) */
-      u = s_h*t_h;
-      v = mad(s_l, t_h, t_l*s);
-      /* 2/(3log2)*(s+...) */
-      p_h = mad(s_h, t_h, v);
-      GEN_OCL_GET_FLOAT_WORD(is,p_h);
-      GEN_OCL_SET_FLOAT_WORD(p_h,is&0xffffe000);
-      p_l = v-(mad(-s_h, t_h, p_h));
-      z_l = mad(cp_l, p_h, mad(p_l, cp, dp_l));
-      /* log2(ax) = (s+..)*2/(3*log2) = n + dp_h + z_h + z_l */
-      t = (float)n;
-      t1 = ((mad(cp_h, p_h, z_l)+dp_h)+t);
-      GEN_OCL_GET_FLOAT_WORD(is,t1);
-      GEN_OCL_SET_FLOAT_WORD(t1,is&0xffffe000);
-      t2 = z_l-mad(-cp_h, p_h, ((t1-t)-dp_h));
-    }
-  }
-  else
-  { /* if |y| > 2**27 */
-    /* over/underflow if x is not close to one */
-    /* special value of y */
-    float b1 = (hy>=0)? y: zero;
-    float b2 = (hy<0)?-y: zero;
-    b1 = (ix > 0x3f800000)? b1:b2;
-    retVal = (iy==0x7f800000 && !bRet)? b1:retVal;
-    bRet = (iy==0x7f800000 && !bRet)? true: bRet;
-
-    b1 = (hy>0)? sn*huge*huge:0;
-    retVal = (ix>0x3f800007 && !bRet)? b1:retVal;
-    bRet = (ix>0x3f800007 && !bRet)? true:bRet;
-
-    /* now |1-x| is tiny <= 2**-20, suffice to compute
-          log(x) by x-x^2/2+x^3/3-x^4/4 */
-    t = ax-1;		/* t has 20 trailing zeros */
-    w = (t*t)*((float)0.5-t*(0.333333333333f-t*0.25f));
-    u = ivln2_h*t;	/* ivln2_h has 16 sig. bits */
-    v = t*ivln2_l-w*ivln2;
-    t1 = u+v;
-    GEN_OCL_GET_FLOAT_WORD(is,t1);
-    GEN_OCL_SET_FLOAT_WORD(t1,is&0xfffff000);
-    t2 = v-(t1-u);
-  }
-
-  /* split up y into y1+y2 and compute (y1+y2)*(t1+t2) */
-  GEN_OCL_GET_FLOAT_WORD(is,y);
-  GEN_OCL_SET_FLOAT_WORD(y1,is&0xffffe000);
-  p_l = mad((y-y1), t1, y*t2);
-  p_h = y1*t1;
-
-  z = mad(y1, t1, p_l);
-  if(fabs(z) >= 128.0f)
-  {
-    if(!bRet)
-    {
-       retVal = (fabs(z) > 150.0f)? sn*0.0f:retVal;
-       retVal = (z > 128.0f) ? sn*INFINITY:retVal;
-       retVal = (z == 128.0f && p_l+ovt>z-p_h)? sn*INFINITY:retVal;
-       retVal = (z == -150.0f && p_l<=z-p_h)? sn*0.0f:retVal;
-       bRet = ((fabs(z) > 150.0f) || (z == -150.0f && p_l<=z-p_h) || retVal == sn*INFINITY)? true:false;
-    }
-  }
-
-  z = exp2(p_l)*exp2(p_h);
-
-  return bRet ? retVal:sn*z;
+  float n = __gen_ocl_pow_limit(y), pairs = __gen_ocl_fabs(n) * 0.5f;
+  float low, h = __gen_ocl_pow_log2(__gen_ocl_fabs(x), n, &low);
+  float r = __gen_ocl_exp2_sum(h, low * M_LN2_F);
+  uint odd = pairs - __gen_ocl_rndd(pairs) == 0.5f ? 0x80000000u : 0u;
+  r = as_float(as_uint(r) | (as_uint(x) & odd));
+  r = ((x < 0.0f) & (x != -INFINITY) & (n != __gen_ocl_rndd(n))) ? NAN : r;
+  return ((x == 1.0f) | (y == 0.0f)) ? 1.0f : r;
 }
 
 OVERLOADABLE float tgamma (float x)
@@ -2681,342 +1454,55 @@ OVERLOADABLE float tgamma (float x)
 }
 #undef BODY
 
-float __gen_ocl_internal_pown(float x, int y) {
-  const float
-  bp[] = {1.0, 1.5,},
-  dp_h[] = { 0.0, 5.84960938e-01,}, /* 0x3f15c000 */
-  dp_l[] = { 0.0, 1.56322085e-06,}, /* 0x35d1cfdc */
-  zero    =  0.0,
-  one =  1.0,
-  two =  2.0,
-  two24 =  16777216.0,  /* 0x4b800000 */
-  huge  =  1.0e30,
-  tiny    =  1.0e-30,
-    /* poly coefs for (3/2)*(log(x)-2s-2/3*s**3 */
-  L1  =  6.0000002384e-01, /* 0x3f19999a */
-  L2  =  4.2857143283e-01, /* 0x3edb6db7 */
-  P1   =  1.6666667163e-01, /* 0x3e2aaaab */
-  P2   = -2.7777778450e-03, /* 0xbb360b61 */
-  lg2  =  6.9314718246e-01, /* 0x3f317218 */
-  lg2_h  =  0x1.62ep-1,
-  lg2_l  =  0x1.0bfbe8p-15,
-  ovt =  4.2995665694e-08, /* -(128-log2(ovfl+.5ulp)) */
-  cp    =  9.6179670095e-01, /* 0x3f76384f =2/(3ln2) */
-  cp_h  =  9.6179199219e-01, /* 0x3f763800 =head of cp */
-  cp_l  =  4.7017383622e-06, /* 0x369dc3a0 =tail of cp_h */
-  ivln2    =  1.4426950216e+00, /* 0x3fb8aa3b =1/ln2 */
-  ivln2_h  =  1.4426879883e+00, /* 0x3fb8aa00 =16b 1/ln2*/
-  ivln2_l  =  7.0526075433e-06; /* 0x36eca570 =1/ln2 tail*/
-
-  float z,ax,z_h,z_l,p_h,p_l;
-  float y1,t1,t2,r,s,t,u,v,w;
-  int i,j,k,yisint,n;
-  int hx,ix,iy,is;
-
-  GEN_OCL_GET_FLOAT_WORD(hx,x);
-  ix = hx&0x7fffffff;
-  iy = y > 0 ? y&0x7fffffff : (-y)&0x7fffffff;
-    /* y==zero: x**0 = 1 */
-  if(y==0) return one;
-
-    /* +-NaN return NAN */
-  if(ix > 0x7f800000)
-    return NAN;
-
-    /* determine if y is an odd int
-     * yisint = 1 ... y is an odd int
-     * yisint = 2 ... y is an even int
-     */
-    yisint = y&1 ? 1 : 2;
-
-  if (y == 1) return x;
-  if (y == -1) return one/x;
-  if (y == 2) return x*x;
-
-  ax   = __gen_ocl_fabs(x);
-
-   /* special value of x */
-  if(ix==0x7f800000||ix==0||ix==0x3f800000){
-      z = ax;     /*x is +-0,+-inf,+-1*/
-      if(y<0) z = one/z; /* z = (1/|x|) */
-      if(hx<0) {
-      if(yisint==1)
-        z = -z;   /* (x<0)**odd = -(|x|**odd) */
-      }
-      return z;
-  }
-
-  float sn = one; /* s (sign of result -ve**odd) = -1 else = 1 */
-  if(((((unsigned)hx>>31)-1)|(yisint-1))==0)
-      sn = -one; /* (-ve)**(odd int) */
-
-    /* |y| is huge */
-  if(iy>0x08000000) { /* if |y| > 2**27 */
-    /* over/underflow if x is not close to one */
-      if(ix<0x3f7ffff8) return (y<0)? sn*huge*huge:sn*tiny*tiny;
-      if(ix>0x3f800007) return (y>0)? sn*huge*huge:sn*tiny*tiny;
-    /* now |1-x| is tiny <= 2**-20, suffice to compute
-     log(x) by x-x^2/2+x^3/3-x^4/4 */
-      t = ax-1;   /* t has 20 trailing zeros */
-      w = (t*t)*((float)0.5-t*((float)0.333333333333-t*(float)0.25));
-      u = ivln2_h*t;  /* ivln2_h has 16 sig. bits */
-      v = t*ivln2_l-w*ivln2;
-      t1 = u+v;
-      GEN_OCL_GET_FLOAT_WORD(is,t1);
-      GEN_OCL_SET_FLOAT_WORD(t1,is&0xfffff000);
-      t2 = v-(t1-u);
-  } else {
-    float s2,s_h,s_l,t_h,t_l;
-    n = 0;
-    /* take care subnormal number */
-//      if(ix<0x00800000)
-//    {ax *= two24; n -= 24; GEN_OCL_GET_FLOAT_WORD(ix,ax); }
-    n  += ((ix)>>23)-0x7f;
-    j  = ix&0x007fffff;
-    /* determine interval */
-    ix = j|0x3f800000;    /* normalize ix */
-    if(j<=0x1cc471) k=0;  /* |x|<sqrt(3/2) */
-    else if(j<0x5db3d7) k=1;  /* |x|<sqrt(3)   */
-    else {k=0;n+=1;ix -= 0x00800000;}
-    GEN_OCL_SET_FLOAT_WORD(ax,ix);
-
-    /* compute s = s_h+s_l = (x-1)/(x+1) or (x-1.5)/(x+1.5) */
-    u = ax-bp[k];   /* bp[0]=1.0, bp[1]=1.5 */
-    v = one/(ax+bp[k]);
-    s = u*v;
-    s_h = s;
-    GEN_OCL_GET_FLOAT_WORD(is,s_h);
-    GEN_OCL_SET_FLOAT_WORD(s_h,is&0xfffff000);
-
-    /* t_h=ax+bp[k] High */
-    GEN_OCL_SET_FLOAT_WORD(t_h, (((ix>>1)|0x20000000)+0x00400000+(k<<21)) &0xfffff000);
-    t_l = ax - (t_h-bp[k]);
-    s_l = v*((u-s_h*t_h)-s_h*t_l);
-
-    /* compute log(ax) */
-    s2 = s*s;
-    r = s2*s2*(L1+s2*L2);
-    r += s_l*(s_h+s);
-    s2  = s_h*s_h;
-    t_h = (float)3.0+s2+r;
-    GEN_OCL_GET_FLOAT_WORD(is,t_h);
-    GEN_OCL_SET_FLOAT_WORD(t_h,is&0xffffe000);
-    t_l = r-((t_h-(float)3.0)-s2);
-    /* u+v = s*(1+...) */
-    u = s_h*t_h;
-    v = s_l*t_h+t_l*s;
-    /* 2/(3log2)*(s+...) */
-    p_h = u+v;
-    GEN_OCL_GET_FLOAT_WORD(is,p_h);
-    GEN_OCL_SET_FLOAT_WORD(p_h,is&0xffffe000);
-    p_l = v-(p_h-u);
-    z_h = cp_h*p_h;   /* cp_h+cp_l = 2/(3*log2) */
-    z_l = cp_l*p_h+p_l*cp+dp_l[k];
-    /* log2(ax) = (s+..)*2/(3*log2) = n + dp_h + z_h + z_l */
-    t = (float)n;
-    t1 = (((z_h+z_l)+dp_h[k])+t);
-    GEN_OCL_GET_FLOAT_WORD(is,t1);
-    GEN_OCL_SET_FLOAT_WORD(t1,is&0xffffe000);
-    t2 = z_l-(((t1-t)-dp_h[k])-z_h);
-  }
-
-  /* split up y into y1+y2+y3 and compute (y1+y2+y3)*(t1+t2) */
-
-  float fy = (float)y;
-  float y3 = (float)(y-(int)fy);
-  GEN_OCL_GET_FLOAT_WORD(is,fy);
-  GEN_OCL_SET_FLOAT_WORD(y1,is&0xfffff000);
-
-  p_l = (fy-y1)*t1 + y3*t1 + fy*t2 + y3*t2;
-  p_h = y1*t1;
-  z = p_l+p_h;
-
-  GEN_OCL_GET_FLOAT_WORD(j,z);
-  if (j>0x43000000)       /* if z > 128 */
-      return sn*huge*huge;       /* overflow */
-  else if (j==0x43000000) {     /* if z == 128 */
-      if(p_l+ovt>z-p_h) return sn*huge*huge; /* overflow */
-  }
-  else if ((j&0x7fffffff)>0x43160000)   /* z <= -150 */
-      return sn*tiny*tiny;       /* underflow */
-  else if (j==0xc3160000){      /* z == -150 */
-      if(p_l<=z-p_h) return sn*tiny*tiny;    /* underflow */
-  }
-    /*
-     * compute 2**(p_h+p_l)
-     */
-  i = j&0x7fffffff;
-  k = (i>>23)-0x7f;
-  n = 0;
-  if(i>0x3f000000) {    /* if |z| > 0.5, set n = [z+0.5] */
-      n = j+(0x00800000>>(k+1));
-      k = ((n&0x7fffffff)>>23)-0x7f;  /* new k for n */
-      GEN_OCL_SET_FLOAT_WORD(t,n&~(0x007fffff>>k));
-      n = ((n&0x007fffff)|0x00800000)>>(23-k);
-      if(j<0) n = -n;
-      p_h -= t;
-
-      z -= n;
-  }
-
-  t = z;
-  GEN_OCL_GET_FLOAT_WORD(is,t);
-  GEN_OCL_SET_FLOAT_WORD(t,is&0xfffff000);
-  u = t*lg2_h;
-  v = (p_l-(t-p_h))*lg2+t*lg2_l;
-  z = u+v;
-  w = v-(z-u);
-  t  = z*z;
-  t1  = z - t*(P1+t*P2);
-  r  = (z*t1)/(t1-two)-(w+z*w);
-  z  = one-(r-z);
-  GEN_OCL_GET_FLOAT_WORD(j,z);
-  j += (n<<23);
-  if((j>>23)<=0) z = __gen_ocl_scalbnf(z,n);  /* subnormal output */
-  else GEN_OCL_SET_FLOAT_WORD(z,j);
-  return sn*z;
-}
-
-float __fast_scalbnf(float x, int n) {
-  /* copy from fdlibm */
-  float two25 = 3.355443200e+07, /* 0x4c000000 */
-      twom25 = 2.9802322388e-08, /* 0x33000000 */
-      huge = 1.0e+30, tiny = 1.0e-30;
-  int k, ix, t, tmp;
-  float retVal;
-
-  GEN_OCL_GET_FLOAT_WORD(ix, x);
-  k = (ix & 0x7f800000) >> 23; /* extract exponent */
-  t = k;
-  k = k + n;
-  tmp = (ix & 0x807fffff);
-  x = as_float(tmp | (k << 23));
-  retVal = (k > 0) ? x : 0.0f;
-  retVal = (k > 0xfe) ? INFINITY : retVal;
-  retVal = (k <= -25) ? 0.0f : retVal;
-  x = as_float(tmp | ((k + 25) << 23));
-  retVal = ((k > 0) && (k <= 25)) ? x * twom25 : retVal;
-  retVal = (t == 0) ? 0.0f : retVal;
-
-  return retVal;
+float __gen_ocl_internal_pown(float x, int n) {
+  float y = n, lost = n - convert_int_sat(y); /* the rounding error of y */
+  float low, h = __gen_ocl_pow_log2(__gen_ocl_fabs(x), y, &low);
+  float r = __gen_ocl_exp2_sum(h, mad(lost * __gen_ocl_rcp(y), h, low) * M_LN2_F);
+  r = as_float(as_uint(r) | (as_uint(x) & ((uint)n << 31)));
+  return n == 0 ? 1.0f : r;
 }
 
 OVERLOADABLE float hypot(float x, float y) {
   if (__ocl_math_fastpath_flag)
     return __gen_ocl_internal_fastpath_hypot(x, y);
 
-  float a, b, an, bn, cn, retVal;
-  int e;
-  if (isfinite (x) && isfinite (y)){      /* Determine absolute values.  */
-  x = __gen_ocl_fabs (x);
-  y = __gen_ocl_fabs (y);
-  /* Find the bigger and the smaller one.  */
-  a = max(x,y);
-  b = min(x,y);
-
-  bool skip = false;
-  uint u = as_uint(a);
-  uint x = u;
-  if (x == 0) {
-    e = 0;
-    an = x;
-    skip = true;
-  }
-
-  if (x >= 0x800000) {
-    e = (x >> 23) - 126;
-    an = as_float((u & (0x807FFFFFu)) | 0x3F000000);
-    skip = true;
-  }
-
-  if (!skip) {
-    int msbOne = clz(x);
-    x <<= (msbOne - 8);
-    e = -117 - msbOne;
-    an = as_float((x & (0x807FFFFFu)) | 0x3F000000);
-  }
-
-  bn = __fast_scalbnf(b, -e);
-  /* Through the normalization, no unneeded overflow or underflow will occur
-   * here.  */
-  cn = __gen_ocl_sqrt(mad(an, an, bn * bn));
-  retVal = __fast_scalbnf(cn, e);
-  } else {
-    retVal = NAN; /* x or y is NaN.  Return NaN.  */
-    retVal = (isinf(x) || isinf(y))
-                 ? INFINITY
-                 : retVal; /* x or y is infinite.  Return +Infinity.  */
-  }
-
-  return retVal;
+  float a = max(__gen_ocl_fabs(x), __gen_ocl_fabs(y));
+  /* a power of 2 brings the larger one near 1 */
+  int e = min(as_int(a) & 0x7f800000, 0x7e800000);
+  float scale = as_float(0x7f000000 - e);
+  x *= scale;
+  y *= scale;
+  float r = __gen_ocl_sqrt(mad(x, x, y * y)) * as_float(e);
+  return a == INFINITY ? a : r;
 }
 
 OVERLOADABLE float powr(float x, float y) {
-  unsigned int hx, sx, hy, sy;
-
+  if (__gen_ocl_is_easy_power(y))
+    return x < 0.0f ? NAN : __gen_ocl_easy_power(__gen_ocl_fabs(x), y);
   if (__ocl_math_fastpath_flag)
     return __gen_ocl_pow(x,y);
-  else {
-    if (isnan(x) || isnan(y)) return NAN;
-    GEN_OCL_GET_FLOAT_WORD(hx,x);
-    GEN_OCL_GET_FLOAT_WORD(hy,y);
-    sx = (hx & 0x80000000) >> 31;
-    sy = (hy & 0x80000000) >> 31;
 
-    if ((hx&0x7fffffff) < 0x00800000) {	   /* x < 2**-126  */
-      x = 0.0f;/* Gen does not support subnormal number now */
-      hx = hx &0x80000000;
-    }
-    if ((hy&0x7fffffff) < 0x00800000) {	  /* y < 2**-126  */
-      y = 0.0;/* Gen does not support subnormal number now */
-      hy = hy &0x80000000;
-    }
-
-    // (x < 0) ** y = NAN (y!=0)
-    if ((sx && (hx & 0x7fffffff))) return NAN;
-
-    // +/-0 ** +/-0 = NAN
-    if ( !(hx&0x7fffffff) && !(hy&0x7fffffff)) return NAN;
-
-    // +inf ** +/-0 = NAN
-    if ( ((hx & 0x7f800000) ==0x7f800000) && !(hy&0x7fffffff)) return NAN;
-
-    // others except nan/inf/0 ** 0 = 1.0
-    if (!(hy&0x7fffffff)) return 1.0f;
-
-    // +1 ** inf = NAN; +1 ** finite = 1;
-    if (hx == 0x3f800000) {
-      return isinf(y) ? NAN : 1.0f;
-    }
-
-    if ( !(hx & 0x7fffffff)) {
-        // +/-0 ** y<0 = +inf
-        // +/-0 ** y>0 = +0
-      return sy ? INFINITY : 0.0f;
-    }
-
-    return __gen_ocl_internal_pow(x,y);
-  }
+  float low, h = __gen_ocl_pow_log2(x, __gen_ocl_pow_limit(y), &low);
+  float r = __gen_ocl_exp2_sum(h, low * M_LN2_F);
+  return ((x == 1.0f) & (__gen_ocl_fabs(y) == INFINITY)) ? NAN : r;
 }
 
 OVERLOADABLE float pown(float x, int n) {
+  if (__gen_ocl_is_easy_power(n))
+    return __gen_ocl_easy_power(x, n);
   if (__ocl_math_fastpath_flag) {
     if (x == 0.f && n == 0)
       return 1.f;
     if (x < 0.f && (n&1) )
       return -powr(-x, n);
     return powr(x, n);
-  } else {
-    int ix;
-    GEN_OCL_GET_FLOAT_WORD(ix, x);
-    float sign = ix < 0 ? -1.0f : 1.0f;
-    if (x == 0.0f) x = sign * 0.0f;
-
-    return __gen_ocl_internal_pown(x, n);
   }
+  return __gen_ocl_internal_pown(x, n);
 }
 
 OVERLOADABLE float pow(float x, float y) {
+  if (__gen_ocl_is_easy_power(y))
+    return __gen_ocl_easy_power(x, y);
   if (!__ocl_math_fastpath_flag)
     return __gen_ocl_internal_pow(x,y);
   else {
@@ -3033,52 +1519,16 @@ OVERLOADABLE float pow(float x, float y) {
 }
 
 OVERLOADABLE float rootn(float x, int n) {
-  float ax,re;
-  int sign = 0;
-  int hx;
-  if( n == 0 )return NAN;
-
-  GEN_OCL_GET_FLOAT_WORD(hx, x);
-  // Gen does not support denorm, flush to zero
-  if ((hx & 0x7fffffff) < 0x00800000) {
-    x = hx < 0 ? -0.0f : 0.0f;
-  }
-
-  //rootn ( x, n )  returns a NaN for x < 0 and n is even.
-  if( x < 0 && 0 == (n&1) )
-    return NAN;
-  if( x == 0.0 ){
-    switch( n & 0x80000001 ){
-      //rootn ( +-0,  n ) is +0 for even n > 0.
-      case 0:
-        return 0.0f;
-      //rootn ( +-0,  n ) is +-0 for odd n > 0.
-      case 1:
-        return x;
-      //rootn ( +-0,  n ) is +inf for even n < 0.
-      case 0x80000000:
-        return INFINITY;
-
-      //rootn ( +-0,  n ) is +-inf for odd n < 0.
-      case 0x80000001:
-        return __gen_ocl_internal_copysign(INFINITY, x);
-    }
-  }
-  ax = __gen_ocl_fabs(x);
-  if(x <0.0f && (n&1))
-    sign = 1;
+  float y = __gen_ocl_rcp((float)n), a = __gen_ocl_fabs(x), r;
   if (__ocl_math_fastpath_flag)
-    re = __gen_ocl_pow(ax, 1.f/n);
+    r = __gen_ocl_pow(a, y);
   else {
-    float y = 1.f/n;
-    re = __gen_ocl_internal_pow(ax, y);
-    // y is not exactly 1/n: x**(1/n) = x**y * x**d with the small d = 1/n - y
-    if (!isinf(ax) && !isinf(re))
-      re = mad(re, native_log(ax) * y * mad(-y, (float)n, 1.0f), re);
+    float low, h = __gen_ocl_pow_log2(a, y, &low);
+    low = mad(mad(-y, (float)n, 1.0f), h, low); /* y is not exactly 1 / n */
+    r = __gen_ocl_exp2_sum(h, low * M_LN2_F);
   }
-  if(sign)
-    re = -re;
-  return re;
+  r = as_float(as_uint(r) | (as_uint(x) & ((uint)n << 31)));
+  return ((n == 0) | ((x < 0.0f) & !(n & 1))) ? NAN : r;
 }
 
 OVERLOADABLE float fabs(float x) {
@@ -3105,19 +1555,11 @@ OVERLOADABLE float log(float x) {
   if (__ocl_math_fastpath_flag)
     return __gen_ocl_internal_fastpath_log(x);
 
-  /* Use native instruction when it has enough precision */
-  if((x > 0x1.1p0) || (x <= 0))
-    return __gen_ocl_internal_fastpath_log(x);
-
   return  __gen_ocl_internal_log(x);
 }
 
 OVERLOADABLE float log2(float x) {
   if (__ocl_math_fastpath_flag)
-    return __gen_ocl_internal_fastpath_log2(x);
-
-  /* Use native instruction when it has enough precision */
-  if((x > 0x1.1p0) || (x <= 0))
     return __gen_ocl_internal_fastpath_log2(x);
 
   return  __gen_ocl_internal_log2(x);
@@ -3127,10 +1569,6 @@ OVERLOADABLE float log10(float x) {
   if (__ocl_math_fastpath_flag)
     return __gen_ocl_internal_fastpath_log10(x);
 
-  /* Use native instruction when it has enough precision */
-  if((x > 0x1.1p0) || (x <= 0))
-    return __gen_ocl_internal_fastpath_log10(x);
-
   return  __gen_ocl_internal_log10(x);
 }
 
@@ -3138,11 +1576,7 @@ OVERLOADABLE float exp(float x) {
   if (__ocl_math_fastpath_flag)
     return __gen_ocl_internal_fastpath_exp(x);
 
-  /* Use native instruction when it has enough precision */
-  if (fabs(x) < 0x1.6p1)
-    return __gen_ocl_internal_fastpath_exp(x);
-
-  return __gen_ocl_internal_simple_exp(x);
+  return __gen_ocl_internal_exp(x);
 }
 
 OVERLOADABLE float exp2(float x) {

@@ -113,6 +113,9 @@ bool StripAttributes::runOnFunction(Function &Func) {
     if (auto *call = dyn_cast<CallBase>(&I)) {
       call->setCallingConv(CallingConv::C);
       call->removeFnAttr(Attribute::NoInline);
+      // Lets LLVM calculate the functions of constants. It would also turn these two into others that Gen does not have.
+      const Intrinsic::ID id = call->getIntrinsicID();
+      if (id != Intrinsic::exp2 && id != Intrinsic::pow) call->removeFnAttr(Attribute::NoBuiltin);
     }
 
   return true;
