@@ -100,6 +100,9 @@ cl_int cl_image_byte_per_pixel(const cl_image_format *fmt, uint32_t *bpp) {
     if (type != CL_UNORM_INT8) return CL_INVALID_IMAGE_FORMAT_DESCRIPTOR;
     *bpp *= 4;
     break;
+  case CL_DEPTH:
+    if (type != CL_UNORM_INT16 && type != CL_FLOAT) return CL_INVALID_IMAGE_FORMAT_DESCRIPTOR;
+    break;
   case CL_NV12_INTEL: break;
 
   default: return CL_INVALID_IMAGE_FORMAT_DESCRIPTOR;
@@ -174,6 +177,12 @@ uint32_t cl_image_get_intel_format(const cl_image_format *fmt) {
     case CL_UNORM_INT8: return I965_SURFACEFORMAT_B8G8R8A8_UNORM_SRGB;
     default: return INTEL_UNSUPPORTED_FORMAT;
     };
+  case CL_DEPTH:
+    switch (type) {
+    case CL_FLOAT: return I965_SURFACEFORMAT_R32_FLOAT;
+    case CL_UNORM_INT16: return I965_SURFACEFORMAT_R16_UNORM;
+    default: return INTEL_UNSUPPORTED_FORMAT;
+    };
   case CL_NV12_INTEL:
     switch (type) {
     case CL_UNORM_INT8: return I965_SURFACEFORMAT_PLANAR_420_8;
@@ -183,9 +192,13 @@ uint32_t cl_image_get_intel_format(const cl_image_format *fmt) {
   };
 }
 
-static const uint32_t cl_image_order[] = {CL_R,    CL_A,    CL_RG,   CL_RA,        CL_RGB,
-                                          CL_RGBA, CL_BGRA, CL_ARGB, CL_INTENSITY, CL_LUMINANCE,
-                                          CL_Rx,   CL_RGx,  CL_RGBx, CL_sRGBA,     CL_sBGRA};
+bool cl_image_can_have_depth(cl_mem_object_type type) {
+  return type == CL_MEM_OBJECT_IMAGE2D || type == CL_MEM_OBJECT_IMAGE2D_ARRAY;
+}
+
+static const uint32_t cl_image_order[] = {CL_R,    CL_A,     CL_RG,        CL_RA,        CL_RGB, CL_RGBA,
+                                          CL_BGRA, CL_ARGB,  CL_INTENSITY, CL_LUMINANCE, CL_Rx,  CL_RGx,
+                                          CL_RGBx, CL_DEPTH, CL_sRGBA,     CL_sBGRA};
 
 static const uint32_t cl_image_type[] = {
     CL_SNORM_INT8,      CL_SNORM_INT16,      CL_UNORM_INT8,     CL_UNORM_INT16,  CL_UNORM_SHORT_565,
@@ -210,6 +223,7 @@ cl_int cl_image_get_supported_fmt(cl_context ctx, cl_mem_flags flags, cl_mem_obj
       const uint32_t intel_fmt = cl_image_get_intel_format(&fmt);
       if (cl_image_order[i] >= CL_sRGBA && ((flags & CL_MEM_WRITE_ONLY) || (flags & CL_MEM_READ_WRITE))) continue;
       if (intel_fmt == INTEL_UNSUPPORTED_FORMAT) continue;
+      if (cl_image_order[i] == CL_DEPTH && !cl_image_can_have_depth(image_type)) continue;
       if (n < num_entries && image_formats) image_formats[n] = fmt;
       n++;
     }

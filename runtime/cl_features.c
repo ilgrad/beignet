@@ -28,6 +28,7 @@ static const cl_name_version extensions[] = {
     {V(1, 0, 0), "cl_khr_3d_image_writes"},
     {V(1, 0, 0), "cl_khr_byte_addressable_store"},
     {V(1, 0, 0), "cl_khr_create_command_queue"},
+    {V(1, 0, 0), "cl_khr_depth_images"},
     {V(1, 0, 0), "cl_khr_device_uuid"},
     {V(1, 0, 0), "cl_khr_expect_assume"},
     {V(1, 0, 0), "cl_khr_extended_bit_ops"},

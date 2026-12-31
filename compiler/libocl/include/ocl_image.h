@@ -62,35 +62,35 @@
 
 #pragma OPENCL EXTENSION cl_khr_3d_image_writes : enable
 
-#define DECL_IMAGE_READ_SAMPLE_RETTYPE(IMG_TYPE, DATA_YPE, SUFFIX, N) \
-  OVERLOADABLE DATA_YPE read_image ## SUFFIX(IMG_TYPE cl_image, const sampler_t sampler, int##N coord); \
-  OVERLOADABLE DATA_YPE read_image ## SUFFIX(IMG_TYPE cl_image, const sampler_t sampler, float##N coord);
+#define DECL_IMAGE_READ_SAMPLE_RETTYPE(IMG_TYPE, DATA_YPE, SUFFIX, N)                                 \
+  OVERLOADABLE DATA_YPE read_image##SUFFIX(IMG_TYPE cl_image, const sampler_t sampler, int##N coord); \
+  OVERLOADABLE DATA_YPE read_image##SUFFIX(IMG_TYPE cl_image, const sampler_t sampler, float##N coord);
 
 #define DECL_IMAGE_READ_NO_SAMPLE_RETTYPE(IMG_TYPE, DATA_YPE, SUFFIX, N) \
-  OVERLOADABLE DATA_YPE read_image ## SUFFIX(IMG_TYPE cl_image, int##N coord);
+  OVERLOADABLE DATA_YPE read_image##SUFFIX(IMG_TYPE cl_image, int##N coord);
 
 #define DECL_IMAGE_WRITE_RETTYPE(IMG_TYPE, DATA_YPE, SUFFIX, N) \
-  OVERLOADABLE void write_image ## SUFFIX(IMG_TYPE cl_image, int##N coord, DATA_YPE color);
+  OVERLOADABLE void write_image##SUFFIX(IMG_TYPE cl_image, int##N coord, DATA_YPE color);
 
-#define DECL_IMAGE_TYPE_READ_NO_SAMPLE(IMG_TYPE, N)\
-    DECL_IMAGE_READ_NO_SAMPLE_RETTYPE(IMG_TYPE, int4, i, N) \
-    DECL_IMAGE_READ_NO_SAMPLE_RETTYPE(IMG_TYPE, uint4, ui, N) \
-    DECL_IMAGE_READ_NO_SAMPLE_RETTYPE(IMG_TYPE, float4, f, N)
+#define DECL_IMAGE_TYPE_READ_NO_SAMPLE(IMG_TYPE, N)         \
+  DECL_IMAGE_READ_NO_SAMPLE_RETTYPE(IMG_TYPE, int4, i, N)   \
+  DECL_IMAGE_READ_NO_SAMPLE_RETTYPE(IMG_TYPE, uint4, ui, N) \
+  DECL_IMAGE_READ_NO_SAMPLE_RETTYPE(IMG_TYPE, float4, f, N)
 
-#define DECL_IMAGE_TYPE_READ_SAMPLE(IMG_TYPE, N)\
-    DECL_IMAGE_READ_SAMPLE_RETTYPE(IMG_TYPE, int4, i, N) \
-    DECL_IMAGE_READ_SAMPLE_RETTYPE(IMG_TYPE, uint4, ui, N) \
-    DECL_IMAGE_READ_SAMPLE_RETTYPE(IMG_TYPE, float4, f, N)
+#define DECL_IMAGE_TYPE_READ_SAMPLE(IMG_TYPE, N)         \
+  DECL_IMAGE_READ_SAMPLE_RETTYPE(IMG_TYPE, int4, i, N)   \
+  DECL_IMAGE_READ_SAMPLE_RETTYPE(IMG_TYPE, uint4, ui, N) \
+  DECL_IMAGE_READ_SAMPLE_RETTYPE(IMG_TYPE, float4, f, N)
 
-#define DECL_IMAGE_TYPE_WRITE(IMG_TYPE, N)\
-    DECL_IMAGE_WRITE_RETTYPE(IMG_TYPE, int4, i, N) \
-    DECL_IMAGE_WRITE_RETTYPE(IMG_TYPE, uint4, ui, N) \
-    DECL_IMAGE_WRITE_RETTYPE(IMG_TYPE, float4, f, N)
+#define DECL_IMAGE_TYPE_WRITE(IMG_TYPE, N)         \
+  DECL_IMAGE_WRITE_RETTYPE(IMG_TYPE, int4, i, N)   \
+  DECL_IMAGE_WRITE_RETTYPE(IMG_TYPE, uint4, ui, N) \
+  DECL_IMAGE_WRITE_RETTYPE(IMG_TYPE, float4, f, N)
 
-#define DECL_IMAGE(IMG_TYPE, N) \
-    DECL_IMAGE_TYPE_READ_NO_SAMPLE(read_only IMG_TYPE, N) \
-    DECL_IMAGE_TYPE_READ_SAMPLE(read_only IMG_TYPE, N) \
-    DECL_IMAGE_TYPE_WRITE(write_only IMG_TYPE, N)
+#define DECL_IMAGE(IMG_TYPE, N)                         \
+  DECL_IMAGE_TYPE_READ_NO_SAMPLE(read_only IMG_TYPE, N) \
+  DECL_IMAGE_TYPE_READ_SAMPLE(read_only IMG_TYPE, N)    \
+  DECL_IMAGE_TYPE_WRITE(write_only IMG_TYPE, N)
 
 DECL_IMAGE(image1d_t, 1)
 DECL_IMAGE(image2d_t, 2)
@@ -100,11 +100,21 @@ DECL_IMAGE(image3d_t, 4)
 DECL_IMAGE(image2d_array_t, 3)
 DECL_IMAGE(image2d_array_t, 4)
 
+#define DECL_DEPTH_IMAGE(IMG_TYPE, N)                                \
+  DECL_IMAGE_READ_NO_SAMPLE_RETTYPE(read_only IMG_TYPE, float, f, N) \
+  DECL_IMAGE_READ_SAMPLE_RETTYPE(read_only IMG_TYPE, float, f, N)    \
+  DECL_IMAGE_WRITE_RETTYPE(write_only IMG_TYPE, float, f, N)
+
+DECL_DEPTH_IMAGE(image2d_depth_t, 2)
+DECL_DEPTH_IMAGE(image2d_array_depth_t, 4)
+
+#undef DECL_DEPTH_IMAGE
+
 #undef DECL_IMAGE
 
-#define DECL_IMAGE(IMG_TYPE, N) \
-    DECL_IMAGE_TYPE_READ_NO_SAMPLE(read_only IMG_TYPE, N) \
-    DECL_IMAGE_TYPE_WRITE(write_only IMG_TYPE, N)
+#define DECL_IMAGE(IMG_TYPE, N)                         \
+  DECL_IMAGE_TYPE_READ_NO_SAMPLE(read_only IMG_TYPE, N) \
+  DECL_IMAGE_TYPE_WRITE(write_only IMG_TYPE, N)
 
 DECL_IMAGE(image1d_buffer_t, 1)
 
@@ -113,6 +123,22 @@ DECL_IMAGE(image1d_buffer_t, 1)
 #undef DECL_IMAGE_TYPE_READ_NO_SAMPLE
 #undef DECL_IMAGE_TYPE_WRITE
 #undef DECL_IMAGE
+
+#define DECL_DEPTH_IMAGE_INFO(IMG_TYPE)                         \
+  OVERLOADABLE int get_image_channel_data_type(IMG_TYPE image); \
+  OVERLOADABLE int get_image_channel_order(IMG_TYPE image);     \
+  OVERLOADABLE int get_image_width(IMG_TYPE image);             \
+  OVERLOADABLE int get_image_height(IMG_TYPE image);            \
+  OVERLOADABLE int2 get_image_dim(IMG_TYPE image);
+
+DECL_DEPTH_IMAGE_INFO(read_only image2d_depth_t)
+DECL_DEPTH_IMAGE_INFO(write_only image2d_depth_t)
+DECL_DEPTH_IMAGE_INFO(read_only image2d_array_depth_t)
+DECL_DEPTH_IMAGE_INFO(write_only image2d_array_depth_t)
+OVERLOADABLE size_t get_image_array_size(read_only image2d_array_depth_t image);
+OVERLOADABLE size_t get_image_array_size(write_only image2d_array_depth_t image);
+
+#undef DECL_DEPTH_IMAGE_INFO
 
 OVERLOADABLE int get_image_channel_data_type(read_only image1d_t image);
 OVERLOADABLE int get_image_channel_order(read_only image1d_t image);
@@ -179,6 +205,5 @@ OVERLOADABLE int get_image_width(write_only image2d_array_t image);
 OVERLOADABLE int get_image_height(write_only image2d_array_t image);
 OVERLOADABLE int2 get_image_dim(write_only image2d_array_t image);
 OVERLOADABLE size_t get_image_array_size(write_only image2d_array_t image);
-
 
 #endif

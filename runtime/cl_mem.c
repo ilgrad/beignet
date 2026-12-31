@@ -363,7 +363,8 @@ static cl_mem _cl_mem_new_image(cl_context ctx, cl_mem_flags flags, const cl_ima
 
   /* Only a sub-set of the formats are supported */
   intel_fmt = cl_image_get_intel_format(fmt);
-  if (UNLIKELY(intel_fmt == INTEL_UNSUPPORTED_FORMAT)) {
+  if (UNLIKELY(intel_fmt == INTEL_UNSUPPORTED_FORMAT ||
+               (fmt->image_channel_order == CL_DEPTH && !cl_image_can_have_depth(image_type)))) {
     err = CL_IMAGE_FORMAT_NOT_SUPPORTED;
     goto error;
   }
@@ -757,12 +758,14 @@ cl_int cl_image_fill(cl_command_queue queue, cl_event event, const void *pattern
   if (ker == NULL) return CL_OUT_OF_RESOURCES;
 
   cl_kernel_set_arg(ker, 0, sizeof(cl_mem), &image);
-  cl_kernel_set_arg(ker, 1, sizeof(cl_float4), pattern);
+  /* The color of a depth image is one float */
+  cl_float4 color = {};
+  memcpy(&color, pattern, image->fmt.image_channel_order == CL_DEPTH ? sizeof(float) : sizeof(color));
+  cl_kernel_set_arg(ker, 1, sizeof(color), &color);
   if (image->fmt.image_channel_order >= CL_sRGBA) {
     /* The GPU cannot write sRGB */
     static const cl_image_format rgba = {CL_RGBA, CL_UNORM_INT8};
-    const float *color = pattern;
-    float srgb[4] = {linear_to_srgb(color[0]), linear_to_srgb(color[1]), linear_to_srgb(color[2]), color[3]};
+    float srgb[4] = {linear_to_srgb(color.s[0]), linear_to_srgb(color.s[1]), linear_to_srgb(color.s[2]), color.s[3]};
     if (image->fmt.image_channel_order != CL_sRGBA) {
       const float red = srgb[0];
       srgb[0] = srgb[2];

@@ -62,6 +62,8 @@ DECL_GEN_OCL_RW_IMAGE(image2d_array_t, 3)
 DECL_GEN_OCL_RW_IMAGE(image3d_t, 3)
 DECL_GEN_OCL_RW_IMAGE(image2d_array_t, 4)
 DECL_GEN_OCL_RW_IMAGE(image3d_t, 4)
+DECL_GEN_OCL_RW_IMAGE(image2d_depth_t, 2)
+DECL_GEN_OCL_RW_IMAGE(image2d_array_depth_t, 4)
 
 DECL_GEN_OCL_QUERY_IMAGE(read_only image1d_t)
 DECL_GEN_OCL_QUERY_IMAGE(read_only image1d_buffer_t)
@@ -69,6 +71,8 @@ DECL_GEN_OCL_QUERY_IMAGE(read_only image1d_array_t)
 DECL_GEN_OCL_QUERY_IMAGE(read_only image2d_t)
 DECL_GEN_OCL_QUERY_IMAGE(read_only image2d_array_t)
 DECL_GEN_OCL_QUERY_IMAGE(read_only image3d_t)
+DECL_GEN_OCL_QUERY_IMAGE(read_only image2d_depth_t)
+DECL_GEN_OCL_QUERY_IMAGE(read_only image2d_array_depth_t)
 
 DECL_GEN_OCL_QUERY_IMAGE(write_only image1d_t)
 DECL_GEN_OCL_QUERY_IMAGE(write_only image1d_buffer_t)
@@ -76,89 +80,35 @@ DECL_GEN_OCL_QUERY_IMAGE(write_only image1d_array_t)
 DECL_GEN_OCL_QUERY_IMAGE(write_only image2d_t)
 DECL_GEN_OCL_QUERY_IMAGE(write_only image2d_array_t)
 DECL_GEN_OCL_QUERY_IMAGE(write_only image3d_t)
+DECL_GEN_OCL_QUERY_IMAGE(write_only image2d_depth_t)
+DECL_GEN_OCL_QUERY_IMAGE(write_only image2d_array_depth_t)
 
 ///////////////////////////////////////////////////////////////////////////////
 // helper functions to validate array index.
 ///////////////////////////////////////////////////////////////////////////////
-INLINE_OVERLOADABLE float2 __gen_validate_array_index(float2 coord, read_only image1d_array_t image)
-{
-  float array_size = __gen_ocl_get_image_depth(image);
-  coord.s1 = clamp(rint(coord.s1), 0.f, array_size - 1.f);
-  return coord;
+INLINE_OVERLOADABLE float __gen_nearest_layer(float layer) { return rint(layer); }
+INLINE_OVERLOADABLE int __gen_nearest_layer(int layer) { return layer; }
+
+#define GEN_VALIDATE_LAYER(type, n, image_type, layer)                                       \
+INLINE_OVERLOADABLE type##n __gen_validate_array_index(type##n coord, image_type image)      \
+{                                                                                            \
+  type array_size = __gen_ocl_get_image_depth(image);                                        \
+  coord.layer = clamp(__gen_nearest_layer(coord.layer), (type)0, array_size - (type)1);      \
+  return coord;                                                                              \
 }
 
-INLINE_OVERLOADABLE float4 __gen_validate_array_index(float4 coord, read_only image2d_array_t image)
-{
-  float array_size = __gen_ocl_get_image_depth(image);
-  coord.s2 = clamp(rint(coord.s2), 0.f, array_size - 1.f);
-  return coord;
-}
+#define GEN_VALIDATE_LAYERS(access_qual)                                                     \
+GEN_VALIDATE_LAYER(float, 2, access_qual image1d_array_t, s1)                                \
+GEN_VALIDATE_LAYER(int, 2, access_qual image1d_array_t, s1)                                  \
+GEN_VALIDATE_LAYER(float, 3, access_qual image2d_array_t, s2)                                \
+GEN_VALIDATE_LAYER(int, 3, access_qual image2d_array_t, s2)                                  \
+GEN_VALIDATE_LAYER(float, 4, access_qual image2d_array_t, s2)                                \
+GEN_VALIDATE_LAYER(int, 4, access_qual image2d_array_t, s2)                                  \
+GEN_VALIDATE_LAYER(float, 4, access_qual image2d_array_depth_t, s2)                          \
+GEN_VALIDATE_LAYER(int, 4, access_qual image2d_array_depth_t, s2)
 
-INLINE_OVERLOADABLE float3 __gen_validate_array_index(float3 coord, read_only image2d_array_t image)
-{
-  float array_size = __gen_ocl_get_image_depth(image);
-  coord.s2 = clamp(rint(coord.s2), 0.f, array_size - 1.f);
-  return coord;
-}
-
-INLINE_OVERLOADABLE int2 __gen_validate_array_index(int2 coord, read_only image1d_array_t image)
-{
-  int array_size = __gen_ocl_get_image_depth(image);
-  coord.s1 = clamp(coord.s1, 0, array_size - 1);
-  return coord;
-}
-
-INLINE_OVERLOADABLE int4 __gen_validate_array_index(int4 coord, read_only image2d_array_t image)
-{
-  int array_size = __gen_ocl_get_image_depth(image);
-  coord.s2 = clamp(coord.s2, 0, array_size - 1);
-  return coord;
-}
-
-INLINE_OVERLOADABLE int3 __gen_validate_array_index(int3 coord, read_only image2d_array_t image)
-{
-  int array_size = __gen_ocl_get_image_depth(image);
-  coord.s2 = clamp(coord.s2, 0, array_size - 1);
-  return coord;
-}
-
-INLINE_OVERLOADABLE float2 __gen_validate_array_index(float2 coord, write_only image1d_array_t image)
-{
-  float array_size = __gen_ocl_get_image_depth(image);
-  coord.s1 = clamp(rint(coord.s1), 0.f, array_size - 1.f);
-  return coord;
-}
-INLINE_OVERLOADABLE float4 __gen_validate_array_index(float4 coord, write_only image2d_array_t image)
-{
-  float array_size = __gen_ocl_get_image_depth(image);
-  coord.s2 = clamp(rint(coord.s2), 0.f, array_size - 1.f);
-  return coord;
-}
-INLINE_OVERLOADABLE float3 __gen_validate_array_index(float3 coord, write_only image2d_array_t image)
-{
-  float array_size = __gen_ocl_get_image_depth(image);
-  coord.s2 = clamp(rint(coord.s2), 0.f, array_size - 1.f);
-  return coord;
-}
-INLINE_OVERLOADABLE int2 __gen_validate_array_index(int2 coord, write_only image1d_array_t image)
-{
-  int array_size = __gen_ocl_get_image_depth(image);
-  coord.s1 = clamp(coord.s1, 0, array_size - 1);
-  return coord;
-}
-INLINE_OVERLOADABLE int4 __gen_validate_array_index(int4 coord, write_only image2d_array_t image)
-{
-  int array_size = __gen_ocl_get_image_depth(image);
-  coord.s2 = clamp(coord.s2, 0, array_size - 1);
-  return coord;
-}
-INLINE_OVERLOADABLE int3 __gen_validate_array_index(int3 coord, write_only image2d_array_t image)
-{
-  int array_size = __gen_ocl_get_image_depth(image);
-  coord.s2 = clamp(coord.s2, 0, array_size - 1);
-  return coord;
-}
-
+GEN_VALIDATE_LAYERS(read_only)
+GEN_VALIDATE_LAYERS(write_only)
 
 // For non array image type, we need to do nothing.
 #define GEN_VALIDATE_ARRAY_INDEX(coord_type, image_type) \
@@ -171,6 +121,8 @@ GEN_VALIDATE_ARRAY_INDEX(float, read_only image1d_t)
 GEN_VALIDATE_ARRAY_INDEX(int, read_only image1d_t)
 GEN_VALIDATE_ARRAY_INDEX(float2, read_only image2d_t)
 GEN_VALIDATE_ARRAY_INDEX(int2, read_only image2d_t)
+GEN_VALIDATE_ARRAY_INDEX(float2, read_only image2d_depth_t)
+GEN_VALIDATE_ARRAY_INDEX(int2, read_only image2d_depth_t)
 GEN_VALIDATE_ARRAY_INDEX(float4, read_only image3d_t)
 GEN_VALIDATE_ARRAY_INDEX(int4, read_only image3d_t)
 GEN_VALIDATE_ARRAY_INDEX(float3, read_only image3d_t)
@@ -182,6 +134,8 @@ GEN_VALIDATE_ARRAY_INDEX(float, write_only image1d_t)
 GEN_VALIDATE_ARRAY_INDEX(int, write_only image1d_t)
 GEN_VALIDATE_ARRAY_INDEX(float2, write_only image2d_t)
 GEN_VALIDATE_ARRAY_INDEX(int2, write_only image2d_t)
+GEN_VALIDATE_ARRAY_INDEX(float2, write_only image2d_depth_t)
+GEN_VALIDATE_ARRAY_INDEX(int2, write_only image2d_depth_t)
 GEN_VALIDATE_ARRAY_INDEX(float4, write_only image3d_t)
 GEN_VALIDATE_ARRAY_INDEX(int4, write_only image3d_t)
 GEN_VALIDATE_ARRAY_INDEX(float3, write_only image3d_t)
@@ -324,6 +278,18 @@ INLINE_OVERLOADABLE float4 __gen_denormalize_coord(const image3d_t image, float4
   return srcCoord;
 }
 
+INLINE_OVERLOADABLE float2 __gen_denormalize_coord(const image2d_depth_t image, float2 srcCoord)
+{
+  return srcCoord * convert_float2((int2)(__gen_ocl_get_image_width(image), __gen_ocl_get_image_height(image)));
+}
+
+INLINE_OVERLOADABLE float4 __gen_denormalize_coord(const image2d_array_depth_t image, float4 srcCoord)
+{
+  srcCoord.s0 = srcCoord.s0 * __gen_ocl_get_image_width(image);
+  srcCoord.s1 = srcCoord.s1 * __gen_ocl_get_image_height(image);
+  return srcCoord;
+}
+
 // After denormalize, we have to fixup the negative boundary.
 INLINE_OVERLOADABLE float __gen_fixup_neg_boundary(float coord)
 {
@@ -447,6 +413,35 @@ DECL_IMAGE_TYPE(image3d_t, 4)
 DECL_IMAGE_TYPE(image3d_t, 3)
 DECL_IMAGE_TYPE(image2d_array_t, 4)
 DECL_IMAGE_TYPE(image2d_array_t, 3)
+
+// Depth images have one channel. Make the functions with four channels under other names
+#define read_imagef __gen_read_depth
+#define write_imagef __gen_write_depth
+DECL_IMAGE(0, image2d_depth_t, float4, f, 2)
+DECL_IMAGE(0, image2d_array_depth_t, float4, f, 4)
+#undef read_imagef
+#undef write_imagef
+
+#define DECL_DEPTH_IMAGE(image_type, n)                                                      \
+OVERLOADABLE float read_imagef(read_only image_type image, const sampler_t sampler, int##n coord) \
+{                                                                                            \
+  return __gen_read_depth(image, sampler, coord).x;                                          \
+}                                                                                            \
+OVERLOADABLE float read_imagef(read_only image_type image, const sampler_t sampler, float##n coord) \
+{                                                                                            \
+  return __gen_read_depth(image, sampler, coord).x;                                          \
+}                                                                                            \
+OVERLOADABLE float read_imagef(read_only image_type image, int##n coord)                     \
+{                                                                                            \
+  return __gen_read_depth(image, coord).x;                                                   \
+}                                                                                            \
+OVERLOADABLE void write_imagef(write_only image_type image, int##n coord, float depth)       \
+{                                                                                            \
+  __gen_write_depth(image, coord, (float4)(depth, 0, 0, 1));                                 \
+}
+
+DECL_DEPTH_IMAGE(image2d_depth_t, 2)
+DECL_DEPTH_IMAGE(image2d_array_depth_t, 4)
 
 #define DECL_READ_IMAGE1D_BUFFER_NOSAMPLER(access_qual, image_type, image_data_type, \
                                   suffix, coord_type)                         \
@@ -585,6 +580,8 @@ DECL_IMAGE_INFO_COMMON(read_only image1d_array_t)
 DECL_IMAGE_INFO_COMMON(read_only image2d_t)
 DECL_IMAGE_INFO_COMMON(read_only image3d_t)
 DECL_IMAGE_INFO_COMMON(read_only image2d_array_t)
+DECL_IMAGE_INFO_COMMON(read_only image2d_depth_t)
+DECL_IMAGE_INFO_COMMON(read_only image2d_array_depth_t)
 
 DECL_IMAGE_INFO_COMMON(write_only image1d_t)
 DECL_IMAGE_INFO_COMMON(write_only image1d_buffer_t)
@@ -592,27 +589,35 @@ DECL_IMAGE_INFO_COMMON(write_only image1d_array_t)
 DECL_IMAGE_INFO_COMMON(write_only image2d_t)
 DECL_IMAGE_INFO_COMMON(write_only image3d_t)
 DECL_IMAGE_INFO_COMMON(write_only image2d_array_t)
+DECL_IMAGE_INFO_COMMON(write_only image2d_depth_t)
+DECL_IMAGE_INFO_COMMON(write_only image2d_array_depth_t)
 
 
 // 2D extra Info
-OVERLOADABLE int get_image_height(read_only image2d_t image)
-{
-  return __gen_ocl_get_image_height(image);
-}
-OVERLOADABLE int2 get_image_dim(read_only image2d_t image)
-{
-  return (int2){get_image_width(image), get_image_height(image)};
-}
-OVERLOADABLE int get_image_height(write_only image2d_t image)
-{
-  return __gen_ocl_get_image_height(image);
-}
-OVERLOADABLE int2 get_image_dim(write_only image2d_t image)
-{
-  return (int2){get_image_width(image), get_image_height(image)};
-}
+#define DECL_IMAGE_INFO_2D(image_type)                                        \
+  OVERLOADABLE int get_image_height(image_type image)                         \
+  {                                                                           \
+    return __gen_ocl_get_image_height(image);                                 \
+  }                                                                           \
+  OVERLOADABLE int2 get_image_dim(image_type image)                           \
+  {                                                                           \
+    return (int2){get_image_width(image), get_image_height(image)};           \
+  }
+#define DECL_IMAGE_INFO_2D_ARRAY(image_type)                                  \
+  DECL_IMAGE_INFO_2D(image_type)                                              \
+  OVERLOADABLE size_t get_image_array_size(image_type image)                  \
+  {                                                                           \
+    return __gen_ocl_get_image_depth(image);                                  \
+  }
 
-// End of 2D
+DECL_IMAGE_INFO_2D(read_only image2d_t)
+DECL_IMAGE_INFO_2D(write_only image2d_t)
+DECL_IMAGE_INFO_2D(read_only image2d_depth_t)
+DECL_IMAGE_INFO_2D(write_only image2d_depth_t)
+DECL_IMAGE_INFO_2D_ARRAY(read_only image2d_array_t)
+DECL_IMAGE_INFO_2D_ARRAY(write_only image2d_array_t)
+DECL_IMAGE_INFO_2D_ARRAY(read_only image2d_array_depth_t)
+DECL_IMAGE_INFO_2D_ARRAY(write_only image2d_array_depth_t)
 
 // 3D extra Info
 OVERLOADABLE int get_image_height(read_only image3d_t image)
@@ -646,31 +651,6 @@ OVERLOADABLE int4 get_image_dim(write_only image3d_t image)
                  0);
 }
 
-// 2D Array extra Info
-OVERLOADABLE int get_image_height(read_only image2d_array_t image)
-{
-  return __gen_ocl_get_image_height(image);
-}
-OVERLOADABLE int2 get_image_dim(read_only image2d_array_t image)
-{
-  return (int2){get_image_width(image), get_image_height(image)};
-}
-OVERLOADABLE size_t get_image_array_size(read_only image2d_array_t image)
-{
-  return __gen_ocl_get_image_depth(image);
-}
-OVERLOADABLE int get_image_height(write_only image2d_array_t image)
-{
-  return __gen_ocl_get_image_height(image);
-}
-OVERLOADABLE int2 get_image_dim(write_only image2d_array_t image)
-{
-  return (int2){get_image_width(image), get_image_height(image)};
-}
-OVERLOADABLE size_t get_image_array_size(write_only image2d_array_t image)
-{
-  return __gen_ocl_get_image_depth(image);
-}
 // 1D Array info
 OVERLOADABLE size_t get_image_array_size(read_only image1d_array_t image)
 {

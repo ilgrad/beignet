@@ -16,7 +16,7 @@ compared bit by bit with the same code compiled by gcc. Most of these bugs are a
 |---|---|---|
 | Random programs, all types (`fuzz-types.py`) | 58 of 190 | 0 of 1,042 |
 | Random programs, uint and ulong (`fuzz.py`) | 22 of 141 | 0 of 987 |
-| Images (`check-images.py`) | 206 of 4,052 | 0 of 6,808 |
+| Images (`check-images.py`) | 206 of 4,052 | 0 of 6,916 |
 | Integer operations (`check-single-ops.py`) | 17 of 451 | 0 of 451 |
 | Math functions (`check-math.py`) | 3 of 168 | 0 of 168 |
 

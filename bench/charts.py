@@ -17,7 +17,7 @@ OPS = [("rotate", "`rotate` of `uint`", 1.221, 13.62), ("ulong / ulong", "`ulong
 # speed.py, G sin/s without a local size
 GROUPS = [("262,144", 2.430, 3.122), ("100,000", 1.652, 3.383), ("100,003 (prime)", .0731, 3.386), ("1,021 x 257", .0736, 1.646), ("640 x 480", 2.482, 2.984), ("1,366 x 768", 2.729, 3.435)]
 # checks that failed before: name, failed, all; then all checks of this version (none fails)
-WRONG = [("Random programs, all types", "`fuzz-types.py`", 58, 190, 1042), ("Random programs, uint and ulong", "`fuzz.py`", 22, 141, 987), ("Images", "`check-images.py`", 206, 4052, 6808),
+WRONG = [("Random programs, all types", "`fuzz-types.py`", 58, 190, 1042), ("Random programs, uint and ulong", "`fuzz.py`", 22, 141, 987), ("Images", "`check-images.py`", 206, 4052, 6916),
          ("Integer operations", "`check-single-ops.py`", 17, 451, 451), ("Math functions", "`check-math.py`", 3, 168, 168)]
 # bench.py, gpu_matmul.py and cpu.c: LLVM 14 version, this version, processor, unit, more is better
 TASKS = [("Mandelbrot 1024 x 1024", 8.3, 8.0, 53.4, "ms", 0), ("sin, cos, exp, log, sqrt", 824, 878, 203, "M values/s", 1), ("n-body, 8192 points", 1419, 4810, 1762, "M pairs/s", 1),

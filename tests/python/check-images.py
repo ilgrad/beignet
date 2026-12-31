@@ -19,10 +19,12 @@ T, O, M = cl.channel_type, cl.channel_order, cl.mem_object_type
 NAMES = {T.SNORM_INT8: "snorm8", T.SNORM_INT16: "snorm16", T.UNORM_INT8: "unorm8", T.UNORM_INT16: "unorm16", T.SIGNED_INT8: "int8", T.SIGNED_INT16: "int16", T.SIGNED_INT32: "int32",
          T.UNSIGNED_INT8: "uint8", T.UNSIGNED_INT16: "uint16", T.UNSIGNED_INT32: "uint32", T.HALF_FLOAT: "float16", T.FLOAT: "float32"}
 ORDER = {getattr(O, n): k for n, k in dict(R="R", A="A", RG="RG", RA="RA", RGB="RGB", RGBA="RGBA", BGRA="BGRA", ARGB="ARGB", INTENSITY="I", LUMINANCE="L", Rx="Rx", RGx="RGx",
-         RGBx="RGBx", sRGBA="sRGBA", sBGRA="sBGRA", DEPTH="DEPTH").items() if hasattr(O, n)}
-CHANNELS = {"R": "r", "A": "a", "RG": "rg", "RA": "ra", "RGB": "rgb", "RGBA": "rgba", "BGRA": "bgra", "ARGB": "argb", "I": "i", "L": "l"}
+         RGBx="RGBx", sRGBA="sRGBA", sBGRA="sBGRA").items() if hasattr(O, n)}
+ORDER[0x10BD] = "DEPTH"   # pyopencl does not know its name
+CHANNELS = {"R": "r", "A": "a", "RG": "rg", "RA": "ra", "RGB": "rgb", "RGBA": "rgba", "BGRA": "bgra", "ARGB": "argb", "I": "i", "L": "l", "DEPTH": "i"}   # a float is the same as a float4 with 4 equal parts
 TYPES = {"1d": M.IMAGE1D, "1d_buffer": M.IMAGE1D_BUFFER, "1d_array": M.IMAGE1D_ARRAY, "2d": M.IMAGE2D, "2d_array": M.IMAGE2D_ARRAY, "3d": M.IMAGE3D}
 TYPE_NAMES, ORDER_NAMES = ({v: k for k, v in vars(x).items() if isinstance(v, int)} for x in (T, O))
+ORDER_NAMES[0x10BD] = "DEPTH"
 bad, count, skipped = {}, 0, set()
 
 def report(name, ok, text=""):
@@ -68,6 +70,8 @@ class Fmt:
 def formats(t, flags=cl.mem_flags.READ_WRITE):
     r = [Fmt(f) for f in cl.get_supported_image_formats(ctx, flags, TYPES[t])]
     return [f for f in r if f.ok]
+
+def ctype(t, f): return f"image{t}_depth_t" if f.order == "DEPTH" else f"image{t}_t"
 
 def dims(t, big=False):       # (depth or layers, height, width)
     w, h, d = (int(x) for x in rng.integers(1, 90 if big else 40, 3)); d = d % 9 + 1
@@ -124,7 +128,7 @@ def kernel(name, src):
 VEC = {"f": "float4", "i": "int4", "ui": "uint4"}
 
 def read_all(t, f, im, s, extra=""):
-    k = kernel("r", f"kernel void r(read_only image{t}_t im, global {VEC[f.kind]} *o) {{ {GET} o[n] = read_image{f.kind}(im, {COORD[t][1]}); }}")
+    k = kernel("r", f"kernel void r(read_only {ctype(t, f)} im, global {VEC[f.kind]} *o) {{ {GET} o[n] = read_image{f.kind}(im, {COORD[t][1]}); }}")
     o = np.empty(s + (4,), f.vec); b = cl.Buffer(ctx, cl.mem_flags.WRITE_ONLY, o.nbytes); k(q, s[::-1], None, im, b); cl.enqueue_copy(q, o, b); return o
 
 def want(name): return all(w in name for w in args)
@@ -149,7 +153,7 @@ def test_basic(t, f):
     o, r, sl = box(s)
     report("host read with offset" + name, *same(get(t, im, f, r, o[::-1]), a[sl]))
     # write in a kernel
-    k = kernel("w", f"kernel void w(write_only image{t}_t im, global const {VEC[f.kind]} *o) {{ {GET} write_image{f.kind}(im, {COORD[t][1]}, o[n]); }}")
+    k = kernel("w", f"kernel void w(write_only {ctype(t, f)} im, global const {VEC[f.kind]} *o) {{ {GET} write_image{f.kind}(im, {COORD[t][1]}, o[n]{".x" if f.order == "DEPTH" else ""}); }}")
     if f.kind == "f":
         v = (rng.random(s + (4,)) * 2.6 - 1.3).astype(np.float32); v[rng.random(s + (4,)) < .1] = 1
         if f.type == "float16": v *= rng.choice([1, 1e-3, 1e-6, 100, 40000], s + (4,)).astype(np.float32)
@@ -276,7 +280,7 @@ def test_sampler(t, f, norm, addr, linear, const, ints):
     c = c.astype(np.float32)
     ty, cc = ("int4", COORD[t][0].replace("float4", "int4")) if ints else ("float4", COORD[t][0])
     arr = np.zeros((n, 4), np.int32 if ints else np.float32); arr[:, :3] = c; b = cl.Buffer(ctx, cl.mem_flags.COPY_HOST_PTR, hostbuf=arr); o = np.empty((n, 4), f.vec); ob = cl.Buffer(ctx, cl.mem_flags.WRITE_ONLY, o.nbytes)
-    head = f"read_only image{t}_t im, global const {ty} *C, global {VEC[f.kind]} *o"; body = f"{{ size_t i = get_global_id(0); {ty} c = C[i]; o[i] = read_image{f.kind}(im, s, {cc}); }}"
+    head = f"read_only {ctype(t, f)} im, global const {ty} *C, global {VEC[f.kind]} *o"; body = f"{{ size_t i = get_global_id(0); {ty} c = C[i]; o[i] = read_image{f.kind}(im, s, {cc}); }}"
     if const:
         sm = f"CLK_NORMALIZED_COORDS_{'TRUE' if norm else 'FALSE'} | CLK_ADDRESS_{addr} | CLK_FILTER_{'LINEAR' if linear else 'NEAREST'}"
         kernel("t", f"constant sampler_t s = {sm}; kernel void t({head}) {body}")(q, (n,), None, im, b, ob)
@@ -304,7 +308,7 @@ def test_border_weight(t, f):     # a pixel of 1 next to the border of 0: the re
         o = np.empty((n, 4), np.float32); b = cl.Buffer(ctx, cl.mem_flags.COPY_HOST_PTR, hostbuf=c); ob = cl.Buffer(ctx, cl.mem_flags.WRITE_ONLY, o.nbytes)
         sm = f"CLK_NORMALIZED_COORDS_{'TRUE' if norm else 'FALSE'} | CLK_ADDRESS_CLAMP | CLK_FILTER_LINEAR"
         head, tail = (f"constant sampler_t s = {sm}; ", "") if const else ("", ", sampler_t s"); arg = [] if const else [cl.Sampler(ctx, bool(norm), cl.addressing_mode.CLAMP, cl.filter_mode.LINEAR)]
-        kernel("t", f"{head}kernel void t(read_only image{t}_t im, global const float4 *C, global float4 *o{tail}) {{ size_t i = get_global_id(0); float4 c = C[i]; o[i] = read_imagef(im, s, {COORD[t][0]}); }}")(q, (n,), None, im, b, ob, *arg)
+        kernel("t", f"{head}kernel void t(read_only {ctype(t, f)} im, global const float4 *C, global float4 *o{tail}) {{ size_t i = get_global_id(0); float4 c = C[i]; o[i] = read_imagef(im, s, {COORD[t][0]}); }}")(q, (n,), None, im, b, ob, *arg)
         cl.enqueue_copy(q, o, ob); report(f"weight at the border {'normalized' if norm else 'pixels'}|{t} axis {axis} {'const' if const else 'arg'}", *same(o[:, 0], w, .501 / 256))
 
 def test_info(t, f):
@@ -312,7 +316,7 @@ def test_info(t, f):
     q2 = {"1d": "get_image_width(im), 0, 0, 0", "1d_buffer": "get_image_width(im), 0, 0, 0", "1d_array": "get_image_width(im), get_image_array_size(im), 0, 0", "2d": "get_image_width(im), get_image_height(im), get_image_dim(im)",
           "2d_array": "get_image_dim(im), get_image_array_size(im), get_image_height(im)", "3d": "get_image_width(im), get_image_height(im), get_image_depth(im), get_image_dim(im).z"}[t]
     exp = {"1d": [w, 0, 0, 0], "1d_buffer": [w, 0, 0, 0], "1d_array": [w, h, 0, 0], "2d": [w, h, w, h], "2d_array": [w, h, d, h], "3d": [w, h, d, d]}[t] + [f.f.channel_data_type, f.f.channel_order]
-    k = kernel("t", f"kernel void t(read_only image{t}_t im, global int *o) {{ vstore4((int4)({q2}), 0, o); o[4] = get_image_channel_data_type(im); o[5] = get_image_channel_order(im); o[6] = CLK_{TYPE_NAMES[f.f.channel_data_type]}; o[7] = CLK_{ORDER_NAMES[f.f.channel_order]}; }}")
+    k = kernel("t", f"kernel void t(read_only {ctype(t, f)} im, global int *o) {{ vstore4((int4)({q2}), 0, o); o[4] = get_image_channel_data_type(im); o[5] = get_image_channel_order(im); o[6] = CLK_{TYPE_NAMES[f.f.channel_data_type]}; o[7] = CLK_{ORDER_NAMES[f.f.channel_order]}; }}")
     o = np.zeros(8, np.int32); b = cl.Buffer(ctx, cl.mem_flags.COPY_HOST_PTR, hostbuf=o); k(q, (1,), None, im, b); cl.enqueue_copy(q, o, b)
     exp += exp[4:]; report(f"queries|{t} {f.name} {s}", list(o) == exp, f"{list(o)} not {exp}")
     got = [im.get_image_info(x) for x in (cl.image_info.ROW_PITCH, cl.image_info.SLICE_PITCH)]; exp = [w * f.bytes, {"1d_array": 1, "2d_array": h, "3d": h}.get(t, 0) * w * f.bytes]
