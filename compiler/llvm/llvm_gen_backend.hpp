@@ -64,7 +64,9 @@ class Unit;
 /*! All intrinsic Gen functions */
 enum OCLInstrinsic {
 #define DECL_LLVM_GEN_FUNCTION(ID, NAME) GEN_OCL_##ID,
+#define DECL_LLVM_GEN_OVERLOAD(ID, NAME)
 #include "llvm_gen_ocl_function.hxx"
+#undef DECL_LLVM_GEN_OVERLOAD
 #undef DECL_LLVM_GEN_FUNCTION
   GEN_OCL_NOT_FOUND
 };

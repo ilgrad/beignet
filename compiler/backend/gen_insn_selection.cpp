@@ -102,6 +102,7 @@
 #include "ir/profile.hpp"
 #include "sys/cvar.hpp"
 #include <algorithm>
+#include <bit>
 #include <climits>
 #include "sys/pool.hpp"
 
@@ -189,8 +190,7 @@ bool SelectionInstruction::modAcc(void) const {
          this->opcode == SEL_OP_HADD || this->opcode == SEL_OP_RHADD || this->opcode == SEL_OP_I64MUL ||
          this->opcode == SEL_OP_I64_MUL_HI || this->opcode == SEL_OP_I64MADSAT || this->opcode == SEL_OP_I64DIV ||
          this->opcode == SEL_OP_I64REM || this->opcode == SEL_OP_I64SATADD || this->opcode == SEL_OP_I64SATSUB ||
-         this->opcode == SEL_OP_I64HADD || this->opcode == SEL_OP_I64RHADD || this->opcode == SEL_OP_CONVI64_TO_F ||
-         this->opcode == SEL_OP_CONVF_TO_I64 || this->opcode == SEL_OP_MACH;
+         this->opcode == SEL_OP_CONVI64_TO_F || this->opcode == SEL_OP_CONVF_TO_I64 || this->opcode == SEL_OP_MACH;
 }
 
 bool SelectionInstruction::isWrite(void) const {
@@ -222,8 +222,7 @@ bool SelectionInstruction::isNative(void) const {
          this->opcode == SEL_OP_AND || this->opcode == SEL_OP_OR || this->opcode == SEL_OP_XOR ||
          this->opcode == SEL_OP_SHR || this->opcode == SEL_OP_SHL || this->opcode == SEL_OP_ASR ||
          this->opcode == SEL_OP_SEL || this->opcode == SEL_OP_ADD || this->opcode == SEL_OP_MUL ||
-         this->opcode == SEL_OP_FBH || this->opcode == SEL_OP_FBL || this->opcode == SEL_OP_MACH ||
-         this->opcode == SEL_OP_MATH || /* ALU3 */
+         this->opcode == SEL_OP_MACH || this->opcode == SEL_OP_MATH || /* ALU3 */
          this->opcode == SEL_OP_MAD;
 }
 
@@ -394,8 +393,6 @@ public:
   SelectionInstruction *create(SelectionOpcode, uint32_t dstNum, uint32_t srcNum);
   /*! Return the selection register from the GenIR one */
   GenRegister selReg(ir::Register, ir::Type type = ir::TYPE_FLOAT) const;
-  /*! Compute the nth register part when using SIMD8 with Qn (n in 2,3,4) */
-  GenRegister selRegQn(ir::Register, uint32_t quarter, ir::Type type = ir::TYPE_FLOAT) const;
   /*! Size of the stack (should be large enough) */
   enum { MAX_STATE_NUM = 16 };
   /*! Push the current instruction state */
@@ -504,10 +501,9 @@ public:
   ALU1(F32TO16)
   ALU1WithTemp(BSWAP) ALU2(SEL) ALU2(SEL_INT64) ALU1(NOT) ALU2(AND) ALU2(OR) ALU2(XOR) ALU2(I64AND) ALU2(I64OR)
       ALU2(I64XOR) ALU2(SHR) ALU2(SHL) ALU2(ASR) ALU2(ADD) ALU2WithTemp(I64ADD) ALU2WithTemp(I64SUB) ALU2(MUL)
-          ALU1(RNDD) ALU1(RNDU) ALU2(MACH) ALU1(LZD) ALU3(MAD) ALU2WithTemp(MUL_HI) ALU1(FBH) ALU1(FBL) ALU1(CBIT)
-              ALU2WithTemp(HADD) ALU2WithTemp(RHADD) ALU2(UPSAMPLE_LONG) ALU1WithTemp(CONVI_TO_I64)
-                  ALU1WithTemp(CONVF_TO_I64) ALU1(CONVI64_TO_I) I64Shift(I64SHL) I64Shift(I64SHR) I64Shift(I64ASR)
-                      ALU1(BFREV)
+          ALU1(RNDD) ALU1(RNDU) ALU2(MACH) ALU1(LZD) ALU3(MAD) ALU2WithTemp(MUL_HI) ALU1(CBIT) ALU2WithTemp(HADD)
+              ALU2WithTemp(RHADD) ALU2(UPSAMPLE_LONG) ALU1WithTemp(CONVI_TO_I64) ALU1WithTemp(CONVF_TO_I64)
+                  ALU1(CONVI64_TO_I) I64Shift(I64SHL) I64Shift(I64SHR) I64Shift(I64ASR) ALU1(BFREV)
 #undef ALU1
 #undef ALU1WithTemp
 #undef ALU2
@@ -533,10 +529,6 @@ public:
   void I64MADSAT(Reg dst, Reg src0, Reg src1, Reg src2, GenRegister *tmp, int tmp_num);
   /*! High 64bit of x*y */
   void I64_MUL_HI(Reg dst, Reg src0, Reg src1, GenRegister *tmp, int tmp_num);
-  /*! (x+y)>>1 without mod. overflow */
-  void I64HADD(Reg dst, Reg src0, Reg src1, GenRegister *tmp, int tmp_num);
-  /*! (x+y+1)>>1 without mod. overflow */
-  void I64RHADD(Reg dst, Reg src0, Reg src1, GenRegister *tmp, int tmp_num);
   /*! Shift a 64-bit integer */
   void I64Shift(SelectionOpcode opcode, Reg dst, Reg src0, Reg src1, GenRegister tmp[6]);
   /*! Shift by a constant below 64 */
@@ -805,8 +797,6 @@ static uint32_t maxCodeSize(SelectionOpcode opcode) {
   case SEL_OP_I64MUL:
   case SEL_OP_I64_MUL_HI:
   case SEL_OP_I64MADSAT:
-  case SEL_OP_I64HADD:
-  case SEL_OP_I64RHADD:
   case SEL_OP_CONVI64_TO_F:
   case SEL_OP_CONVF_TO_I64: return 128;
   default: return 16;
@@ -1095,12 +1085,6 @@ GenRegister Selection::Opaque::selReg(ir::Register reg, ir::Type type) const {
   default: NOT_SUPPORTED;
   }
   return GenRegister::null();
-}
-
-GenRegister Selection::Opaque::selRegQn(ir::Register reg, uint32_t q, ir::Type type) const {
-  GenRegister sreg = this->selReg(reg, type);
-  sreg.quarter = q;
-  return sreg;
 }
 
 /*! Syntactic sugar for method declaration */
@@ -1706,22 +1690,6 @@ void Selection::Opaque::I64MADSAT(Reg dst, Reg src0, Reg src1, Reg src2, GenRegi
 
 void Selection::Opaque::I64_MUL_HI(Reg dst, Reg src0, Reg src1, GenRegister *tmp, int tmp_num) {
   SelectionInstruction *insn = this->appendInsn(SEL_OP_I64_MUL_HI, tmp_num + 1, 2);
-  insn->dst(0) = dst;
-  insn->src(0) = src0;
-  insn->src(1) = src1;
-  for (int i = 0; i < tmp_num; i++) insn->dst(i + 1) = tmp[i];
-}
-
-void Selection::Opaque::I64HADD(Reg dst, Reg src0, Reg src1, GenRegister *tmp, int tmp_num) {
-  SelectionInstruction *insn = this->appendInsn(SEL_OP_I64HADD, tmp_num + 1, 2);
-  insn->dst(0) = dst;
-  insn->src(0) = src0;
-  insn->src(1) = src1;
-  for (int i = 0; i < tmp_num; i++) insn->dst(i + 1) = tmp[i];
-}
-
-void Selection::Opaque::I64RHADD(Reg dst, Reg src0, Reg src1, GenRegister *tmp, int tmp_num) {
-  SelectionInstruction *insn = this->appendInsn(SEL_OP_I64RHADD, tmp_num + 1, 2);
   insn->dst(0) = dst;
   insn->src(0) = src0;
   insn->src(1) = src1;
@@ -2384,8 +2352,6 @@ INLINE bool emitOne(Selection::Opaque &sel, const ir::UnaryInstruction &insn, bo
   case ir::OP_RNDE: sel.RNDE(dst, src); break;
   case ir::OP_RNDU: sel.RNDU(dst, src); break;
   case ir::OP_RNDZ: sel.RNDZ(dst, src); break;
-  case ir::OP_FBH: sel.FBH(dst, src); break;
-  case ir::OP_FBL: sel.FBL(dst, src); break;
   case ir::OP_CBIT: sel.CBIT(dst, src); break;
   case ir::OP_LZD: sel.LZD(dst, src); break;
   case ir::OP_BFREV: sel.BFREV(dst, src); break;
@@ -2876,36 +2842,6 @@ public:
       sel.RHADD(dst, src0, src1, temp);
       break;
     }
-    case OP_I64HADD: {
-      GenRegister tmp[4];
-      for (int i = 0; i < 4; i++) tmp[i] = sel.selReg(sel.reg(FAMILY_DWORD));
-      sel.I64HADD(dst, src0, src1, tmp, 4);
-      break;
-    }
-    case OP_I64RHADD: {
-      GenRegister tmp[4];
-      for (int i = 0; i < 4; i++) tmp[i] = sel.selReg(sel.reg(FAMILY_DWORD));
-      sel.I64RHADD(dst, src0, src1, tmp, 4);
-      break;
-    }
-    case OP_UPSAMPLE_SHORT: {
-      dst = GenRegister::retype(sel.unpacked_uw(dst.reg()), GEN_TYPE_B);
-      src0 = GenRegister::retype(sel.unpacked_uw(src0.reg()), GEN_TYPE_B);
-      src1 = GenRegister::retype(sel.unpacked_uw(src1.reg()), GEN_TYPE_B);
-      sel.MOV(dst, src1);
-      dst = sel.getOffsetReg(dst, 0, typeSize(GEN_TYPE_B));
-      sel.MOV(dst, src0);
-      break;
-    }
-    case OP_UPSAMPLE_INT: {
-      dst = sel.unpacked_uw(dst.reg());
-      src0 = sel.unpacked_uw(src0.reg());
-      src1 = sel.unpacked_uw(src1.reg());
-      sel.MOV(dst, src1);
-      dst = sel.getOffsetReg(dst, 0, typeSize(GEN_TYPE_W));
-      sel.MOV(dst, src0);
-      break;
-    }
     case OP_UPSAMPLE_LONG: sel.UPSAMPLE_LONG(dst, src0, src1); break;
     default: NOT_IMPLEMENTED;
     }
@@ -3325,6 +3261,77 @@ INLINE uint32_t getByteScatterGatherSize(Selection::Opaque &sel, ir::Type type) 
   }
 }
 
+/* A header for block messages: r0 with other numbers in its first elements */
+static GenRegister emitBlockHeader(Selection::Opaque &sel, auto &&setNumbers) {
+  const GenRegister header = GenRegister::ud8grf(sel.reg(ir::FAMILY_REG));
+  sel.push();
+  sel.curr.execWidth = 8;
+  sel.curr.predicate = GEN_PREDICATE_NONE;
+  sel.curr.noMask = 1;
+  sel.MOV(header, GenRegister::ud8grf(0, 0));
+  sel.curr.execWidth = 1;
+  setNumbers(header);
+  sel.pop();
+  return header;
+}
+
+/* Read or write consecutive values of all lanes. A message has at most 4 registers of data, more need a second one:
+ *        | 16 bits        | 32 bits
+ *        | simd8 | simd16 | simd8 | simd16
+ *   r1   | w0,w1 | w0     | dw0   | dw0
+ *   r2   | w2,w3 | w1     | dw1   | dw0
+ *   r3   | ...   | ...    | ...   | dw1
+ *   r4   | ...   | ...    | ...   | dw1 */
+template <bool write, typename Insn>
+static void emitOWordBlock(Selection::Opaque &sel, const Insn &insn, const GenRegister &address) {
+  const uint32_t SI = insn.getSurfaceIndex(), valueNum = insn.getValueNum();
+  const ir::Type type = insn.getValueType();
+  const uint32_t valueSize = sel.ctx.getSimdWidth() * (type == ir::TYPE_U32 ? 4 : 2);
+  const uint32_t totalSize = valueSize * valueNum;
+  const uint32_t tmpNum = totalSize > 128 ? 128 / valueSize : valueNum;
+  const uint32_t msgNum = valueNum / tmpNum;
+  const uint32_t owordNum = msgNum > 1 ? 8 : totalSize / 16;
+  vector<GenRegister> values, tmp;
+  GenRegister offset;
+
+  for (uint32_t i = 0; i < valueNum; i++) values.push_back(sel.selReg(insn.getValue(i), type));
+  /* A write counts the address in owords */
+  const GenRegister header = emitBlockHeader(sel, [&](const GenRegister &header) {
+    const GenRegister start = GenRegister::toUniform(address, GEN_TYPE_UD);
+    offset = GenRegister::toUniform(sel.getOffsetReg(header, 0, 2 * 4), GEN_TYPE_UD);
+    if (write)
+      sel.SHR(offset, start, GenRegister::immud(4));
+    else
+      sel.MOV(offset, start);
+    sel.MOV(sel.getOffsetReg(header, 0, 5 * 4), GenRegister::immud(0)); /* no base address */
+  });
+  for (uint32_t i = 0; i < tmpNum; i++)
+    tmp.push_back(GenRegister::retype(GenRegister::f8grf(sel.reg(getFamily(type))),
+                                      type == ir::TYPE_U32 ? GEN_TYPE_UD : GEN_TYPE_UW));
+
+  for (uint32_t i = 0; i < msgNum; i++) {
+    for (uint32_t j = 0; write && j < tmpNum; j++) sel.MOV(tmp[j], values[i * tmpNum + j]);
+    if (i > 0) {
+      sel.push();
+      sel.curr.execWidth = 1;
+      sel.ADD(offset, offset, GenRegister::immud(write ? 8 : 128));
+      sel.pop();
+    }
+    if (write) {
+      sel.push();
+      /* With 8 lanes only the first register of the data would be written */
+      sel.curr.execWidth = 16;
+      sel.curr.predicate = GEN_PREDICATE_NONE;
+      sel.curr.noMask = 1;
+      sel.OBWRITE(header, &tmp[0], tmpNum, SI, owordNum);
+      sel.pop();
+    } else {
+      sel.OBREAD(&tmp[0], tmpNum, header, SI, owordNum);
+      for (uint32_t j = 0; j < tmpNum; j++) sel.MOV(values[i * tmpNum + j], tmp[j]);
+    }
+  }
+}
+
 class LoadInstructionPattern : public SelectionPattern {
 public:
   /*! Register the pattern for all opcodes of the family */
@@ -3657,77 +3664,6 @@ public:
     }
   }
 
-  void emitOWordRead(Selection::Opaque &sel, const ir::LoadInstruction &insn, GenRegister address,
-                     ir::AddressSpace addrSpace) const {
-    using namespace ir;
-    uint32_t SI = insn.getSurfaceIndex();
-    const uint32_t vec_size = insn.getValueNum();
-    const uint32_t simdWidth = sel.ctx.getSimdWidth();
-    const Type type = insn.getValueType();
-    const uint32_t typeSize = type == TYPE_U32 ? 4 : 2;
-    const uint32_t genType = type == TYPE_U32 ? GEN_TYPE_UD : GEN_TYPE_UW;
-    const RegisterFamily family = getFamily(type);
-
-    const GenRegister header = GenRegister::ud8grf(sel.reg(FAMILY_REG));
-    vector<GenRegister> valuesVec;
-    vector<GenRegister> tmpVec;
-    for (uint32_t i = 0; i < vec_size; i++) valuesVec.push_back(sel.selReg(insn.getValue(i), type));
-
-    GenRegister headeraddr = GenRegister::toUniform(sel.getOffsetReg(header, 0, 2 * 4), GEN_TYPE_UD);
-    // Make header
-    sel.push();
-    {
-      // Copy r0 into the header first
-      sel.curr.execWidth = 8;
-      sel.curr.predicate = GEN_PREDICATE_NONE;
-      sel.curr.noMask = 1;
-      sel.MOV(header, GenRegister::ud8grf(0, 0));
-
-      // Update the header with the current address
-      sel.curr.execWidth = 1;
-
-      // Put zero in the general state base address
-      sel.MOV(headeraddr, GenRegister::toUniform(address, GEN_TYPE_UD));
-      sel.MOV(sel.getOffsetReg(header, 0, 5 * 4), GenRegister::immud(0));
-    }
-    sel.pop();
-
-    /* For block read we need to unpack the block date into values, and for different
-       * simdwidth and vector size with different type size, we may need to spilt the
-       * block read send message.
-       * We can only get a send message with 5 reg length
-       * so for different combination we have different message length and tmp vector size
-       *              |  simd8  | simd16 |  simd8 | simd16
-       *  r0  |header |         |        |        |
-       *  r1  |date   |  w0,w1  |   w0   |   dw0  |  dw0
-       *  r2  |date   |  w2,w3  |   w1   |   dw1  |  dw0
-       *  r3  |date   | ......  | ...... | ...... |  dw1
-       *  r4  |date   | ....... | ...... | ...... |  dw1
-       */
-
-    uint32_t totalSize = simdWidth * typeSize * vec_size;
-    uint32_t valueSize = simdWidth * typeSize;
-    uint32_t tmp_size = totalSize > 128 ? (128 / valueSize) : vec_size;
-    uint32_t msg_num = vec_size / tmp_size;
-    uint32_t ow_size = msg_num > 1 ? 8 : (totalSize / 16);
-
-    for (uint32_t i = 0; i < tmp_size; i++)
-      tmpVec.push_back(GenRegister::retype(GenRegister::f8grf(sel.reg(family)), genType));
-    for (uint32_t i = 0; i < msg_num; i++) {
-      if (i > 0) {
-        sel.push();
-        {
-          // Update the address in header
-          sel.curr.execWidth = 1;
-          sel.ADD(headeraddr, headeraddr, GenRegister::immud(128));
-        }
-        sel.pop();
-      }
-      sel.OBREAD(&tmpVec[0], tmp_size, header, SI, ow_size);
-      for (uint32_t j = 0; j < tmp_size; j++) sel.MOV(valuesVec[j + i * tmp_size], tmpVec[j]);
-    }
-  }
-
   /*! Implements base class */
   virtual bool emit(Selection::Opaque &sel, SelectionDAG &dag) const {
     using namespace ir;
@@ -3745,7 +3681,7 @@ public:
     const uint32_t elemSize = getByteScatterGatherSize(sel, type);
 
     if (insn.isBlock())
-      this->emitOWordRead(sel, insn, address, addrSpace);
+      emitOWordBlock<false>(sel, insn, address);
     else if (addrSpace == MEM_CONSTANT) {
       // XXX TODO read 64bit constant through constant cache
       // Per HW Spec, constant cache messages can read at least DWORD data.
@@ -3891,84 +3827,6 @@ public:
     }
   }
 
-  void emitOWordWrite(Selection::Opaque &sel, const ir::StoreInstruction &insn, GenRegister address,
-                      ir::AddressSpace addrSpace) const {
-    using namespace ir;
-    uint32_t SI = insn.getSurfaceIndex();
-    const uint32_t vec_size = insn.getValueNum();
-    const uint32_t simdWidth = sel.ctx.getSimdWidth();
-    const Type type = insn.getValueType();
-    const uint32_t typeSize = type == TYPE_U32 ? 4 : 2;
-    const uint32_t genType = type == TYPE_U32 ? GEN_TYPE_UD : GEN_TYPE_UW;
-    const RegisterFamily family = getFamily(type);
-
-    const GenRegister header = GenRegister::ud8grf(sel.reg(FAMILY_REG));
-    vector<GenRegister> valuesVec;
-    vector<GenRegister> tmpVec;
-    for (uint32_t i = 0; i < vec_size; i++) valuesVec.push_back(sel.selReg(insn.getValue(i), type));
-
-    GenRegister headeraddr = GenRegister::toUniform(sel.getOffsetReg(header, 0, 2 * 4), GEN_TYPE_UD);
-    // Make header
-    sel.push();
-    {
-      // Copy r0 into the header first
-      sel.curr.execWidth = 8;
-      sel.curr.predicate = GEN_PREDICATE_NONE;
-      sel.curr.noMask = 1;
-      sel.MOV(header, GenRegister::ud8grf(0, 0));
-
-      // Update the header with the current address
-      sel.curr.execWidth = 1;
-
-      // Put zero in the general state base address
-      sel.SHR(headeraddr, GenRegister::toUniform(address, GEN_TYPE_UD), GenRegister::immud(4));
-      sel.MOV(sel.getOffsetReg(header, 0, 5 * 4), GenRegister::immud(0));
-    }
-    sel.pop();
-
-    /* For block write we need to pack the block date into the tmp, and for different
-       * simdwidth and vector size with different type size, we may need to spilt the
-       * block write send message.
-       * We can only get a send message with 5 reg length
-       * so for different combination we have different message length and tmp vector size
-       *              |  simd8  | simd16 |  simd8 | simd16
-       *  r0  |header |         |        |        |
-       *  r1  |date   |  w0,w1  |   w0   |   dw0  |  dw0
-       *  r2  |date   |  w2,w3  |   w1   |   dw1  |  dw0
-       *  r3  |date   | ......  | ...... | ...... |  dw1
-       *  r4  |date   | ....... | ...... | ...... |  dw1
-       */
-
-    uint32_t totalSize = simdWidth * typeSize * vec_size;
-    uint32_t valueSize = simdWidth * typeSize;
-    uint32_t tmp_size = totalSize > 128 ? (128 / valueSize) : vec_size;
-    uint32_t msg_num = vec_size / tmp_size;
-    uint32_t ow_size = msg_num > 1 ? 8 : (totalSize / 16);
-
-    for (uint32_t i = 0; i < tmp_size; i++)
-      tmpVec.push_back(GenRegister::retype(GenRegister::f8grf(sel.reg(family)), genType));
-    for (uint32_t i = 0; i < msg_num; i++) {
-      for (uint32_t j = 0; j < tmp_size; j++) sel.MOV(tmpVec[j], valuesVec[j + i * tmp_size]);
-      if (i > 0) {
-        sel.push();
-        {
-          // Update the address in header
-          sel.curr.execWidth = 1;
-          sel.ADD(headeraddr, headeraddr, GenRegister::immud(8));
-        }
-        sel.pop();
-      }
-      sel.push();
-      // In simd8 mode, when data reg has more than 1 reg, execWidth 8 will get wrong
-      // result, so set the execWidth to 16.
-      sel.curr.execWidth = 16;
-      sel.curr.predicate = GEN_PREDICATE_NONE;
-      sel.curr.noMask = 1;
-      sel.OBWRITE(header, &tmpVec[0], tmp_size, SI, ow_size);
-      sel.pop();
-    }
-  }
-
   virtual bool emit(Selection::Opaque &sel, SelectionDAG &dag) const {
     using namespace ir;
     const ir::StoreInstruction &insn = cast<ir::StoreInstruction>(dag.insn);
@@ -3981,7 +3839,7 @@ public:
     const bool isUniform = sel.isScalarReg(insn.getAddressRegister()) && sel.isScalarReg(insn.getValue(0));
 
     if (insn.isBlock())
-      this->emitOWordWrite(sel, insn, address, addrSpace);
+      emitOWordBlock<true>(sel, insn, address);
     else if (insn.isAligned() == true && elemSize == GEN_BYTE_SCATTER_QWORD)
       this->emitWrite64(sel, insn, address, addrSpace);
     else if (insn.isAligned() == true && elemSize == GEN_BYTE_SCATTER_DWORD)
@@ -5609,221 +5467,114 @@ public:
   }
 };
 
-static uint32_t fixBlockSize(uint8_t width, uint8_t height, uint32_t vec_size, uint32_t typeSize, uint32_t simdWidth,
-                             uint32_t &block_width) {
-  uint32_t blocksize = 0;
-  if (width && height) {
-    if (width * height * typeSize > vec_size * simdWidth * typeSize) {
-      if (width <= simdWidth * vec_size) {
-        height = vec_size * simdWidth / width;
-      } else {
-        height = 1;
-        width = vec_size * simdWidth / height;
-      }
-    }
-  } else {
+/* Read or write a block of an image. Its elements, row after row, are those of all lanes for the first component of the
+ * vector, then for the second one and so on */
+template <bool write, typename Insn> static void emitMediaBlock(Selection::Opaque &sel, const Insn &insn) {
+  const uint32_t valueNum = insn.getVectorSize(), simdWidth = sel.curr.execWidth, image = insn.getImageIndex();
+  const uint32_t elementNum = simdWidth * valueNum;
+  const ir::Type type = insn.getType();
+  const uint32_t typeSize = ir::getFamilySize(getFamily(type));
+  uint32_t width = insn.getWidth(), height = insn.getHeight();
+  vector<GenRegister> values, data;
+
+  if (width == 0 || height == 0) {
     width = simdWidth;
-    height = vec_size;
+    height = valueNum;
+  } else if (width > elementNum) {
+    width = elementNum;
+    height = 1;
+  } else
+    height = std::min(height, elementNum / width);
+
+  /* A message has at most 32 bytes of a row. In its registers a row begins at a multiple of the next power of two */
+  const uint32_t rowSize = width * typeSize, messageNum = rowSize > 32 ? 2 : 1, partSize = rowSize / messageNum;
+  const uint32_t pitch = std::bit_ceil(partSize), regNum = alignUp(height * pitch, GEN_REG_SIZE) / GEN_REG_SIZE;
+  /* The data have the order of the lanes already */
+  const bool inOrder = typeSize != 1 && messageNum == 1 && pitch == partSize && width * height == elementNum;
+
+  for (uint32_t i = 0; i < valueNum; ++i) {
+    if constexpr (write)
+      values.push_back(sel.selReg(insn.getSrc(2 + i), type));
+    else
+      values.push_back(sel.selReg(insn.getDst(i), type));
   }
-  block_width = typeSize * (width < simdWidth ? width : simdWidth);
-  blocksize = (block_width - 1) % 32 | (height - 1) << 16;
-  return blocksize;
-}
-/*! Media Block Read pattern */
-DECL_PATTERN(MediaBlockReadInstruction) {
-  bool emitOne(Selection::Opaque & sel, const ir::MediaBlockReadInstruction &insn, bool &markChildren) const {
-    using namespace ir;
-    uint32_t vec_size = insn.getVectorSize();
-    uint32_t simdWidth = sel.curr.execWidth;
-    const Type type = insn.getType();
-    uint32_t typeSize = 0;
-    if (type == TYPE_U32) {
-      typeSize = 4;
-    } else if (type == TYPE_U16) {
-      typeSize = 2;
-    } else if (type == TYPE_U8) {
-      typeSize = 1;
-    } else
-      NOT_IMPLEMENTED;
-    uint32_t response_size = simdWidth * vec_size * typeSize / 32;
-    // ushort in simd8 will have half reg thus 0.5 reg size, but response lenght is still 1
-    response_size = response_size ? response_size : 1;
-    uint32_t block_width = 0;
-    uint32_t blocksize = fixBlockSize(insn.getWidth(), insn.getHeight(), vec_size, typeSize, simdWidth, block_width);
-
-    vector<GenRegister> valuesVec;
-    vector<GenRegister> tmpVec;
-    for (uint32_t i = 0; i < vec_size; ++i) {
-      valuesVec.push_back(sel.selReg(insn.getDst(i), type));
-      if ((simdWidth == 16 && typeSize == 4) || typeSize == 1)
-        tmpVec.push_back(GenRegister::ud8grf(sel.reg(FAMILY_REG)));
+  if (!inOrder)
+    for (uint32_t i = 0; i < regNum; i++) data.push_back(GenRegister::ud8grf(sel.reg(ir::FAMILY_REG)));
+  else if (write)
+    for (uint32_t i = 0; i < valueNum; i++) {
+      data.push_back(sel.selReg(sel.reg(getFamily(type)), type));
+      sel.MOV(data[i], values[i]);
     }
-    const GenRegister coordx = GenRegister::toUniform(sel.selReg(insn.getSrc(0), TYPE_U32), GEN_TYPE_UD);
-    const GenRegister coordy = GenRegister::toUniform(sel.selReg(insn.getSrc(1), TYPE_U32), GEN_TYPE_UD);
-    const GenRegister header = GenRegister::ud8grf(sel.reg(FAMILY_REG));
-    const GenRegister offsetx = GenRegister::toUniform(sel.getOffsetReg(header, 0, 0 * 4), GEN_TYPE_UD);
-    const GenRegister offsety = GenRegister::toUniform(sel.getOffsetReg(header, 0, 1 * 4), GEN_TYPE_UD);
-    const GenRegister blocksizereg = sel.getOffsetReg(header, 0, 2 * 4);
+  else
+    data = values;
 
-    // Make header
-    sel.push();
-    // Copy r0 into the header first
+  const GenRegister x = GenRegister::toUniform(sel.selReg(insn.getSrc(0), ir::TYPE_U32), GEN_TYPE_UD);
+  const GenRegister y = GenRegister::toUniform(sel.selReg(insn.getSrc(1), ir::TYPE_U32), GEN_TYPE_UD);
+  GenRegister offsetX;
+  const GenRegister header = emitBlockHeader(sel, [&](const GenRegister &header) {
+    offsetX = GenRegister::toUniform(sel.getOffsetReg(header, 0, 0 * 4), GEN_TYPE_UD);
+    sel.MOV(offsetX, x);
+    sel.MOV(GenRegister::toUniform(sel.getOffsetReg(header, 0, 1 * 4), GEN_TYPE_UD), y);
+    sel.MOV(sel.getOffsetReg(header, 0, 2 * 4), GenRegister::immud((partSize - 1) | (height - 1) << 16));
+  });
+
+  /* 8 lanes of a value from this one, or only this one */
+  const auto lanes = [&](const GenRegister &value, uint32_t lane) {
+    if (value.hstride == GEN_HORIZONTAL_STRIDE_0) return value;
+    GenRegister part = sel.getOffsetReg(value, 0, lane * typeSize * (typeSize == 1 ? 2 : 1), !write);
+    if (sel.curr.execWidth == 1) return GenRegister::toUniform(part, value.type);
+    part.width = GEN_WIDTH_8;
+    part.vstride = typeSize == 1 ? GEN_VERTICAL_STRIDE_16 : GEN_VERTICAL_STRIDE_8;
+    return part;
+  };
+  const auto moveData = [&](uint32_t message) {
+    const uint32_t columnNum = partSize / typeSize;
+    for (uint32_t row = 0; row < height; row++)
+      for (uint32_t column = 0; column < columnNum; column += sel.curr.execWidth) {
+        const uint32_t element = row * width + message * columnNum + column, lane = element % simdWidth;
+        sel.curr.execWidth = lane % 8 == 0 && column + 8 <= columnNum ? 8 : 1;
+        const uint32_t offset = row * pitch + column * typeSize;
+        /* Named by its own register: the allocator frees each register of the block after its last use */
+        GenRegister inData = GenRegister::retype(
+            sel.getOffsetReg(data[offset / GEN_REG_SIZE], 0, offset % GEN_REG_SIZE, write), values[0].type);
+        if (sel.curr.execWidth == 1) inData = GenRegister::toUniform(inData, inData.type);
+        const GenRegister inValue = lanes(values[element / simdWidth], lane);
+        sel.MOV(write ? inData : inValue, write ? inValue : inData);
+      }
     sel.curr.execWidth = 8;
-    sel.curr.predicate = GEN_PREDICATE_NONE;
-    sel.curr.noMask = 1;
-    sel.MOV(header, GenRegister::ud8grf(0, 0));
+  };
 
-    // Update the header with the coord
-    sel.curr.execWidth = 1;
-    sel.MOV(offsetx, coordx);
-    sel.MOV(offsety, coordy);
-    // Update block width and height
-    sel.MOV(blocksizereg, GenRegister::immud(blocksize));
-    sel.pop();
-
-    if (block_width < 64) {
-      sel.push();
-      sel.curr.execWidth = 8;
-      sel.curr.predicate = GEN_PREDICATE_NONE;
-      sel.curr.noMask = 1;
-      // Now read the data
-      if (typeSize == 1) {
-        sel.MBREAD(&tmpVec[0], vec_size, header, insn.getImageIndex(), response_size);
-        for (uint32_t i = 0; i < vec_size; i++) {
-          sel.MOV(valuesVec[i], sel.getOffsetReg(GenRegister::retype(tmpVec[0], GEN_TYPE_UB), 0, i * simdWidth));
-          sel.MOV(sel.getOffsetReg(valuesVec[i], 0, 16),
-                  sel.getOffsetReg(GenRegister::retype(tmpVec[0], GEN_TYPE_UB), 0, i * simdWidth + 8));
-        }
-      } else
-        sel.MBREAD(&valuesVec[0], vec_size, header, insn.getImageIndex(), response_size);
-
-      sel.pop();
-    } else if (block_width == 64) {
-      sel.push();
-      sel.curr.execWidth = 8;
-      sel.curr.predicate = GEN_PREDICATE_NONE;
-      sel.curr.noMask = 1;
-      sel.MBREAD(&tmpVec[0], vec_size, header, insn.getImageIndex(), vec_size);
-      for (uint32_t i = 0; i < vec_size; i++) sel.MOV(valuesVec[i], tmpVec[i]);
-
-      // Second half
-      // Update the header with the coord
+  sel.push();
+  sel.curr.execWidth = 8;
+  sel.curr.predicate = GEN_PREDICATE_NONE;
+  sel.curr.noMask = 1;
+  for (uint32_t message = 0; message < messageNum; message++) {
+    if (message > 0) {
       sel.curr.execWidth = 1;
-      sel.ADD(offsetx, offsetx, GenRegister::immud(32));
-
-      // Now read the data
+      sel.ADD(offsetX, offsetX, GenRegister::immud(partSize));
       sel.curr.execWidth = 8;
-      sel.MBREAD(&tmpVec[0], vec_size, header, insn.getImageIndex(), vec_size);
+    }
+    if (write && !inOrder) moveData(message);
+    if (write)
+      sel.MBWRITE(header, &data[0], data.size(), image, regNum);
+    else
+      sel.MBREAD(&data[0], data.size(), header, image, regNum);
+    if (!write && !inOrder) moveData(message);
+  }
+  sel.pop();
+}
 
-      // Move the reg to fit vector rule.
-      for (uint32_t i = 0; i < vec_size; i++) sel.MOV(sel.getOffsetReg(valuesVec[i], 0, 32), tmpVec[i]);
-      sel.pop();
-    } else
-      NOT_IMPLEMENTED;
-
+DECL_PATTERN(MediaBlockReadInstruction) {
+  bool emitOne(Selection::Opaque & sel, const ir::MediaBlockReadInstruction &insn, bool &) const {
+    emitMediaBlock<false>(sel, insn);
     return true;
   }
   DECL_CTOR(MediaBlockReadInstruction, 1, 1);
 };
 
-/*! Media Block Write pattern */
 DECL_PATTERN(MediaBlockWriteInstruction) {
-  bool emitOne(Selection::Opaque & sel, const ir::MediaBlockWriteInstruction &insn, bool &markChildren) const {
-    using namespace ir;
-    uint32_t vec_size = insn.getVectorSize();
-    const Type type = insn.getType();
-    uint32_t simdWidth = sel.curr.execWidth;
-    const uint32_t genType = type == TYPE_U32 ? GEN_TYPE_UD : GEN_TYPE_UW;
-    const RegisterFamily family = getFamily(type);
-    uint32_t typeSize = 0;
-    if (type == TYPE_U32) {
-      typeSize = 4;
-    } else if (type == TYPE_U16) {
-      typeSize = 2;
-    } else if (type == TYPE_U8) {
-      typeSize = 1;
-    } else
-      NOT_IMPLEMENTED;
-    // ushort in simd8 will have half reg, but data lenght is still 1
-    uint32_t data_size = simdWidth * vec_size * typeSize / 32;
-    data_size = data_size ? data_size : 1;
-    uint32_t block_width = 0;
-    uint32_t blocksize = fixBlockSize(insn.getWidth(), insn.getHeight(), vec_size, typeSize, simdWidth, block_width);
-
-    vector<GenRegister> valuesVec;
-    vector<GenRegister> tmpVec;
-    for (uint32_t i = 0; i < vec_size; ++i) {
-      valuesVec.push_back(sel.selReg(insn.getSrc(2 + i), type));
-      if (simdWidth == 16 && typeSize == 4)
-        tmpVec.push_back(GenRegister::ud8grf(sel.reg(FAMILY_REG)));
-      else
-        tmpVec.push_back(GenRegister::retype(GenRegister::f8grf(sel.reg(family)), genType));
-    }
-    const GenRegister coordx = GenRegister::toUniform(sel.selReg(insn.getSrc(0), TYPE_U32), GEN_TYPE_UD);
-    const GenRegister coordy = GenRegister::toUniform(sel.selReg(insn.getSrc(1), TYPE_U32), GEN_TYPE_UD);
-    const GenRegister header = GenRegister::ud8grf(sel.reg(FAMILY_REG));
-    const GenRegister offsetx = GenRegister::toUniform(sel.getOffsetReg(header, 0, 0 * 4), GEN_TYPE_UD);
-    const GenRegister offsety = GenRegister::toUniform(sel.getOffsetReg(header, 0, 1 * 4), GEN_TYPE_UD);
-    const GenRegister blocksizereg = sel.getOffsetReg(header, 0, 2 * 4);
-
-    // Make header
-    sel.push();
-    // Copy r0 into the header first
-    sel.curr.execWidth = 8;
-    sel.curr.predicate = GEN_PREDICATE_NONE;
-    sel.curr.noMask = 1;
-    sel.MOV(header, GenRegister::ud8grf(0, 0));
-
-    // Update the header with the coord
-    sel.curr.execWidth = 1;
-    sel.MOV(offsetx, coordx);
-    sel.MOV(offsety, coordy);
-    // Update block width and height
-    sel.MOV(blocksizereg, GenRegister::immud(blocksize));
-    sel.pop();
-
-    if (block_width < 64) {
-      for (uint32_t i = 0; i < vec_size; ++i) {
-        sel.MOV(tmpVec[i], valuesVec[i]);
-      }
-      sel.push();
-      sel.curr.execWidth = 8;
-      sel.curr.predicate = GEN_PREDICATE_NONE;
-      sel.curr.noMask = 1;
-      // Now write the data
-      if (typeSize == 1) {
-        for (uint32_t i = 0; i < vec_size; i++) {
-          sel.MOV(sel.getOffsetReg(GenRegister::retype(tmpVec[0], GEN_TYPE_UB), 0, i * simdWidth), valuesVec[i]);
-          sel.MOV(sel.getOffsetReg(GenRegister::retype(tmpVec[0], GEN_TYPE_UB), 0, i * simdWidth + 8),
-                  sel.getOffsetReg(valuesVec[i], 0, 16));
-        }
-        sel.MBWRITE(header, &tmpVec[0], vec_size, insn.getImageIndex(), data_size);
-      } else
-        sel.MBWRITE(header, &tmpVec[0], vec_size, insn.getImageIndex(), data_size);
-      sel.pop();
-    } else if (block_width == 64) {
-      sel.push();
-      sel.curr.execWidth = 8;
-      sel.curr.predicate = GEN_PREDICATE_NONE;
-      sel.curr.noMask = 1;
-      for (uint32_t i = 0; i < vec_size; i++) sel.MOV(tmpVec[i], valuesVec[i]);
-      sel.MBWRITE(header, &tmpVec[0], vec_size, insn.getImageIndex(), vec_size);
-
-      // Second half
-      // Update the header with the coord
-      sel.curr.execWidth = 1;
-      sel.ADD(offsetx, offsetx, GenRegister::immud(32));
-
-      sel.curr.execWidth = 8;
-      for (uint32_t i = 0; i < vec_size; i++) sel.MOV(tmpVec[i], sel.getOffsetReg(valuesVec[i], 0, 32));
-      // Now write the data
-      sel.MBWRITE(header, &tmpVec[0], vec_size, insn.getImageIndex(), vec_size);
-
-      // Move the reg to fit vector rule.
-      sel.pop();
-    } else
-      NOT_IMPLEMENTED;
-
+  bool emitOne(Selection::Opaque & sel, const ir::MediaBlockWriteInstruction &insn, bool &) const {
+    emitMediaBlock<true>(sel, insn);
     return true;
   }
   DECL_CTOR(MediaBlockWriteInstruction, 1, 1);

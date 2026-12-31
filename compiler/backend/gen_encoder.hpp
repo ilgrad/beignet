@@ -98,7 +98,6 @@ public:
 #define ALU3(OP) void OP(GenRegister dest, GenRegister src0, GenRegister src1, GenRegister src2);
   ALU1(MOV)
   ALU1(FBH)
-  ALU1(FBL)
   ALU1(CBIT)
   ALU2(SUBB)
   ALU1(RNDZ)

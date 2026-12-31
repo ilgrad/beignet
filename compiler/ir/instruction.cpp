@@ -1970,80 +1970,20 @@ Immediate LoadImmInstruction::getImmediate(void) const {
 ///////////////////////////////////////////////////////////////////////////
 // Implements the emission functions
 ///////////////////////////////////////////////////////////////////////////
-// For all nullary functions with given opcode
 Instruction ALU0(Opcode opcode, Type type, Register dst) {
   return internal::NullaryInstruction(opcode, type, dst).convert();
 }
 
-// All nullary functions
-#define DECL_EMIT_FUNCTION(NAME) \
-  Instruction NAME(Type type, Register dst) { return ALU0(OP_##NAME, type, dst); }
-
-DECL_EMIT_FUNCTION(SIMD_SIZE)
-DECL_EMIT_FUNCTION(SIMD_ID)
-
-#undef DECL_EMIT_FUNCTION
-
-// For all unary functions with given opcode
 Instruction ALU1(Opcode opcode, Type type, Register dst, Register src) {
   return internal::UnaryInstruction(opcode, type, dst, src).convert();
 }
 
-// All unary functions
-#define DECL_EMIT_FUNCTION(NAME) \
-  Instruction NAME(Type type, Register dst, Register src) { return ALU1(OP_##NAME, type, dst, src); }
-
-DECL_EMIT_FUNCTION(MOV)
-DECL_EMIT_FUNCTION(FBH)
-DECL_EMIT_FUNCTION(FBL)
-DECL_EMIT_FUNCTION(CBIT)
-DECL_EMIT_FUNCTION(LZD)
-DECL_EMIT_FUNCTION(COS)
-DECL_EMIT_FUNCTION(SIN)
-DECL_EMIT_FUNCTION(LOG)
-DECL_EMIT_FUNCTION(SQR)
-DECL_EMIT_FUNCTION(RSQ)
-DECL_EMIT_FUNCTION(RNDD)
-DECL_EMIT_FUNCTION(RNDE)
-DECL_EMIT_FUNCTION(RNDU)
-DECL_EMIT_FUNCTION(RNDZ)
-DECL_EMIT_FUNCTION(BFREV)
-
-#undef DECL_EMIT_FUNCTION
-
-// All binary functions
-#define DECL_EMIT_FUNCTION(NAME)                                                    \
-  Instruction NAME(Type type, Register dst, Register src0, Register src1) {         \
-    return internal::BinaryInstruction(OP_##NAME, type, dst, src0, src1).convert(); \
-  }
-
-DECL_EMIT_FUNCTION(POW)
-DECL_EMIT_FUNCTION(MUL)
-DECL_EMIT_FUNCTION(ADD)
-DECL_EMIT_FUNCTION(ADDSAT)
-DECL_EMIT_FUNCTION(SUB)
-DECL_EMIT_FUNCTION(SUBSAT)
-DECL_EMIT_FUNCTION(MUL_HI)
-DECL_EMIT_FUNCTION(I64_MUL_HI)
-DECL_EMIT_FUNCTION(UPSAMPLE_SHORT)
-DECL_EMIT_FUNCTION(UPSAMPLE_INT)
-DECL_EMIT_FUNCTION(UPSAMPLE_LONG)
-DECL_EMIT_FUNCTION(DIV)
-DECL_EMIT_FUNCTION(REM)
-DECL_EMIT_FUNCTION(SHL)
-DECL_EMIT_FUNCTION(SHR)
-DECL_EMIT_FUNCTION(ASR)
-DECL_EMIT_FUNCTION(BSF)
-DECL_EMIT_FUNCTION(BSB)
-DECL_EMIT_FUNCTION(OR)
-DECL_EMIT_FUNCTION(XOR)
-DECL_EMIT_FUNCTION(AND)
-DECL_EMIT_FUNCTION(HADD)
-DECL_EMIT_FUNCTION(RHADD)
-DECL_EMIT_FUNCTION(I64HADD)
-DECL_EMIT_FUNCTION(I64RHADD)
-
-#undef DECL_EMIT_FUNCTION
+Instruction ALU2(Opcode opcode, Type type, Register dst, Register src0, Register src1) {
+  if (opcode == OP_SIMD_SHUFFLE) return internal::SimdShuffleInstruction(type, dst, src0, src1).convert();
+  if (isOpcodeFrom<CompareInstruction>(opcode))
+    return internal::CompareInstruction(opcode, type, dst, src0, src1).convert();
+  return internal::BinaryInstruction(opcode, type, dst, src0, src1).convert();
+}
 
 // SEL
 Instruction SEL(Type type, Register dst, Tuple src) { return internal::SelectInstruction(type, dst, src).convert(); }
@@ -2055,23 +1995,6 @@ Instruction I64MADSAT(Type type, Register dst, Tuple src) {
 Instruction MAD(Type type, Register dst, Tuple src) {
   return internal::TernaryInstruction(OP_MAD, type, dst, src).convert();
 }
-
-// All compare functions
-#define DECL_EMIT_FUNCTION(NAME)                                               \
-  Instruction NAME(Type type, Register dst, Register src0, Register src1) {    \
-    const internal::CompareInstruction insn(OP_##NAME, type, dst, src0, src1); \
-    return insn.convert();                                                     \
-  }
-
-DECL_EMIT_FUNCTION(EQ)
-DECL_EMIT_FUNCTION(NE)
-DECL_EMIT_FUNCTION(LE)
-DECL_EMIT_FUNCTION(LT)
-DECL_EMIT_FUNCTION(GE)
-DECL_EMIT_FUNCTION(GT)
-DECL_EMIT_FUNCTION(ORD)
-
-#undef DECL_EMIT_FUNCTION
 
 // BITCAST
 Instruction BITCAST(Type dstType, Type srcType, Tuple dst, Tuple src, uint8_t dstNum, uint8_t srcNum) {
@@ -2179,9 +2102,6 @@ Instruction READ_ARF(Type type, Register dst, ARFRegister arf) {
 }
 Instruction REGION(Register dst, Register src, uint32_t offset) {
   return internal::RegionInstruction(dst, src, offset).convert();
-}
-Instruction SIMD_SHUFFLE(Type type, Register dst, Register src0, Register src1) {
-  return internal::SimdShuffleInstruction(type, dst, src0, src1).convert();
 }
 
 Instruction INDIRECT_MOV(Type type, Register dst, Register src0, Register src1, uint32_t offset) {

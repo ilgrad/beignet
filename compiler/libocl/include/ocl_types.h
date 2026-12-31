@@ -28,6 +28,7 @@
 #define INLINE inline __attribute__((always_inline))
 #define OVERLOADABLE __attribute__((overloadable))
 #define CONST __attribute__((const))
+#define PURE __attribute__((pure))
 #define INLINE_OVERLOADABLE inline __attribute__((overloadable,always_inline))
 
 /////////////////////////////////////////////////////////////////////////////

@@ -265,8 +265,6 @@ void GenContext::emitUnaryInstruction(const SelectionInstruction &insn) {
   switch (insn.opcode) {
   case SEL_OP_MOV: p->MOV(dst, src, insn.extra.function); break;
   case SEL_OP_READ_ARF: p->MOV(dst, src); break;
-  case SEL_OP_FBH: p->FBH(dst, src); break;
-  case SEL_OP_FBL: p->FBL(dst, src); break;
   case SEL_OP_CBIT: p->CBIT(dst, src); break;
   case SEL_OP_LZD: p->LZD(dst, src); break;
   case SEL_OP_NOT: p->NOT(dst, src); break;
@@ -937,63 +935,6 @@ void GenContext::emitI64MADSATInstruction(const SelectionInstruction &insn) {
   }
   storeTopHalf(dest, g);
   storeBottomHalf(dest, h);
-}
-
-void GenContext::emitI64HADDInstruction(const SelectionInstruction &insn) {
-  GenRegister dest = ra->genReg(insn.dst(0));
-  GenRegister x = ra->genReg(insn.src(0));
-  GenRegister y = ra->genReg(insn.src(1));
-  GenRegister a = ra->genReg(insn.dst(1));
-  GenRegister b = ra->genReg(insn.dst(2));
-  GenRegister c = ra->genReg(insn.dst(3));
-  GenRegister d = ra->genReg(insn.dst(4));
-  a.type = b.type = c.type = d.type = GEN_TYPE_UD;
-  loadBottomHalf(a, x);
-  loadBottomHalf(b, y);
-  loadTopHalf(c, x);
-  loadTopHalf(d, y);
-  addWithCarry(a, a, b);
-  addWithCarry(c, c, b);
-  addWithCarry(c, c, d);
-  p->ADD(b, b, d);
-  p->SHR(a, a, GenRegister::immud(1));
-  p->SHL(d, c, GenRegister::immud(31));
-  p->OR(a, a, d);
-  p->SHR(c, c, GenRegister::immud(1));
-  p->SHL(d, b, GenRegister::immud(31));
-  p->OR(c, c, d);
-  storeBottomHalf(dest, a);
-  storeTopHalf(dest, c);
-}
-
-void GenContext::emitI64RHADDInstruction(const SelectionInstruction &insn) {
-  GenRegister dest = ra->genReg(insn.dst(0));
-  GenRegister x = ra->genReg(insn.src(0));
-  GenRegister y = ra->genReg(insn.src(1));
-  GenRegister a = ra->genReg(insn.dst(1));
-  GenRegister b = ra->genReg(insn.dst(2));
-  GenRegister c = ra->genReg(insn.dst(3));
-  GenRegister d = ra->genReg(insn.dst(4));
-  a.type = b.type = c.type = d.type = GEN_TYPE_UD;
-  loadBottomHalf(a, x);
-  loadBottomHalf(b, y);
-  addWithCarry(a, a, b);
-  p->MOV(c, GenRegister::immud(1));
-  addWithCarry(a, a, c);
-  p->ADD(b, b, c);
-  loadTopHalf(c, x);
-  loadTopHalf(d, y);
-  addWithCarry(c, c, b);
-  addWithCarry(c, c, d);
-  p->ADD(b, b, d);
-  p->SHR(a, a, GenRegister::immud(1));
-  p->SHL(d, c, GenRegister::immud(31));
-  p->OR(a, a, d);
-  p->SHR(c, c, GenRegister::immud(1));
-  p->SHL(d, b, GenRegister::immud(31));
-  p->OR(c, c, d);
-  storeBottomHalf(dest, a);
-  storeTopHalf(dest, c);
 }
 
 void GenContext::emitI64ShiftImmInstruction(const SelectionInstruction &insn) {

@@ -31,20 +31,10 @@
 #include "sys/intrusive_list.hpp"
 
 #include <ostream>
+#include <type_traits>
 
 namespace gbe {
 namespace ir {
-struct BTI {
-  uint8_t isConst; // whether fixed bti
-  union {
-    Register reg;       // mixed reg
-    unsigned short imm; // fixed bti
-  };
-
-  BTI() : isConst(0) {}
-  ~BTI() {}
-};
-
 /*! All opcodes */
 enum Opcode : uint8_t {
 #define DECL_INSN(INSN, FAMILY) OP_##INSN,
@@ -596,16 +586,10 @@ template <typename T> INLINE const T &cast(const Instruction &insn) {
 }
 
 /*! Indicates if the given opcode belongs the given instruction family */
-template <typename T, typename U> struct EqualType {
-  enum { value = false };
-};
-template <typename T> struct EqualType<T, T> {
-  enum { value = true };
-};
 template <typename T> INLINE bool isOpcodeFrom(Opcode op) {
   switch (op) {
 #define DECL_INSN(OPCODE, FAMILY) \
-  case OP_##OPCODE: return EqualType<T, FAMILY>::value;
+  case OP_##OPCODE: return std::is_same_v<T, FAMILY>;
 #include "instruction.hxx"
 #undef DECL_INSN
   default: NOT_SUPPORTED; return false;
@@ -616,128 +600,18 @@ template <typename T> INLINE bool isOpcodeFrom(Opcode op) {
 /// All emission functions
 ///////////////////////////////////////////////////////////////////////////
 
-/*! alu0.type dst */
+/*! opcode.type dst */
 Instruction ALU0(Opcode opcode, Type type, Register dst);
-/*! simd_size.type dst */
-Instruction SIMD_SIZE(Type type, Register dst);
-/*! simd_id.type dst */
-Instruction SIMD_ID(Type type, Register dst);
-/*! alu1.type dst src */
+/*! opcode.type dst src */
 Instruction ALU1(Opcode opcode, Type type, Register dst, Register src);
-/*! mov.type dst src */
-Instruction MOV(Type type, Register dst, Register src);
-/*! cos.type dst src */
-Instruction COS(Type type, Register dst, Register src);
-/*! sin.type dst src */
-Instruction SIN(Type type, Register dst, Register src);
-/*! mul_hi.type dst src */
-Instruction MUL_HI(Type type, Register dst, Register src0, Register src1);
-/*! i64_mul_hi.type dst src */
-Instruction I64_MUL_HI(Type type, Register dst, Register src0, Register src1);
+/*! opcode.type dst src0 src1. Also comparisons */
+Instruction ALU2(Opcode opcode, Type type, Register dst, Register src0, Register src1);
+/*! sel.type dst {cond, src0, src1} (== src) */
+Instruction SEL(Type type, Register dst, Tuple src);
 /*! i64madsat.type dst src */
 Instruction I64MADSAT(Type type, Register dst, Tuple src);
 /*! mad.type dst src */
 Instruction MAD(Type type, Register dst, Tuple src);
-/*! upsample_short.type dst src */
-Instruction UPSAMPLE_SHORT(Type type, Register dst, Register src0, Register src1);
-/*! upsample_int.type dst src */
-Instruction UPSAMPLE_INT(Type type, Register dst, Register src0, Register src1);
-/*! upsample_long.type dst src */
-Instruction UPSAMPLE_LONG(Type type, Register dst, Register src0, Register src1);
-/*! fbh.type dst src */
-Instruction FBH(Type type, Register dst, Register src);
-/*! fbl.type dst src */
-Instruction FBL(Type type, Register dst, Register src);
-/*! cbit.type dst src */
-Instruction CBIT(Type type, Register dst, Register src);
-/*! lzd.type dst src */
-Instruction LZD(Type type, Register dst, Register src);
-/*! hadd.type dst src */
-Instruction HADD(Type type, Register dst, Register src0, Register src1);
-/*! rhadd.type dst src */
-Instruction RHADD(Type type, Register dst, Register src0, Register src1);
-/*! i64hadd.type dst src */
-Instruction I64HADD(Type type, Register dst, Register src0, Register src1);
-/*! i64rhadd.type dst src */
-Instruction I64RHADD(Type type, Register dst, Register src0, Register src1);
-/*! tan.type dst src */
-Instruction RCP(Type type, Register dst, Register src);
-/*! abs.type dst src */
-Instruction ABS(Type type, Register dst, Register src);
-/*! simd_all.type dst src */
-Instruction SIMD_ALL(Type type, Register dst, Register src);
-/*! simd_any.type dst src */
-Instruction SIMD_ANY(Type type, Register dst, Register src);
-/*! log.type dst src */
-Instruction LOG(Type type, Register dst, Register src);
-/*! exp.type dst src */
-Instruction EXP(Type type, Register dst, Register src);
-/*! sqr.type dst src */
-Instruction SQR(Type type, Register dst, Register src);
-/*! rsq.type dst src */
-Instruction RSQ(Type type, Register dst, Register src);
-/*! rndd.type dst src */
-Instruction RNDD(Type type, Register dst, Register src);
-/*! rnde.type dst src */
-Instruction RNDE(Type type, Register dst, Register src);
-/*! rndu.type dst src */
-Instruction RNDU(Type type, Register dst, Register src);
-/*! rndz.type dst src */
-Instruction RNDZ(Type type, Register dst, Register src);
-/*! bswap.type dst src */
-Instruction BSWAP(Type type, Register dst, Register src);
-/*! bfrev.type dst src */
-Instruction BFREV(Type type, Register dst, Register src);
-/*! pow.type dst src0 src1 */
-Instruction POW(Type type, Register dst, Register src0, Register src1);
-/*! mul.type dst src0 src1 */
-Instruction MUL(Type type, Register dst, Register src0, Register src1);
-/*! add.type dst src0 src1 */
-Instruction ADD(Type type, Register dst, Register src0, Register src1);
-/*! addsat.type dst src0 src1 */
-Instruction ADDSAT(Type type, Register dst, Register src0, Register src1);
-/*! sub.type dst src0 src1 */
-Instruction SUB(Type type, Register dst, Register src0, Register src1);
-/*! subsat.type dst src0 src1 */
-Instruction SUBSAT(Type type, Register dst, Register src0, Register src1);
-/*! div.type dst src0 src1 */
-Instruction DIV(Type type, Register dst, Register src0, Register src1);
-/*! rem.type dst src0 src1 */
-Instruction REM(Type type, Register dst, Register src0, Register src1);
-/*! shl.type dst src0 src1 */
-Instruction SHL(Type type, Register dst, Register src0, Register src1);
-/*! shr.type dst src0 src1 */
-Instruction SHR(Type type, Register dst, Register src0, Register src1);
-/*! asr.type dst src0 src1 */
-Instruction ASR(Type type, Register dst, Register src0, Register src1);
-/*! bsf.type dst src0 src1 */
-Instruction BSF(Type type, Register dst, Register src0, Register src1);
-/*! bsb.type dst src0 src1 */
-Instruction BSB(Type type, Register dst, Register src0, Register src1);
-/*! or.type dst src0 src1 */
-Instruction OR(Type type, Register dst, Register src0, Register src1);
-/*! xor.type dst src0 src1 */
-Instruction XOR(Type type, Register dst, Register src0, Register src1);
-/*! and.type dst src0 src1 */
-Instruction AND(Type type, Register dst, Register src0, Register src1);
-/*! sel.type dst {cond, src0, src1} (== src) */
-Instruction SEL(Type type, Register dst, Tuple src);
-/*! eq.type dst src0 src1 */
-Instruction EQ(Type type, Register dst, Register src0, Register src1);
-/*! ne.type dst src0 src1 */
-Instruction NE(Type type, Register dst, Register src0, Register src1);
-/*! lt.type dst src0 src1 */
-Instruction LE(Type type, Register dst, Register src0, Register src1);
-/*! le.type dst src0 src1 */
-Instruction LT(Type type, Register dst, Register src0, Register src1);
-/*! gt.type dst src0 src1 */
-Instruction GE(Type type, Register dst, Register src0, Register src1);
-/*! ge.type dst src0 src1 */
-Instruction GT(Type type, Register dst, Register src0, Register src1);
-/*! ord.type dst src0 src1 */
-Instruction ORD(Type type, Register dst, Register src0, Register src1);
-/*! sub_group_shuffle.type dst src0 src1 */
-Instruction SIMD_SHUFFLE(Type type, Register dst, Register src0, Register src1);
 /*! BITCAST.{dstType <- srcType} dst src */
 Instruction BITCAST(Type dstType, Type srcType, Tuple dst, Tuple src, uint8_t dstNum, uint8_t srcNum);
 /*! cvt.{dstType <- srcType} dst src */

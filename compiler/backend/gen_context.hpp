@@ -132,8 +132,6 @@ public:
   void emitDoubleInstruction(const SelectionInstruction &insn);
   virtual void emitI64MULHIInstruction(const SelectionInstruction &insn);
   virtual void emitI64MADSATInstruction(const SelectionInstruction &insn);
-  virtual void emitI64HADDInstruction(const SelectionInstruction &insn);
-  virtual void emitI64RHADDInstruction(const SelectionInstruction &insn);
   virtual void emitI64ShiftInstruction(const SelectionInstruction &insn);
   void emitI64ShiftImmInstruction(const SelectionInstruction &insn);
   virtual void emitI64CompareInstruction(const SelectionInstruction &insn);

@@ -17,8 +17,6 @@
  */
 #include "ocl_integer.h"
 
-CONST uint __gen_ocl_fbh(uint);
-CONST uint __gen_ocl_fbl(uint);
 
 CONST OVERLOADABLE uint __gen_ocl_cbit(uint);
 CONST OVERLOADABLE uint __gen_ocl_cbit(ushort);

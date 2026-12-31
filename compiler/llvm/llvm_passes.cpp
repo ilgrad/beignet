@@ -56,7 +56,9 @@ bool isKernelFunction(const llvm::Function &F) {
 OCLInstrinsic findIntrinsic(StringRef name) {
   static const StringMap<OCLInstrinsic> intrinsics = {
 #define DECL_LLVM_GEN_FUNCTION(ID, NAME) {#NAME, GEN_OCL_##ID},
+#define DECL_LLVM_GEN_OVERLOAD DECL_LLVM_GEN_FUNCTION
 #include "llvm_gen_ocl_function.hxx"
+#undef DECL_LLVM_GEN_OVERLOAD
 #undef DECL_LLVM_GEN_FUNCTION
   };
   auto it = intrinsics.find(name);

@@ -503,7 +503,6 @@ public:
   bool isSingleBti(Value *Val);
   Value *getBtiRegister(Value *v);
   /*! get the pointer origin */
-  Value *getSinglePointerOrigin(Value *ptr);
   /*! get the bti base address */
   void reportUnsupported(Instruction &I);
   /*! offset of an address from its surface base, false if unknown */
@@ -538,8 +537,6 @@ public:
      *  the value to simplify the code
      */
   INLINE void simplifyTerminator(BasicBlock *bb);
-  /*! Helper function to emit loads and stores */
-  template <bool IsLoad, typename T> void emitLoadOrStore(T &I);
   /*! Will try to remove redundants LOADI in basic blocks */
   void removeLOADIs(const ir::Liveness &liveness, ir::Function &fn);
   /*! To avoid lost copy, we need two values for PHI. This function create a
@@ -583,14 +580,16 @@ public:
   void emitUnaryCallInst(CallInst &I, ir::Opcode opcode, ir::Type = ir::TYPE_FLOAT);
   // Emit unary instructions from gen native function
   void emitAtomicInst(CallInst &I, ir::AtomicOps opcode);
+
+  void emitBinaryCallInst(CallInst &I, ir::Opcode opcode, ir::Type type);
   // Emit workgroup instructions
   void emitWorkGroupInst(CallInst &I, ir::WorkGroupOps opcode);
   // Emit subgroup instructions
   void emitSubGroupInst(CallInst &I, ir::WorkGroupOps opcode);
   // Emit subgroup instructions
-  void emitBlockReadWriteMemInst(CallInst &I, bool isWrite, uint8_t vec_size, ir::Type = ir::TYPE_U32);
-  void emitBlockReadWriteImageInst(CallInst &I, bool isWrite, uint8_t vec_size, ir::Type = ir::TYPE_U32);
-  void checkMediaBlockWidthandHeight(CallInst &I, uint8_t width, uint8_t height, uint8_t vec_size, ir::Type type);
+  void emitBlockReadWriteMemInst(CallInst &I);
+  void emitBlockReadWriteImageInst(CallInst &I);
+  void checkMediaBlock(CallInst &I, uint32_t width, uint32_t height, ir::Type type);
 
   uint8_t appendSampler(User::op_iterator AI);
   uint8_t getImageID(CallInst &I);
@@ -606,14 +605,6 @@ public:
   void visitGetElementPtrInst(GetElementPtrInst &I) { reportUnsupported(I); }
   void visitInsertValueInst(InsertValueInst &I) { reportUnsupported(I); }
 
-  INLINE void gatherBTI(Value *pointer, ir::BTI &bti);
-  // batch vec4/8/16 load/store
-  INLINE void emitBatchLoadOrStore(const ir::Type type, const uint32_t elemNum, Value *llvmValue,
-                                   const ir::Register ptr, const ir::AddressSpace addrSpace, Type *elemType,
-                                   bool isLoad, ir::Register bti, bool dwAligned, bool fixedBTI);
-  // handle load of dword/qword with unaligned address
-  void emitUnalignedDQLoadStore(ir::Register ptr, Value *llvmValues, ir::AddressSpace addrSpace, ir::Register bti,
-                                bool isLoad, bool dwAligned, bool fixedBTI);
   void visitInstruction(Instruction &I) {
     // Asserts are compiled out in release builds; an unhandled instruction
     // would otherwise leave a dangling register and crash much later.
@@ -910,16 +901,6 @@ bool GenWriter::getOffsetFromBase(Value *ptr, Value *base, ir::Register &offset)
   if (origin == NULL || origin->getPointerOperand() != base) return false;
   offset = this->getRegister(add->getOperand(1));
   return true;
-}
-
-Value *GenWriter::getSinglePointerOrigin(Value *ptr) {
-  typedef std::map<Value *, unsigned>::iterator BtiIter;
-  // for pointers that already assigned a bti, it is the pointer origin,
-  BtiIter found = BtiMap.find(ptr);
-  if (found != BtiMap.end()) return ptr;
-  PtrOrigMapIter iter = pointerOrigMap.find(ptr);
-  GBE_ASSERT(iter != pointerOrigMap.end());
-  return iter->second[0];
 }
 
 Value *GenWriter::getBtiRegister(Value *Val) {
@@ -2262,8 +2243,6 @@ void GenWriter::regAllocateCastInst(CastInst &I) {
     Type *srcType = srcValue->getType();
 
     if (getTypeByteSize(TheModule->getDataLayout(), dstType) == getTypeByteSize(TheModule->getDataLayout(), srcType)) {
-#if GBE_DEBUG
-#endif /* GBE_DEBUG */
       regTranslator.newValueProxy(srcValue, dstValue);
     } else
       this->newRegister(dstValue);
@@ -2544,7 +2523,6 @@ void GenWriter::regAllocateCallInst(CallInst &I) {
       case Intrinsic::stackrestore: break;
       case Intrinsic::lifetime_start:
       case Intrinsic::lifetime_end: break;
-      case Intrinsic::fmuladd: this->newRegister(&I); break;
       case Intrinsic::debugtrap:
       case Intrinsic::trap:
       case Intrinsic::dbg_value:
@@ -2554,15 +2532,16 @@ void GenWriter::regAllocateCallInst(CallInst &I) {
       case Intrinsic::ssub_with_overflow:
       case Intrinsic::usub_with_overflow:
       case Intrinsic::smul_with_overflow:
-      case Intrinsic::umul_with_overflow: this->newRegister(&I); break;
+      case Intrinsic::umul_with_overflow:
       case Intrinsic::ctlz:
       case Intrinsic::cttz:
       case Intrinsic::ctpop:
-      case Intrinsic::bswap: this->newRegister(&I); break;
+      case Intrinsic::bswap:
       case Intrinsic::fabs:
       case Intrinsic::sqrt:
       case Intrinsic::ceil:
       case Intrinsic::fma:
+      case Intrinsic::fmuladd:
       case Intrinsic::trunc:
       case Intrinsic::rint:
       case Intrinsic::floor:
@@ -2608,189 +2587,9 @@ void GenWriter::regAllocateCallInst(CallInst &I) {
   case GEN_OCL_GET_THREAD_ID: regTranslator.newScalarProxy(ir::ocl::threadid, dst); break;
   case GEN_OCL_VARIABLES: regTranslator.newScalarProxy(ir::ocl::variables, dst); break;
   case GEN_OCL_GET_WORK_DIM: regTranslator.newScalarProxy(ir::ocl::workdim, dst); break;
-  case GEN_OCL_FBH:
-  case GEN_OCL_FBL:
-  case GEN_OCL_BFREV:
-  case GEN_OCL_CBIT:
-  case GEN_OCL_RSQ:
-  case GEN_OCL_RCP:
-  case GEN_OCL_ABS:
-  case GEN_OCL_GET_IMAGE_WIDTH:
-  case GEN_OCL_GET_IMAGE_HEIGHT:
-  case GEN_OCL_GET_IMAGE_CHANNEL_DATA_TYPE:
-  case GEN_OCL_GET_IMAGE_CHANNEL_ORDER:
-  case GEN_OCL_GET_IMAGE_DEPTH:
-  case GEN_OCL_ATOMIC_ADD0:
-  case GEN_OCL_ATOMIC_ADD1:
-  case GEN_OCL_ATOMIC_SUB0:
-  case GEN_OCL_ATOMIC_SUB1:
-  case GEN_OCL_ATOMIC_AND0:
-  case GEN_OCL_ATOMIC_AND1:
-  case GEN_OCL_ATOMIC_OR0:
-  case GEN_OCL_ATOMIC_OR1:
-  case GEN_OCL_ATOMIC_XOR0:
-  case GEN_OCL_ATOMIC_XOR1:
-  case GEN_OCL_ATOMIC_XCHG0:
-  case GEN_OCL_ATOMIC_XCHG1:
-  case GEN_OCL_ATOMIC_UMAX0:
-  case GEN_OCL_ATOMIC_UMAX1:
-  case GEN_OCL_ATOMIC_UMIN0:
-  case GEN_OCL_ATOMIC_UMIN1:
-  case GEN_OCL_ATOMIC_IMAX0:
-  case GEN_OCL_ATOMIC_IMAX1:
-  case GEN_OCL_ATOMIC_IMIN0:
-  case GEN_OCL_ATOMIC_IMIN1:
-  case GEN_OCL_ATOMIC_INC0:
-  case GEN_OCL_ATOMIC_INC1:
-  case GEN_OCL_ATOMIC_DEC0:
-  case GEN_OCL_ATOMIC_DEC1:
-  case GEN_OCL_ATOMIC_CMPXCHG0:
-  case GEN_OCL_ATOMIC_CMPXCHG1:
-    // No structure can be returned
-    this->newRegister(&I);
-    break;
-  case GEN_OCL_FORCE_SIMD8:
-  case GEN_OCL_FORCE_SIMD16:
   case GEN_OCL_BARRIER: ctx.getFunction().setUseSLM(true); break;
-  case GEN_OCL_FENCE: break;
-  case GEN_OCL_WRITE_IMAGE_I:
-  case GEN_OCL_WRITE_IMAGE_UI:
-  case GEN_OCL_WRITE_IMAGE_F: break;
-  case GEN_OCL_READ_IMAGE_I:
-  case GEN_OCL_READ_IMAGE_UI:
-  case GEN_OCL_READ_IMAGE_F: {
-    // dst is a 4 elements vector. We allocate all 4 registers here.
-    uint32_t elemNum;
-    (void)getVectorInfo(ctx, &I, elemNum);
-    GBE_ASSERT(elemNum == 4);
-    this->newRegister(&I);
-    break;
-  }
-  case GEN_OCL_MUL_HI_INT:
-  case GEN_OCL_MUL_HI_UINT:
-  case GEN_OCL_MUL_HI_I64:
-  case GEN_OCL_MUL_HI_UI64:
-  case GEN_OCL_UPSAMPLE_SHORT:
-  case GEN_OCL_UPSAMPLE_INT:
-  case GEN_OCL_UPSAMPLE_LONG:
-  case GEN_OCL_FMAX:
-  case GEN_OCL_FMIN:
-  case GEN_OCL_SADD_SAT_CHAR:
-  case GEN_OCL_SADD_SAT_SHORT:
-  case GEN_OCL_SADD_SAT_INT:
-  case GEN_OCL_SADD_SAT_LONG:
-  case GEN_OCL_UADD_SAT_CHAR:
-  case GEN_OCL_UADD_SAT_SHORT:
-  case GEN_OCL_UADD_SAT_INT:
-  case GEN_OCL_UADD_SAT_LONG:
-  case GEN_OCL_SSUB_SAT_CHAR:
-  case GEN_OCL_SSUB_SAT_SHORT:
-  case GEN_OCL_SSUB_SAT_INT:
-  case GEN_OCL_SSUB_SAT_LONG:
-  case GEN_OCL_USUB_SAT_CHAR:
-  case GEN_OCL_USUB_SAT_SHORT:
-  case GEN_OCL_USUB_SAT_INT:
-  case GEN_OCL_USUB_SAT_LONG:
-  case GEN_OCL_HADD:
-  case GEN_OCL_RHADD:
-  case GEN_OCL_I64HADD:
-  case GEN_OCL_I64RHADD:
-  case GEN_OCL_I64_MAD_SAT:
-  case GEN_OCL_I64_MAD_SATU:
-  case GEN_OCL_SAT_CONV_U8_TO_I8:
-  case GEN_OCL_SAT_CONV_I16_TO_I8:
-  case GEN_OCL_SAT_CONV_U16_TO_I8:
-  case GEN_OCL_SAT_CONV_I32_TO_I8:
-  case GEN_OCL_SAT_CONV_U32_TO_I8:
-  case GEN_OCL_SAT_CONV_F32_TO_I8:
-  case GEN_OCL_SAT_CONV_I8_TO_U8:
-  case GEN_OCL_SAT_CONV_I16_TO_U8:
-  case GEN_OCL_SAT_CONV_U16_TO_U8:
-  case GEN_OCL_SAT_CONV_I32_TO_U8:
-  case GEN_OCL_SAT_CONV_U32_TO_U8:
-  case GEN_OCL_SAT_CONV_F32_TO_U8:
-  case GEN_OCL_SAT_CONV_U16_TO_I16:
-  case GEN_OCL_SAT_CONV_I32_TO_I16:
-  case GEN_OCL_SAT_CONV_U32_TO_I16:
-  case GEN_OCL_SAT_CONV_F32_TO_I16:
-  case GEN_OCL_SAT_CONV_I16_TO_U16:
-  case GEN_OCL_SAT_CONV_I32_TO_U16:
-  case GEN_OCL_SAT_CONV_U32_TO_U16:
-  case GEN_OCL_SAT_CONV_F32_TO_U16:
-  case GEN_OCL_SAT_CONV_U32_TO_I32:
-  case GEN_OCL_SAT_CONV_F32_TO_I32:
-  case GEN_OCL_SAT_CONV_I32_TO_U32:
-  case GEN_OCL_SAT_CONV_F32_TO_U32:
-  case GEN_OCL_SAT_CONV_F16_TO_I8:
-  case GEN_OCL_SAT_CONV_F16_TO_U8:
-  case GEN_OCL_SAT_CONV_F16_TO_I16:
-  case GEN_OCL_SAT_CONV_F16_TO_U16:
-  case GEN_OCL_SAT_CONV_F16_TO_I32:
-  case GEN_OCL_SAT_CONV_F16_TO_U32:
-  case GEN_OCL_CONV_F16_TO_F32:
-  case GEN_OCL_CONV_F32_TO_F16:
-  case GEN_OCL_SIMD_ANY:
-  case GEN_OCL_SIMD_ALL:
-  case GEN_OCL_POINTER_BITS:
-  case GEN_OCL_GLOBAL_POINTER:
-  case GEN_OCL_SIMD_SIZE:
-  case GEN_OCL_READ_TM:
-  case GEN_OCL_REGION:
-  case GEN_OCL_SIMD_ID:
-  case GEN_OCL_SIMD_SHUFFLE:
-  case GEN_OCL_VME:
-  case GEN_OCL_WORK_GROUP_ALL:
-  case GEN_OCL_WORK_GROUP_ANY:
-  case GEN_OCL_WORK_GROUP_BROADCAST:
-  case GEN_OCL_WORK_GROUP_REDUCE_ADD:
-  case GEN_OCL_WORK_GROUP_REDUCE_MAX:
-  case GEN_OCL_WORK_GROUP_REDUCE_MIN:
-  case GEN_OCL_WORK_GROUP_SCAN_EXCLUSIVE_ADD:
-  case GEN_OCL_WORK_GROUP_SCAN_EXCLUSIVE_MAX:
-  case GEN_OCL_WORK_GROUP_SCAN_EXCLUSIVE_MIN:
-  case GEN_OCL_WORK_GROUP_SCAN_INCLUSIVE_ADD:
-  case GEN_OCL_WORK_GROUP_SCAN_INCLUSIVE_MAX:
-  case GEN_OCL_WORK_GROUP_SCAN_INCLUSIVE_MIN:
-  case GEN_OCL_SUB_GROUP_BROADCAST:
-  case GEN_OCL_SUB_GROUP_REDUCE_ADD:
-  case GEN_OCL_SUB_GROUP_REDUCE_MAX:
-  case GEN_OCL_SUB_GROUP_REDUCE_MIN:
-  case GEN_OCL_SUB_GROUP_SCAN_EXCLUSIVE_ADD:
-  case GEN_OCL_SUB_GROUP_SCAN_EXCLUSIVE_MAX:
-  case GEN_OCL_SUB_GROUP_SCAN_EXCLUSIVE_MIN:
-  case GEN_OCL_SUB_GROUP_SCAN_INCLUSIVE_ADD:
-  case GEN_OCL_SUB_GROUP_SCAN_INCLUSIVE_MAX:
-  case GEN_OCL_SUB_GROUP_SCAN_INCLUSIVE_MIN:
-  case GEN_OCL_SUB_GROUP_BLOCK_READ_UI_MEM:
-  case GEN_OCL_SUB_GROUP_BLOCK_READ_UI_MEM2:
-  case GEN_OCL_SUB_GROUP_BLOCK_READ_UI_MEM4:
-  case GEN_OCL_SUB_GROUP_BLOCK_READ_UI_MEM8:
-  case GEN_OCL_SUB_GROUP_BLOCK_READ_UI_IMAGE:
-  case GEN_OCL_SUB_GROUP_BLOCK_READ_UI_IMAGE2:
-  case GEN_OCL_SUB_GROUP_BLOCK_READ_UI_IMAGE4:
-  case GEN_OCL_SUB_GROUP_BLOCK_READ_UI_IMAGE8:
-  case GEN_OCL_SUB_GROUP_BLOCK_READ_US_MEM:
-  case GEN_OCL_SUB_GROUP_BLOCK_READ_US_MEM2:
-  case GEN_OCL_SUB_GROUP_BLOCK_READ_US_MEM4:
-  case GEN_OCL_SUB_GROUP_BLOCK_READ_US_MEM8:
-  case GEN_OCL_SUB_GROUP_BLOCK_READ_US_IMAGE:
-  case GEN_OCL_SUB_GROUP_BLOCK_READ_US_IMAGE2:
-  case GEN_OCL_SUB_GROUP_BLOCK_READ_US_IMAGE4:
-  case GEN_OCL_SUB_GROUP_BLOCK_READ_US_IMAGE8:
-  case GEN_OCL_SUB_GROUP_BLOCK_READ_US_IMAGE16:
-  case GEN_OCL_SUB_GROUP_BLOCK_READ_UC_IMAGE:
-  case GEN_OCL_SUB_GROUP_BLOCK_READ_UC_IMAGE2:
-  case GEN_OCL_SUB_GROUP_BLOCK_READ_UC_IMAGE4:
-  case GEN_OCL_SUB_GROUP_BLOCK_READ_UC_IMAGE8:
-  case GEN_OCL_SUB_GROUP_BLOCK_READ_UC_IMAGE16: this->newRegister(&I); break;
   case GEN_OCL_INT_TO_SAMPLER:
-  case GEN_OCL_SAMPLER_TO_INT: {
-    Value *srcValue = I.getOperand(0);
-    //srcValue->dump();
-    //dst->dump();
-    regTranslator.newValueProxy(srcValue, dst);
-    break;
-  }
+  case GEN_OCL_SAMPLER_TO_INT: regTranslator.newValueProxy(I.getOperand(0), dst); break;
   case GEN_OCL_PRINTF: this->newRegister(&I); // fall through
   case GEN_OCL_PUTS: {
     // We need a new BTI as printf output.
@@ -2800,32 +2599,12 @@ void GenWriter::regAllocateCallInst(CallInst &I) {
     }
     break;
   }
-  case GEN_OCL_SUB_GROUP_BLOCK_WRITE_UI_MEM:
-  case GEN_OCL_SUB_GROUP_BLOCK_WRITE_UI_MEM2:
-  case GEN_OCL_SUB_GROUP_BLOCK_WRITE_UI_MEM4:
-  case GEN_OCL_SUB_GROUP_BLOCK_WRITE_UI_MEM8:
-  case GEN_OCL_SUB_GROUP_BLOCK_WRITE_UI_IMAGE:
-  case GEN_OCL_SUB_GROUP_BLOCK_WRITE_UI_IMAGE2:
-  case GEN_OCL_SUB_GROUP_BLOCK_WRITE_UI_IMAGE4:
-  case GEN_OCL_SUB_GROUP_BLOCK_WRITE_UI_IMAGE8:
-  case GEN_OCL_SUB_GROUP_BLOCK_WRITE_US_MEM:
-  case GEN_OCL_SUB_GROUP_BLOCK_WRITE_US_MEM2:
-  case GEN_OCL_SUB_GROUP_BLOCK_WRITE_US_MEM4:
-  case GEN_OCL_SUB_GROUP_BLOCK_WRITE_US_MEM8:
-  case GEN_OCL_SUB_GROUP_BLOCK_WRITE_US_IMAGE:
-  case GEN_OCL_SUB_GROUP_BLOCK_WRITE_US_IMAGE2:
-  case GEN_OCL_SUB_GROUP_BLOCK_WRITE_US_IMAGE4:
-  case GEN_OCL_SUB_GROUP_BLOCK_WRITE_US_IMAGE8:
-  case GEN_OCL_SUB_GROUP_BLOCK_WRITE_US_IMAGE16:
-  case GEN_OCL_SUB_GROUP_BLOCK_WRITE_UC_IMAGE:
-  case GEN_OCL_SUB_GROUP_BLOCK_WRITE_UC_IMAGE2:
-  case GEN_OCL_SUB_GROUP_BLOCK_WRITE_UC_IMAGE4:
-  case GEN_OCL_SUB_GROUP_BLOCK_WRITE_UC_IMAGE8:
-  case GEN_OCL_SUB_GROUP_BLOCK_WRITE_UC_IMAGE16: break;
   case GEN_OCL_NOT_FOUND:
-  default:
     has_errors = true;
     Func->getContext().emitError(&I, "function '" + fnName + "' not found or cannot be inlined");
+    break;
+  default:
+    if (!I.getType()->isVoidTy()) this->newRegister(&I);
   };
 }
 
@@ -2846,12 +2625,16 @@ void GenWriter::emitRoundingCallInst(CallInst &I, ir::Opcode opcode) {
 
 void GenWriter::emitUnaryCallInst(CallInst &I, ir::Opcode opcode, ir::Type type) {
   User::op_iterator AI = I.arg_begin();
-#if GBE_DEBUG
-#endif /* GBE_DEBUG */
 
   const ir::Register src = this->getRegister(*AI);
   const ir::Register dst = this->getRegister(&I);
   ctx.ALU1(opcode, type, dst, src);
+}
+
+void GenWriter::emitBinaryCallInst(CallInst &I, ir::Opcode opcode, ir::Type type) {
+  const ir::Register src0 = this->getRegister(I.getArgOperand(0));
+  const ir::Register src1 = this->getRegister(I.getArgOperand(1));
+  ctx.ALU2(opcode, type, this->getRegister(&I), src0, src1);
 }
 
 void GenWriter::regAllocateAtomicCmpXchgInst(AtomicCmpXchgInst &I) { this->newRegister(&I); }
@@ -2956,6 +2739,12 @@ void GenWriter::emitAtomicInst(CallInst &I, ir::AtomicOps opcode) {
   emitAtomicInstHelper(opcode, getType(ctx, I.getType()), this->getRegister(&I), I.getArgOperand(0), payloadTuple);
 }
 
+/*! The first argument of reductions and scans tells if the second one is signed */
+static ir::Type getOperandType(ir::Context &ctx, const CallInst &I) {
+  Type *type = I.getArgOperand(1)->getType();
+  return cast<ConstantInt>(I.getArgOperand(0))->isZero() ? getUnsignedType(ctx, type) : getType(ctx, type);
+}
+
 void GenWriter::emitWorkGroupInst(CallInst &I, ir::WorkGroupOps opcode) {
   ir::Function &f = ctx.getFunction();
 
@@ -2986,105 +2775,45 @@ void GenWriter::emitWorkGroupInst(CallInst &I, ir::WorkGroupOps opcode) {
     GBE_ASSERT(f.gettidMapSLM() >= 0);
   }
 
-  User::op_iterator AI = I.arg_begin();
-
-  if (opcode == ir::WORKGROUP_OP_ALL || opcode == ir::WORKGROUP_OP_ANY) {
-    GBE_ASSERT(getType(ctx, (*AI)->getType()) == ir::TYPE_S32);
-    ir::Register src[3];
-    src[0] = ir::ocl::threadn;
-    src[1] = ir::ocl::threadid;
-    src[2] = this->getRegister(*(AI++));
-    const ir::Tuple srcTuple = ctx.arrayTuple(&src[0], 3);
-    ctx.WORKGROUP(opcode, (uint32_t)f.gettidMapSLM(), getRegister(&I), srcTuple, 3, ir::TYPE_S32);
-  } else if (opcode == ir::WORKGROUP_OP_BROADCAST) {
-    int argNum = I.arg_size();
-    std::vector<ir::Register> src(argNum);
-    for (int i = 0; i < argNum; i++) {
-      src[i] = this->getRegister(*(AI++));
-    }
-    const ir::Tuple srcTuple = ctx.arrayTuple(&src[0], argNum);
-    ctx.WORKGROUP(ir::WORKGROUP_OP_BROADCAST, (uint32_t)f.getwgBroadcastSLM(), getRegister(&I), srcTuple, argNum,
-                  getType(ctx, (*I.arg_begin())->getType()));
+  if (opcode == ir::WORKGROUP_OP_BROADCAST) {
+    vector<ir::Register> src;
+    for (Value *arg : I.args()) src.push_back(this->getRegister(arg));
+    ctx.WORKGROUP(opcode, (uint32_t)f.getwgBroadcastSLM(), getRegister(&I), ctx.arrayTuple(&src[0], src.size()),
+                  (uint32_t)src.size(), getType(ctx, I.getArgOperand(0)->getType()));
   } else {
-    ConstantInt *sign = dyn_cast<ConstantInt>(AI);
-    GBE_ASSERT(sign);
-    bool isSign = sign->getZExtValue();
-    AI++;
-    ir::Type ty;
-    if (isSign) {
-      ty = getType(ctx, (*AI)->getType());
-
-    } else {
-      ty = getUnsignedType(ctx, (*AI)->getType());
-    }
-
-    ir::Register src[3];
-    src[0] = ir::ocl::threadn;
-    src[1] = ir::ocl::threadid;
-    src[2] = this->getRegister(*(AI++));
-    const ir::Tuple srcTuple = ctx.arrayTuple(&src[0], 3);
-    ctx.WORKGROUP(opcode, (uint32_t)f.gettidMapSLM(), getRegister(&I), srcTuple, 3, ty);
+    const bool isPredicate = opcode == ir::WORKGROUP_OP_ALL || opcode == ir::WORKGROUP_OP_ANY;
+    const ir::Type type = isPredicate ? ir::TYPE_S32 : getOperandType(ctx, I);
+    const ir::Register src[] = {ir::ocl::threadn, ir::ocl::threadid,
+                                this->getRegister(I.getArgOperand(isPredicate ? 0 : 1))};
+    ctx.WORKGROUP(opcode, (uint32_t)f.gettidMapSLM(), getRegister(&I), ctx.arrayTuple(src, 3), 3, type);
   }
 }
 
 void GenWriter::emitSubGroupInst(CallInst &I, ir::WorkGroupOps opcode) {
-  User::op_iterator AI = I.arg_begin();
-
-  if (opcode == ir::WORKGROUP_OP_ALL || opcode == ir::WORKGROUP_OP_ANY) {
-    GBE_ASSERT(getType(ctx, (*AI)->getType()) == ir::TYPE_S32);
-    ir::Register src[3];
-    src[0] = this->getRegister(*(AI++));
-    const ir::Tuple srcTuple = ctx.arrayTuple(&src[0], 1);
-    ctx.SUBGROUP(opcode, getRegister(&I), srcTuple, 1, ir::TYPE_S32);
-  } else if (opcode == ir::WORKGROUP_OP_BROADCAST) {
-    int argNum = I.arg_size();
-    GBE_ASSERT(argNum == 2);
-    std::vector<ir::Register> src(argNum);
-    for (int i = 0; i < argNum; i++) {
-      src[i] = this->getRegister(*(AI++));
-    }
-    const ir::Tuple srcTuple = ctx.arrayTuple(&src[0], argNum);
-    ctx.SUBGROUP(ir::WORKGROUP_OP_BROADCAST, getRegister(&I), srcTuple, argNum,
-                 getType(ctx, (*I.arg_begin())->getType()));
+  if (opcode == ir::WORKGROUP_OP_BROADCAST) {
+    const ir::Register src[] = {this->getRegister(I.getArgOperand(0)), this->getRegister(I.getArgOperand(1))};
+    ctx.SUBGROUP(opcode, getRegister(&I), ctx.arrayTuple(src, 2), 2, getType(ctx, I.getArgOperand(0)->getType()));
   } else {
-    ConstantInt *sign = dyn_cast<ConstantInt>(AI);
-    GBE_ASSERT(sign);
-    bool isSign = sign->getZExtValue();
-    AI++;
-    ir::Type ty;
-    if (isSign) {
-      ty = getType(ctx, (*AI)->getType());
-
-    } else {
-      ty = getUnsignedType(ctx, (*AI)->getType());
-    }
-
-    ir::Register src[3];
-    src[0] = this->getRegister(*(AI++));
-    const ir::Tuple srcTuple = ctx.arrayTuple(&src[0], 1);
-    ctx.SUBGROUP(opcode, getRegister(&I), srcTuple, 1, ty);
+    const ir::Register src = this->getRegister(I.getArgOperand(1));
+    ctx.SUBGROUP(opcode, getRegister(&I), ctx.arrayTuple(&src, 1), 1, getOperandType(ctx, I));
   }
 }
 
-void GenWriter::emitBlockReadWriteMemInst(CallInst &I, bool isWrite, uint8_t vec_size, ir::Type type) {
-  User::op_iterator AI = I.arg_begin();
-
-  Value *llvmPtr = *(AI++);
-  const MemoryAddress a = getAddress(llvmPtr);
+void GenWriter::emitBlockReadWriteMemInst(CallInst &I) {
+  const MemoryAddress a = getAddress(I.getArgOperand(0));
   if (a.mode == ir::AM_DynamicBti) return reportUnsupported(I);
 
-  if (isWrite) {
-    Value *llvmValues = *(AI++);
-    vector<ir::Register> srcTupleData;
-    for (int i = 0; i < vec_size; i++) srcTupleData.push_back(getRegister(llvmValues, i));
-    const ir::Tuple tuple = ctx.arrayTuple(&srcTupleData[0], vec_size);
-    ctx.STORE(type, tuple, a.offset, a.space, vec_size, true, a.mode, a.surface, true);
-  } else {
-    vector<ir::Register> dstTupleData;
-    for (int i = 0; i < vec_size; i++) dstTupleData.push_back(getRegister(&I, i));
-    const ir::Tuple tuple = ctx.arrayTuple(&dstTupleData[0], vec_size);
-    ctx.LOAD(type, tuple, a.offset, a.space, vec_size, true, a.mode, a.surface, true);
-  }
+  const bool isWrite = I.getType()->isVoidTy();
+  Value *value = isWrite ? I.getArgOperand(1) : &I;
+  uint32_t elemNum;
+  const ir::Type type = getVectorInfo(ctx, value, elemNum, true);
+  vector<ir::Register> data;
+  for (uint32_t i = 0; i < elemNum; i++) data.push_back(getRegister(value, i));
+  const ir::Tuple tuple = ctx.arrayTuple(&data[0], elemNum);
+  if (isWrite)
+    ctx.STORE(type, tuple, a.offset, a.space, elemNum, true, a.mode, a.surface, true);
+  else
+    ctx.LOAD(type, tuple, a.offset, a.space, elemNum, true, a.mode, a.surface, true);
 }
 
 /*! Fail the build of this program, not the application that asked for it */
@@ -3096,110 +2825,45 @@ void GenWriter::reportUnsupported(Instruction &I) {
   ctx.getUnit().setValid(false);
 }
 
-void GenWriter::checkMediaBlockWidthandHeight(CallInst &I, uint8_t width, uint8_t height, uint8_t vec_size,
-                                              ir::Type type) {
-  if (width == 0) {
-    has_errors = true;
-    Func->getContext().emitError(&I, "Media Block width value illegal: " + Twine(uint32_t(width)));
-    ctx.getUnit().setValid(false);
-    return;
-  }
-  if (height == 0) {
-    has_errors = true;
-    Func->getContext().emitError(&I, "Media Block height value illegal: " + Twine(uint32_t(height)));
-    ctx.getUnit().setValid(false);
-    return;
-  }
-  uint32_t typeSize;
-  if (type == ir::TYPE_U8)
-    typeSize = 1;
-  else if (type == ir::TYPE_U16)
-    typeSize = 2;
-  else
-    typeSize = 4;
-
-  uint32_t widthBytes = width * typeSize;
-
-  uint32_t maxRows;
-  if (widthBytes <= 4)
-    maxRows = 64;
-  else if (widthBytes <= 8)
-    maxRows = 32;
-  else if (widthBytes <= 16)
-    maxRows = 16;
-  else
-    maxRows = 8;
-
-  if (widthBytes % 4 != 0) {
-    has_errors = true;
-    Func->getContext().emitError(&I, "Media Block widthBytes value illegal: " + Twine(uint32_t(widthBytes)));
-    ctx.getUnit().setValid(false);
-    return;
-  }
-
-  if ((typeSize == 4 && widthBytes > 64) || (typeSize != 4 && widthBytes > 32)) {
-    has_errors = true;
-    Func->getContext().emitError(&I, "Media Block widthBytes value illegal: " + Twine(uint32_t(widthBytes)));
-    ctx.getUnit().setValid(false);
-    return;
-  }
-
-  if (height > maxRows) {
-    has_errors = true;
-    Func->getContext().emitError(&I, "Media Block height value illegal, height is larger than " + Twine(maxRows));
-    ctx.getUnit().setValid(false);
-    return;
-  }
+/*! The limits of the media block messages */
+void GenWriter::checkMediaBlock(CallInst &I, uint32_t width, uint32_t height, ir::Type type) {
+  const uint32_t typeSize = getFamilySize(getFamily(type)), bytes = width * typeSize;
+  const uint32_t maxRows = bytes <= 4 ? 64 : bytes <= 8 ? 32 : bytes <= 16 ? 16 : 8;
+  const char *what = NULL;
+  uint32_t value = 0;
+  if (width == 0 || bytes % 4 != 0 || (bytes > 32 && !(typeSize == 4 && bytes == 64)))
+    what = "width in bytes", value = bytes;
+  else if (height == 0 || height > maxRows)
+    what = "height", value = height;
+  if (!what) return;
+  has_errors = true;
+  Func->getContext().emitError(&I, "Media block " + Twine(what) + " is illegal: " + Twine(value));
+  ctx.getUnit().setValid(false);
 }
 
-void GenWriter::emitBlockReadWriteImageInst(CallInst &I, bool isWrite, uint8_t vec_size, ir::Type type) {
-  User::op_iterator AI = I.arg_begin();
-
+/*! image, x, y, width, height and, to write, the values */
+void GenWriter::emitBlockReadWriteImageInst(CallInst &I) {
   const uint8_t imageID = getImageID(I);
-  AI++;
+  const bool isWrite = I.getType()->isVoidTy();
+  Value *value = isWrite ? I.getArgOperand(5) : &I;
+  uint32_t elemNum;
+  const ir::Type type = getVectorInfo(ctx, value, elemNum, true);
+  const uint32_t width = cast<ConstantInt>(I.getArgOperand(3))->getZExtValue();
+  const uint32_t height = cast<ConstantInt>(I.getArgOperand(4))->getZExtValue();
+  // Without a size the block has one row and a column for each lane
+  if (width != 0 || height != 0) {
+    checkMediaBlock(I, width, height, type);
+    if (!ctx.getUnit().getValid()) return;
+  }
 
+  vector<ir::Register> coords = {getRegister(I.getArgOperand(1)), getRegister(I.getArgOperand(2))}, data;
+  for (uint32_t i = 0; i < elemNum; i++) data.push_back(getRegister(value, i));
   if (isWrite) {
-    vector<ir::Register> srcTupleData;
-    srcTupleData.push_back(getRegister(*(AI++)));
-    srcTupleData.push_back(getRegister(*(AI++)));
-    Constant *CWidth = dyn_cast<Constant>(*AI++);
-    GBE_ASSERT(CWidth != NULL);
-    const ir::Immediate width = processConstantImm(CWidth);
-    Constant *CHeight = dyn_cast<Constant>(*AI++);
-    GBE_ASSERT(CHeight != NULL);
-    const ir::Immediate height = processConstantImm(CHeight);
-    const uint8_t iwidth = width.getIntegerValue();
-    const uint8_t iheight = height.getIntegerValue();
-    // check width and height legality.
-    if (iwidth != 0 || iheight != 0) {
-      checkMediaBlockWidthandHeight(I, iwidth, iheight, vec_size, type);
-      if (!ctx.getUnit().getValid()) return;
-    }
-    for (int i = 0; i < vec_size; i++) srcTupleData.push_back(getRegister(*(AI), i));
-    AI++;
-    const ir::Tuple srctuple = ctx.arrayTuple(&srcTupleData[0], 2 + vec_size);
-    ctx.MBWRITE(imageID, srctuple, 2 + vec_size, vec_size, type, iwidth, iheight);
+    coords.insert(coords.end(), data.begin(), data.end());
+    ctx.MBWRITE(imageID, ctx.arrayTuple(&coords[0], 2 + elemNum), 2 + elemNum, elemNum, type, width, height);
   } else {
-    ir::Register src[2];
-    src[0] = getRegister(*(AI++));
-    src[1] = getRegister(*(AI++));
-    vector<ir::Register> dstTupleData;
-    for (int i = 0; i < vec_size; i++) dstTupleData.push_back(getRegister(&I, i));
-    const ir::Tuple srctuple = ctx.arrayTuple(src, 2);
-    const ir::Tuple dsttuple = ctx.arrayTuple(&dstTupleData[0], vec_size);
-    Constant *CWidth = dyn_cast<Constant>(*AI++);
-    GBE_ASSERT(CWidth != NULL);
-    const ir::Immediate width = processConstantImm(CWidth);
-    Constant *CHeight = dyn_cast<Constant>(*AI++);
-    GBE_ASSERT(CHeight != NULL);
-    const ir::Immediate height = processConstantImm(CHeight);
-    // check width and height legality.
-    if (width.getIntegerValue() != 0 || height.getIntegerValue() != 0) {
-      checkMediaBlockWidthandHeight(I, width.getIntegerValue(), height.getIntegerValue(), vec_size, type);
-      if (!ctx.getUnit().getValid()) return;
-    }
-    //map w * h region to simd_size
-    ctx.MBREAD(imageID, dsttuple, vec_size, srctuple, 2, type, width.getIntegerValue(), height.getIntegerValue());
+    const ir::Tuple dst = ctx.arrayTuple(&data[0], elemNum);
+    ctx.MBREAD(imageID, dst, elemNum, ctx.arrayTuple(&coords[0], 2), 2, type, width, height);
   }
 }
 
@@ -3235,10 +2899,6 @@ void GenWriter::emitCallInst(CallInst &I) {
     if (F->getIntrinsicID() != 0) {
       const ir::Function &fn = ctx.getFunction();
 
-      // Get the function arguments
-      User::op_iterator AI = I.arg_begin();
-#if GBE_DEBUG
-#endif /* GBE_DEBUG */
       switch (F->getIntrinsicID()) {
       case Intrinsic::stacksave: {
         const ir::Register dst = this->getRegister(&I);
@@ -3398,20 +3058,8 @@ void GenWriter::emitCallInst(CallInst &I) {
       case Intrinsic::log2: this->emitUnaryCallInst(I, ir::OP_LOG); break;
       case Intrinsic::exp2: this->emitUnaryCallInst(I, ir::OP_EXP); break;
       case Intrinsic::bswap: this->emitUnaryCallInst(I, ir::OP_BSWAP, getUnsignedType(ctx, I.getType())); break;
-      case Intrinsic::pow: {
-        const ir::Register src0 = this->getRegister(*AI);
-        ++AI;
-        const ir::Register src1 = this->getRegister(*AI);
-        const ir::Register dst = this->getRegister(&I);
-        ctx.POW(ir::TYPE_FLOAT, dst, src0, src1);
-        break;
-      }
-      case Intrinsic::fabs: {
-        const ir::Register src = this->getRegister(*AI);
-        const ir::Register dst = this->getRegister(&I);
-        ctx.ALU1(ir::OP_ABS, getNumberType(ctx, (*AI)->getType()), dst, src);
-        break;
-      }
+      case Intrinsic::pow: this->emitBinaryCallInst(I, ir::OP_POW, ir::TYPE_FLOAT); break;
+      case Intrinsic::fabs: this->emitUnaryCallInst(I, ir::OP_ABS, getNumberType(ctx, I.getType())); break;
       default: reportUnsupported(I);
       }
     } else {
@@ -3422,32 +3070,13 @@ void GenWriter::emitCallInst(CallInst &I) {
 
       // Get the function arguments
       User::op_iterator AI = I.arg_begin();
-#if GBE_DEBUG
-#endif /* GBE_DEBUG */
 
       switch (genIntrinsicID) {
-      case GEN_OCL_FBH: this->emitUnaryCallInst(I, ir::OP_FBH, ir::TYPE_U32); break;
       case GEN_OCL_BFREV: this->emitUnaryCallInst(I, ir::OP_BFREV, ir::TYPE_U32); break;
-      case GEN_OCL_FBL: this->emitUnaryCallInst(I, ir::OP_FBL, ir::TYPE_U32); break;
       case GEN_OCL_CBIT: this->emitUnaryCallInst(I, ir::OP_CBIT, getUnsignedType(ctx, (*AI)->getType())); break;
-      case GEN_OCL_ABS: {
-        const ir::Register src = this->getRegister(*AI);
-        const ir::Register dst = this->getRegister(&I);
-        ctx.ALU1(ir::OP_ABS, getNumberType(ctx, (*AI)->getType()), dst, src);
-        break;
-      }
-      case GEN_OCL_SIMD_ALL: {
-        const ir::Register src = this->getRegister(*AI);
-        const ir::Register dst = this->getRegister(&I);
-        ctx.ALU1(ir::OP_SIMD_ALL, ir::TYPE_S32, dst, src);
-        break;
-      }
-      case GEN_OCL_SIMD_ANY: {
-        const ir::Register src = this->getRegister(*AI);
-        const ir::Register dst = this->getRegister(&I);
-        ctx.ALU1(ir::OP_SIMD_ANY, ir::TYPE_S32, dst, src);
-        break;
-      }
+      case GEN_OCL_ABS: this->emitUnaryCallInst(I, ir::OP_ABS, getNumberType(ctx, I.getType())); break;
+      case GEN_OCL_SIMD_ALL: this->emitUnaryCallInst(I, ir::OP_SIMD_ALL, ir::TYPE_S32); break;
+      case GEN_OCL_SIMD_ANY: this->emitUnaryCallInst(I, ir::OP_SIMD_ANY, ir::TYPE_S32); break;
       case GEN_OCL_READ_TM: {
         const ir::Register dst = this->getRegister(&I);
         ctx.READ_ARF(ir::TYPE_U32, dst, ir::ARF_TM);
@@ -3509,8 +3138,6 @@ void GenWriter::emitCallInst(CallInst &I) {
       }
       case GEN_OCL_RSQ: this->emitUnaryCallInst(I, ir::OP_RSQ); break;
       case GEN_OCL_RCP: this->emitUnaryCallInst(I, ir::OP_RCP); break;
-      case GEN_OCL_FORCE_SIMD8: ctx.setSimdWidth(8); break;
-      case GEN_OCL_FORCE_SIMD16: ctx.setSimdWidth(16); break;
       case GEN_OCL_BARRIER: {
         Constant *CPV = dyn_cast<Constant>(*AI);
         unsigned syncFlag = 0;
@@ -3533,32 +3160,19 @@ void GenWriter::emitCallInst(CallInst &I) {
         break;
       }
       case GEN_OCL_FENCE: ctx.SYNC(ir::SYNC_GLOBAL_READ_FENCE | ir::SYNC_GLOBAL_WRITE_FENCE); break;
-      case GEN_OCL_ATOMIC_ADD0:
-      case GEN_OCL_ATOMIC_ADD1: this->emitAtomicInst(I, ir::ATOMIC_OP_ADD); break;
-      case GEN_OCL_ATOMIC_SUB0:
-      case GEN_OCL_ATOMIC_SUB1: this->emitAtomicInst(I, ir::ATOMIC_OP_SUB); break;
-      case GEN_OCL_ATOMIC_AND0:
-      case GEN_OCL_ATOMIC_AND1: this->emitAtomicInst(I, ir::ATOMIC_OP_AND); break;
-      case GEN_OCL_ATOMIC_OR0:
-      case GEN_OCL_ATOMIC_OR1: this->emitAtomicInst(I, ir::ATOMIC_OP_OR); break;
-      case GEN_OCL_ATOMIC_XOR0:
-      case GEN_OCL_ATOMIC_XOR1: this->emitAtomicInst(I, ir::ATOMIC_OP_XOR); break;
-      case GEN_OCL_ATOMIC_XCHG0:
-      case GEN_OCL_ATOMIC_XCHG1: this->emitAtomicInst(I, ir::ATOMIC_OP_XCHG); break;
-      case GEN_OCL_ATOMIC_INC0:
-      case GEN_OCL_ATOMIC_INC1: this->emitAtomicInst(I, ir::ATOMIC_OP_INC); break;
-      case GEN_OCL_ATOMIC_DEC0:
-      case GEN_OCL_ATOMIC_DEC1: this->emitAtomicInst(I, ir::ATOMIC_OP_DEC); break;
-      case GEN_OCL_ATOMIC_UMIN0:
-      case GEN_OCL_ATOMIC_UMIN1: this->emitAtomicInst(I, ir::ATOMIC_OP_UMIN); break;
-      case GEN_OCL_ATOMIC_UMAX0:
-      case GEN_OCL_ATOMIC_UMAX1: this->emitAtomicInst(I, ir::ATOMIC_OP_UMAX); break;
-      case GEN_OCL_ATOMIC_IMIN0:
-      case GEN_OCL_ATOMIC_IMIN1: this->emitAtomicInst(I, ir::ATOMIC_OP_IMIN); break;
-      case GEN_OCL_ATOMIC_IMAX0:
-      case GEN_OCL_ATOMIC_IMAX1: this->emitAtomicInst(I, ir::ATOMIC_OP_IMAX); break;
-      case GEN_OCL_ATOMIC_CMPXCHG0:
-      case GEN_OCL_ATOMIC_CMPXCHG1: this->emitAtomicInst(I, ir::ATOMIC_OP_CMPXCHG); break;
+      case GEN_OCL_ATOMIC_ADD: this->emitAtomicInst(I, ir::ATOMIC_OP_ADD); break;
+      case GEN_OCL_ATOMIC_SUB: this->emitAtomicInst(I, ir::ATOMIC_OP_SUB); break;
+      case GEN_OCL_ATOMIC_AND: this->emitAtomicInst(I, ir::ATOMIC_OP_AND); break;
+      case GEN_OCL_ATOMIC_OR: this->emitAtomicInst(I, ir::ATOMIC_OP_OR); break;
+      case GEN_OCL_ATOMIC_XOR: this->emitAtomicInst(I, ir::ATOMIC_OP_XOR); break;
+      case GEN_OCL_ATOMIC_XCHG: this->emitAtomicInst(I, ir::ATOMIC_OP_XCHG); break;
+      case GEN_OCL_ATOMIC_INC: this->emitAtomicInst(I, ir::ATOMIC_OP_INC); break;
+      case GEN_OCL_ATOMIC_DEC: this->emitAtomicInst(I, ir::ATOMIC_OP_DEC); break;
+      case GEN_OCL_ATOMIC_UMIN: this->emitAtomicInst(I, ir::ATOMIC_OP_UMIN); break;
+      case GEN_OCL_ATOMIC_UMAX: this->emitAtomicInst(I, ir::ATOMIC_OP_UMAX); break;
+      case GEN_OCL_ATOMIC_IMIN: this->emitAtomicInst(I, ir::ATOMIC_OP_IMIN); break;
+      case GEN_OCL_ATOMIC_IMAX: this->emitAtomicInst(I, ir::ATOMIC_OP_IMAX); break;
+      case GEN_OCL_ATOMIC_CMPXCHG: this->emitAtomicInst(I, ir::ATOMIC_OP_CMPXCHG); break;
       case GEN_OCL_GET_IMAGE_WIDTH:
       case GEN_OCL_GET_IMAGE_HEIGHT:
       case GEN_OCL_GET_IMAGE_DEPTH:
@@ -3650,137 +3264,26 @@ void GenWriter::emitCallInst(CallInst &I) {
         ctx.TYPED_WRITE(imageID, srcTuple, imageDim + 4, srcType, ir::TYPE_U32);
         break;
       }
-      case GEN_OCL_MUL_HI_INT: {
-        const ir::Register src0 = this->getRegister(*AI);
-        ++AI;
-        const ir::Register src1 = this->getRegister(*AI);
-        ++AI;
-        const ir::Register dst = this->getRegister(&I);
-        ctx.MUL_HI(getType(ctx, I.getType()), dst, src0, src1);
+      case GEN_OCL_MUL_HI_INT: this->emitBinaryCallInst(I, ir::OP_MUL_HI, getType(ctx, I.getType())); break;
+      case GEN_OCL_MUL_HI_UINT: this->emitBinaryCallInst(I, ir::OP_MUL_HI, getUnsignedType(ctx, I.getType())); break;
+      case GEN_OCL_MUL_HI_I64: this->emitBinaryCallInst(I, ir::OP_I64_MUL_HI, getType(ctx, I.getType())); break;
+      case GEN_OCL_MUL_HI_UI64:
+        this->emitBinaryCallInst(I, ir::OP_I64_MUL_HI, getUnsignedType(ctx, I.getType()));
         break;
-      }
-      case GEN_OCL_MUL_HI_UINT: {
-        const ir::Register src0 = this->getRegister(*AI);
-        ++AI;
-        const ir::Register src1 = this->getRegister(*AI);
-        ++AI;
-        const ir::Register dst = this->getRegister(&I);
-        ctx.MUL_HI(getUnsignedType(ctx, I.getType()), dst, src0, src1);
-        break;
-      }
-      case GEN_OCL_MUL_HI_I64: {
-        const ir::Register src0 = this->getRegister(*AI);
-        ++AI;
-        const ir::Register src1 = this->getRegister(*AI);
-        ++AI;
-        const ir::Register dst = this->getRegister(&I);
-        ctx.I64_MUL_HI(getType(ctx, I.getType()), dst, src0, src1);
-        break;
-      }
-      case GEN_OCL_MUL_HI_UI64: {
-        const ir::Register src0 = this->getRegister(*AI);
-        ++AI;
-        const ir::Register src1 = this->getRegister(*AI);
-        ++AI;
-        const ir::Register dst = this->getRegister(&I);
-        ctx.I64_MUL_HI(getUnsignedType(ctx, I.getType()), dst, src0, src1);
-        break;
-      }
-      case GEN_OCL_UPSAMPLE_SHORT: {
-        const ir::Register src0 = this->getRegister(*AI);
-        ++AI;
-        const ir::Register src1 = this->getRegister(*AI);
-        ++AI;
-        const ir::Register dst = this->getRegister(&I);
-        ctx.UPSAMPLE_SHORT(getType(ctx, I.getType()), dst, src0, src1);
-        break;
-      }
-      case GEN_OCL_UPSAMPLE_INT: {
-        const ir::Register src0 = this->getRegister(*AI);
-        ++AI;
-        const ir::Register src1 = this->getRegister(*AI);
-        ++AI;
-        const ir::Register dst = this->getRegister(&I);
-        ctx.UPSAMPLE_INT(getType(ctx, I.getType()), dst, src0, src1);
-        break;
-      }
-      case GEN_OCL_UPSAMPLE_LONG: {
-        const ir::Register src0 = this->getRegister(*AI);
-        ++AI;
-        const ir::Register src1 = this->getRegister(*AI);
-        ++AI;
-        const ir::Register dst = this->getRegister(&I);
-        ctx.UPSAMPLE_LONG(getType(ctx, I.getType()), dst, src0, src1);
-        break;
-      }
-      case GEN_OCL_SADD_SAT_CHAR:
-      case GEN_OCL_SADD_SAT_SHORT:
-      case GEN_OCL_SADD_SAT_INT:
-      case GEN_OCL_SADD_SAT_LONG: {
-        const ir::Register src0 = this->getRegister(*AI);
-        ++AI;
-        const ir::Register src1 = this->getRegister(*AI);
-        ++AI;
-        const ir::Register dst = this->getRegister(&I);
-        ctx.ADDSAT(getType(ctx, I.getType()), dst, src0, src1);
-        break;
-      }
-      case GEN_OCL_UADD_SAT_CHAR:
-      case GEN_OCL_UADD_SAT_SHORT:
-      case GEN_OCL_UADD_SAT_INT:
-      case GEN_OCL_UADD_SAT_LONG: {
-        const ir::Register src0 = this->getRegister(*AI);
-        ++AI;
-        const ir::Register src1 = this->getRegister(*AI);
-        ++AI;
-        const ir::Register dst = this->getRegister(&I);
-        ctx.ADDSAT(getUnsignedType(ctx, I.getType()), dst, src0, src1);
-        break;
-      }
-      case GEN_OCL_SSUB_SAT_CHAR:
-      case GEN_OCL_SSUB_SAT_SHORT:
-      case GEN_OCL_SSUB_SAT_INT:
-      case GEN_OCL_SSUB_SAT_LONG: {
-        const ir::Register src0 = this->getRegister(*AI);
-        ++AI;
-        const ir::Register src1 = this->getRegister(*AI);
-        ++AI;
-        const ir::Register dst = this->getRegister(&I);
-        ctx.SUBSAT(getType(ctx, I.getType()), dst, src0, src1);
-        break;
-      }
-      case GEN_OCL_USUB_SAT_CHAR:
-      case GEN_OCL_USUB_SAT_SHORT:
-      case GEN_OCL_USUB_SAT_INT:
-      case GEN_OCL_USUB_SAT_LONG: {
-        const ir::Register src0 = this->getRegister(*AI);
-        ++AI;
-        const ir::Register src1 = this->getRegister(*AI);
-        ++AI;
-        const ir::Register dst = this->getRegister(&I);
-        ctx.SUBSAT(getUnsignedType(ctx, I.getType()), dst, src0, src1);
-        break;
-      }
-      case GEN_OCL_I64_MAD_SAT: {
-        const ir::Register src0 = this->getRegister(*AI);
-        ++AI;
-        const ir::Register src1 = this->getRegister(*AI);
-        ++AI;
-        const ir::Register src2 = this->getRegister(*AI);
-        ++AI;
-        const ir::Register dst = this->getRegister(&I);
-        ctx.I64MADSAT(getType(ctx, I.getType()), dst, src0, src1, src2);
-        break;
-      }
+      case GEN_OCL_UPSAMPLE_LONG: this->emitBinaryCallInst(I, ir::OP_UPSAMPLE_LONG, getType(ctx, I.getType())); break;
+      case GEN_OCL_SADD_SAT: this->emitBinaryCallInst(I, ir::OP_ADDSAT, getType(ctx, I.getType())); break;
+      case GEN_OCL_UADD_SAT: this->emitBinaryCallInst(I, ir::OP_ADDSAT, getUnsignedType(ctx, I.getType())); break;
+      case GEN_OCL_SSUB_SAT: this->emitBinaryCallInst(I, ir::OP_SUBSAT, getType(ctx, I.getType())); break;
+      case GEN_OCL_USUB_SAT: this->emitBinaryCallInst(I, ir::OP_SUBSAT, getUnsignedType(ctx, I.getType())); break;
+      case GEN_OCL_HADD: this->emitBinaryCallInst(I, ir::OP_HADD, getUnsignedType(ctx, I.getType())); break;
+      case GEN_OCL_RHADD: this->emitBinaryCallInst(I, ir::OP_RHADD, getUnsignedType(ctx, I.getType())); break;
+      case GEN_OCL_I64_MAD_SAT:
       case GEN_OCL_I64_MAD_SATU: {
-        const ir::Register src0 = this->getRegister(*AI);
-        ++AI;
-        const ir::Register src1 = this->getRegister(*AI);
-        ++AI;
-        const ir::Register src2 = this->getRegister(*AI);
-        ++AI;
-        const ir::Register dst = this->getRegister(&I);
-        ctx.I64MADSAT(getUnsignedType(ctx, I.getType()), dst, src0, src1, src2);
+        const ir::Type type = genIntrinsicID == GEN_OCL_I64_MAD_SAT ? ir::TYPE_S64 : ir::TYPE_U64;
+        const ir::Register src0 = this->getRegister(I.getArgOperand(0));
+        const ir::Register src1 = this->getRegister(I.getArgOperand(1));
+        const ir::Register src2 = this->getRegister(I.getArgOperand(2));
+        ctx.I64MADSAT(type, this->getRegister(&I), src0, src1, src2);
         break;
       }
       case GEN_OCL_FMAX:
@@ -3799,42 +3302,6 @@ void GenWriter::emitCallInst(CallInst &I) {
         else
           ctx.LT(getType(ctx, I.getType()), cmp, src0, src1);
         ctx.SEL(getType(ctx, I.getType()), dst, cmp, src0, src1);
-        break;
-      }
-      case GEN_OCL_HADD: {
-        const ir::Register src0 = this->getRegister(*AI);
-        ++AI;
-        const ir::Register src1 = this->getRegister(*AI);
-        ++AI;
-        const ir::Register dst = this->getRegister(&I);
-        ctx.HADD(getUnsignedType(ctx, I.getType()), dst, src0, src1);
-        break;
-      }
-      case GEN_OCL_I64HADD: {
-
-        const ir::Register src0 = this->getRegister(*(AI++));
-
-        const ir::Register src1 = this->getRegister(*(AI++));
-        const ir::Register dst = this->getRegister(&I);
-        ctx.I64HADD(ir::TYPE_U64, dst, src0, src1);
-        break;
-      }
-      case GEN_OCL_RHADD: {
-        const ir::Register src0 = this->getRegister(*AI);
-        ++AI;
-        const ir::Register src1 = this->getRegister(*AI);
-        ++AI;
-        const ir::Register dst = this->getRegister(&I);
-        ctx.RHADD(getUnsignedType(ctx, I.getType()), dst, src0, src1);
-        break;
-      }
-      case GEN_OCL_I64RHADD: {
-
-        const ir::Register src0 = this->getRegister(*(AI++));
-
-        const ir::Register src1 = this->getRegister(*(AI++));
-        const ir::Register dst = this->getRegister(&I);
-        ctx.I64RHADD(ir::TYPE_U64, dst, src0, src1);
         break;
       }
 #define DEF(DST_TYPE, SRC_TYPE)                                                     \
@@ -3937,15 +3404,7 @@ void GenWriter::emitCallInst(CallInst &I) {
         ctx.ALU0(ir::OP_SIMD_ID, getType(ctx, I.getType()), dst);
         break;
       }
-      case GEN_OCL_SIMD_SHUFFLE: {
-        const ir::Register src0 = this->getRegister(*AI);
-        ++AI;
-        const ir::Register src1 = this->getRegister(*AI);
-        ++AI;
-        const ir::Register dst = this->getRegister(&I);
-        ctx.SIMD_SHUFFLE(getType(ctx, I.getType()), dst, src0, src1);
-        break;
-      }
+      case GEN_OCL_SIMD_SHUFFLE: this->emitBinaryCallInst(I, ir::OP_SIMD_SHUFFLE, getType(ctx, I.getType())); break;
       case GEN_OCL_WORK_GROUP_ALL: this->emitWorkGroupInst(I, ir::WORKGROUP_OP_ALL); break;
       case GEN_OCL_WORK_GROUP_ANY: this->emitWorkGroupInst(I, ir::WORKGROUP_OP_ANY); break;
       case GEN_OCL_WORK_GROUP_BROADCAST: this->emitWorkGroupInst(I, ir::WORKGROUP_OP_BROADCAST); break;
@@ -3968,54 +3427,10 @@ void GenWriter::emitCallInst(CallInst &I) {
       case GEN_OCL_SUB_GROUP_SCAN_INCLUSIVE_ADD: this->emitSubGroupInst(I, ir::WORKGROUP_OP_INCLUSIVE_ADD); break;
       case GEN_OCL_SUB_GROUP_SCAN_INCLUSIVE_MAX: this->emitSubGroupInst(I, ir::WORKGROUP_OP_INCLUSIVE_MAX); break;
       case GEN_OCL_SUB_GROUP_SCAN_INCLUSIVE_MIN: this->emitSubGroupInst(I, ir::WORKGROUP_OP_INCLUSIVE_MIN); break;
-      case GEN_OCL_SUB_GROUP_BLOCK_READ_UI_MEM: this->emitBlockReadWriteMemInst(I, false, 1); break;
-      case GEN_OCL_SUB_GROUP_BLOCK_READ_UI_MEM2: this->emitBlockReadWriteMemInst(I, false, 2); break;
-      case GEN_OCL_SUB_GROUP_BLOCK_READ_UI_MEM4: this->emitBlockReadWriteMemInst(I, false, 4); break;
-      case GEN_OCL_SUB_GROUP_BLOCK_READ_UI_MEM8: this->emitBlockReadWriteMemInst(I, false, 8); break;
-      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_UI_MEM: this->emitBlockReadWriteMemInst(I, true, 1); break;
-      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_UI_MEM2: this->emitBlockReadWriteMemInst(I, true, 2); break;
-      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_UI_MEM4: this->emitBlockReadWriteMemInst(I, true, 4); break;
-      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_UI_MEM8: this->emitBlockReadWriteMemInst(I, true, 8); break;
-      case GEN_OCL_SUB_GROUP_BLOCK_READ_UI_IMAGE: this->emitBlockReadWriteImageInst(I, false, 1); break;
-      case GEN_OCL_SUB_GROUP_BLOCK_READ_UI_IMAGE2: this->emitBlockReadWriteImageInst(I, false, 2); break;
-      case GEN_OCL_SUB_GROUP_BLOCK_READ_UI_IMAGE4: this->emitBlockReadWriteImageInst(I, false, 4); break;
-      case GEN_OCL_SUB_GROUP_BLOCK_READ_UI_IMAGE8: this->emitBlockReadWriteImageInst(I, false, 8); break;
-      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_UI_IMAGE: this->emitBlockReadWriteImageInst(I, true, 1); break;
-      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_UI_IMAGE2: this->emitBlockReadWriteImageInst(I, true, 2); break;
-      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_UI_IMAGE4: this->emitBlockReadWriteImageInst(I, true, 4); break;
-      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_UI_IMAGE8: this->emitBlockReadWriteImageInst(I, true, 8); break;
-      case GEN_OCL_SUB_GROUP_BLOCK_READ_US_MEM: this->emitBlockReadWriteMemInst(I, false, 1, ir::TYPE_U16); break;
-      case GEN_OCL_SUB_GROUP_BLOCK_READ_US_MEM2: this->emitBlockReadWriteMemInst(I, false, 2, ir::TYPE_U16); break;
-      case GEN_OCL_SUB_GROUP_BLOCK_READ_US_MEM4: this->emitBlockReadWriteMemInst(I, false, 4, ir::TYPE_U16); break;
-      case GEN_OCL_SUB_GROUP_BLOCK_READ_US_MEM8: this->emitBlockReadWriteMemInst(I, false, 8, ir::TYPE_U16); break;
-      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_US_MEM: this->emitBlockReadWriteMemInst(I, true, 1, ir::TYPE_U16); break;
-      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_US_MEM2: this->emitBlockReadWriteMemInst(I, true, 2, ir::TYPE_U16); break;
-      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_US_MEM4: this->emitBlockReadWriteMemInst(I, true, 4, ir::TYPE_U16); break;
-      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_US_MEM8: this->emitBlockReadWriteMemInst(I, true, 8, ir::TYPE_U16); break;
-      case GEN_OCL_SUB_GROUP_BLOCK_READ_US_IMAGE: this->emitBlockReadWriteImageInst(I, false, 1, ir::TYPE_U16); break;
-      case GEN_OCL_SUB_GROUP_BLOCK_READ_US_IMAGE2: this->emitBlockReadWriteImageInst(I, false, 2, ir::TYPE_U16); break;
-      case GEN_OCL_SUB_GROUP_BLOCK_READ_US_IMAGE4: this->emitBlockReadWriteImageInst(I, false, 4, ir::TYPE_U16); break;
-      case GEN_OCL_SUB_GROUP_BLOCK_READ_US_IMAGE8: this->emitBlockReadWriteImageInst(I, false, 8, ir::TYPE_U16); break;
-      case GEN_OCL_SUB_GROUP_BLOCK_READ_US_IMAGE16:
-        this->emitBlockReadWriteImageInst(I, false, 16, ir::TYPE_U16);
-        break;
-      case GEN_OCL_SUB_GROUP_BLOCK_READ_UC_IMAGE: this->emitBlockReadWriteImageInst(I, false, 1, ir::TYPE_U8); break;
-      case GEN_OCL_SUB_GROUP_BLOCK_READ_UC_IMAGE2: this->emitBlockReadWriteImageInst(I, false, 2, ir::TYPE_U8); break;
-      case GEN_OCL_SUB_GROUP_BLOCK_READ_UC_IMAGE4: this->emitBlockReadWriteImageInst(I, false, 4, ir::TYPE_U8); break;
-      case GEN_OCL_SUB_GROUP_BLOCK_READ_UC_IMAGE8: this->emitBlockReadWriteImageInst(I, false, 8, ir::TYPE_U8); break;
-      case GEN_OCL_SUB_GROUP_BLOCK_READ_UC_IMAGE16: this->emitBlockReadWriteImageInst(I, false, 16, ir::TYPE_U8); break;
-      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_US_IMAGE: this->emitBlockReadWriteImageInst(I, true, 1, ir::TYPE_U16); break;
-      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_US_IMAGE2: this->emitBlockReadWriteImageInst(I, true, 2, ir::TYPE_U16); break;
-      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_US_IMAGE4: this->emitBlockReadWriteImageInst(I, true, 4, ir::TYPE_U16); break;
-      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_US_IMAGE8: this->emitBlockReadWriteImageInst(I, true, 8, ir::TYPE_U16); break;
-      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_US_IMAGE16:
-        this->emitBlockReadWriteImageInst(I, true, 16, ir::TYPE_U16);
-        break;
-      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_UC_IMAGE: this->emitBlockReadWriteImageInst(I, true, 1, ir::TYPE_U8); break;
-      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_UC_IMAGE2: this->emitBlockReadWriteImageInst(I, true, 2, ir::TYPE_U8); break;
-      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_UC_IMAGE4: this->emitBlockReadWriteImageInst(I, true, 4, ir::TYPE_U8); break;
-      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_UC_IMAGE8: this->emitBlockReadWriteImageInst(I, true, 8, ir::TYPE_U8); break;
-      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_UC_IMAGE16: this->emitBlockReadWriteImageInst(I, true, 16, ir::TYPE_U8); break;
+      case GEN_OCL_SUB_GROUP_BLOCK_READ_MEM:
+      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_MEM: this->emitBlockReadWriteMemInst(I); break;
+      case GEN_OCL_SUB_GROUP_BLOCK_READ_IMAGE:
+      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_IMAGE: this->emitBlockReadWriteImageInst(I); break;
       default: break;
       }
     }

@@ -134,7 +134,7 @@ private:
 bool dependsOnOrder(OCLInstrinsic id) {
   return (id >= GEN_OCL_READ_IMAGE_I && id <= GEN_OCL_WRITE_IMAGE_F) ||
          (id >= GEN_OCL_SIMD_ANY && id <= GEN_OCL_SIMD_SHUFFLE) || id == GEN_OCL_REGION || id == GEN_OCL_VME ||
-         (id >= GEN_OCL_WORK_GROUP_BROADCAST && id <= GEN_OCL_SUB_GROUP_BLOCK_WRITE_UC_IMAGE16);
+         (id >= GEN_OCL_WORK_GROUP_BROADCAST && id <= GEN_OCL_SUB_GROUP_BLOCK_WRITE_IMAGE);
 }
 
 /* Lines of memory that 16 neighbours need */
@@ -152,7 +152,7 @@ std::array<uint32_t, 3> findLaneOrder(Function &function, const LoopInfo &loops)
         const OCLInstrinsic id = callee ? findIntrinsic(callee->getName()) : GEN_OCL_NOT_FOUND;
         if (dependsOnOrder(id)) return {0, 1, 2};
         if (id >= GEN_OCL_GET_LOCAL_ID0 && id <= GEN_OCL_GET_LOCAL_ID2) used[id - GEN_OCL_GET_LOCAL_ID0] = true;
-        if (id >= GEN_OCL_ATOMIC_ADD0 && id <= GEN_OCL_ATOMIC_CMPXCHG1) address = call->getArgOperand(0);
+        if (id >= GEN_OCL_ATOMIC_ADD && id <= GEN_OCL_ATOMIC_CMPXCHG) address = call->getArgOperand(0);
       }
       if (address && address->getType()->getPointerAddressSpace() != 0)
         accesses.emplace_back(address, std::exp2(3 * std::min(loops.getLoopDepth(&block), 8u)));

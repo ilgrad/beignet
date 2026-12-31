@@ -180,8 +180,6 @@ bool SelBasicBlockOptimizer::CanBeReplaced(const ReplaceInfo *info, const Select
       break;
     }
     case SEL_OP_CBIT:
-    case SEL_OP_FBH:
-    case SEL_OP_FBL:
     case SEL_OP_BFREV:
     case SEL_OP_LZD:
     case SEL_OP_HADD:

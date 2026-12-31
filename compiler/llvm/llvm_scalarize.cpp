@@ -143,7 +143,6 @@ protected:
 
   int GetConstantInt(const Value *value);
   bool IsPerComponentOp(const Instruction *inst);
-  bool IsPerComponentOp(const Value *value);
 
   //these function used to add extract and insert instructions when load/store etc.
   void extractFromVector(Value *insn);
@@ -218,11 +217,6 @@ Value *Scalarize::getComponent(int component, Value *v) {
   } else {
     return v;
   }
-}
-
-bool IsPerComponentOp(const llvm::Value *value) {
-  const llvm::Instruction *inst = llvm::dyn_cast<const llvm::Instruction>(value);
-  return inst && IsPerComponentOp(inst);
 }
 
 bool Scalarize::IsPerComponentOp(const Instruction *inst) {
@@ -591,56 +585,19 @@ bool Scalarize::scalarizeFuncCall(CallInst *call) {
         *CI = InsertToVector(call, *CI);
         break;
       }
-      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_UI_IMAGE:
-      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_UI_IMAGE2:
-      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_UI_IMAGE4:
-      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_UI_IMAGE8:
-      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_US_IMAGE:
-      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_US_IMAGE2:
-      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_US_IMAGE4:
-      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_US_IMAGE8:
-      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_US_IMAGE16:
-      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_UC_IMAGE:
-      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_UC_IMAGE2:
-      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_UC_IMAGE4:
-      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_UC_IMAGE8:
-      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_UC_IMAGE16: {
-        ++CI;
-        ++CI;
-        if ((*CI)->getType()->isVectorTy()) *CI = InsertToVector(call, *CI);
-        break;
-      }
-      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_UI_MEM:
-      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_UI_MEM2:
-      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_UI_MEM4:
-      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_UI_MEM8:
-      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_US_MEM:
-      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_US_MEM2:
-      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_US_MEM4:
-      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_US_MEM8: {
-        if ((*CI)->getType()->isVectorTy()) *CI = InsertToVector(call, *CI);
+      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_MEM:
+      case GEN_OCL_SUB_GROUP_BLOCK_WRITE_IMAGE: {
+        Use &value = *std::prev(call->arg_end());
+        if (value->getType()->isVectorTy()) value = InsertToVector(call, value);
         break;
       }
       case GEN_OCL_VME:
-      case GEN_OCL_SUB_GROUP_BLOCK_READ_UI_MEM2:
-      case GEN_OCL_SUB_GROUP_BLOCK_READ_UI_MEM4:
-      case GEN_OCL_SUB_GROUP_BLOCK_READ_UI_MEM8:
-      case GEN_OCL_SUB_GROUP_BLOCK_READ_UI_IMAGE2:
-      case GEN_OCL_SUB_GROUP_BLOCK_READ_UI_IMAGE4:
-      case GEN_OCL_SUB_GROUP_BLOCK_READ_UI_IMAGE8:
-      case GEN_OCL_SUB_GROUP_BLOCK_READ_US_MEM2:
-      case GEN_OCL_SUB_GROUP_BLOCK_READ_US_MEM4:
-      case GEN_OCL_SUB_GROUP_BLOCK_READ_US_MEM8:
-      case GEN_OCL_SUB_GROUP_BLOCK_READ_US_IMAGE2:
-      case GEN_OCL_SUB_GROUP_BLOCK_READ_US_IMAGE4:
-      case GEN_OCL_SUB_GROUP_BLOCK_READ_US_IMAGE8:
-      case GEN_OCL_SUB_GROUP_BLOCK_READ_US_IMAGE16:
-      case GEN_OCL_SUB_GROUP_BLOCK_READ_UC_IMAGE2:
-      case GEN_OCL_SUB_GROUP_BLOCK_READ_UC_IMAGE4:
-      case GEN_OCL_SUB_GROUP_BLOCK_READ_UC_IMAGE8:
-      case GEN_OCL_SUB_GROUP_BLOCK_READ_UC_IMAGE16:
-        setAppendPoint(call);
-        extractFromVector(call);
+      case GEN_OCL_SUB_GROUP_BLOCK_READ_MEM:
+      case GEN_OCL_SUB_GROUP_BLOCK_READ_IMAGE:
+        if (call->getType()->isVectorTy()) {
+          setAppendPoint(call);
+          extractFromVector(call);
+        }
         break;
       case GEN_OCL_PRINTF:
         for (; CI != call->arg_end(); ++CI)

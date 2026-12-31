@@ -245,7 +245,7 @@ void FunctionArgumentLowerer::buildConstantPush(void) {
       // register is never written. We must however support the register
       // replacement in the instruction interface to be able to patch all the
       // instruction that uses "reg"
-      Instruction mov = ir::MOV(type, reg, pushed);
+      Instruction mov = ir::ALU1(OP_MOV, type, reg, pushed);
       mov.insert(ins_after, &ins_after);
       replaced = true;
     }
@@ -360,7 +360,7 @@ void FunctionArgumentLowerer::ReplaceIndirectLoad(void) {
 
         GBE_ASSERT(src0 == arg || src1 == arg);
         Register src = (src0 == arg) ? src1 : src0;
-        Instruction mov = ir::MOV(add->getType(), dst, src);
+        Instruction mov = ir::ALU1(OP_MOV, add->getType(), dst, src);
 
         //MOV instruction could optimize if the dst don't write later
         mov.replace(add);

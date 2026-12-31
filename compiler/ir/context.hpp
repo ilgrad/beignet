@@ -99,10 +99,70 @@ public:
     GBE_ASSERTM(fn != NULL, "No function currently defined");
     return fn->file.appendArrayTypeTuple((uint8_t *)type, num);
   }
-  /*! We just use variadic templates to forward instruction functions */
-#define DECL_INSN(NAME, FAMILY) template <typename... Args> INLINE void NAME(Args... args);
-#include "ir/instruction.hxx"
+  /*! Append the instruction that the function of the same name makes */
+#define DECL_INSN(NAME) \
+  template <typename... Args> INLINE void NAME(Args... args) { this->append(gbe::ir::NAME(args...)); }
+  DECL_INSN(SEL)
+  DECL_INSN(I64MADSAT)
+  DECL_INSN(MAD)
+  DECL_INSN(BITCAST)
+  DECL_INSN(CVT)
+  DECL_INSN(SAT_CVT)
+  DECL_INSN(F16TO32)
+  DECL_INSN(F32TO16)
+  DECL_INSN(ATOMIC)
+  DECL_INSN(BRA)
+  DECL_INSN(IF)
+  DECL_INSN(ELSE)
+  DECL_INSN(ENDIF)
+  DECL_INSN(WHILE)
+  DECL_INSN(BREAK)
+  DECL_INSN(RET)
+  DECL_INSN(LOADI)
+  DECL_INSN(LOAD)
+  DECL_INSN(STORE)
+  DECL_INSN(TYPED_WRITE)
+  DECL_INSN(SAMPLE)
+  DECL_INSN(SYNC)
+  DECL_INSN(LABEL)
+  DECL_INSN(READ_ARF)
+  DECL_INSN(REGION)
+  DECL_INSN(VME)
+  DECL_INSN(INDIRECT_MOV)
+  DECL_INSN(GET_IMAGE_INFO)
+  DECL_INSN(WORKGROUP)
+  DECL_INSN(SUBGROUP)
+  DECL_INSN(PRINTF)
+  DECL_INSN(MBREAD)
+  DECL_INSN(MBWRITE)
 #undef DECL_INSN
+
+#define DECL_TWO_SRC_INSN(NAME)                                             \
+  INLINE void NAME(Type type, Register dst, Register src0, Register src1) { \
+    this->ALU2(OP_##NAME, type, dst, src0, src1);                           \
+  }
+  DECL_TWO_SRC_INSN(POW)
+  DECL_TWO_SRC_INSN(MUL)
+  DECL_TWO_SRC_INSN(ADD)
+  DECL_TWO_SRC_INSN(ADDSAT)
+  DECL_TWO_SRC_INSN(SUB)
+  DECL_TWO_SRC_INSN(SUBSAT)
+  DECL_TWO_SRC_INSN(DIV)
+  DECL_TWO_SRC_INSN(REM)
+  DECL_TWO_SRC_INSN(SHL)
+  DECL_TWO_SRC_INSN(SHR)
+  DECL_TWO_SRC_INSN(ASR)
+  DECL_TWO_SRC_INSN(OR)
+  DECL_TWO_SRC_INSN(XOR)
+  DECL_TWO_SRC_INSN(AND)
+  DECL_TWO_SRC_INSN(EQ)
+  DECL_TWO_SRC_INSN(NE)
+  DECL_TWO_SRC_INSN(LE)
+  DECL_TWO_SRC_INSN(LT)
+  DECL_TWO_SRC_INSN(GE)
+  DECL_TWO_SRC_INSN(GT)
+  DECL_TWO_SRC_INSN(ORD)
+#undef DECL_TWO_SRC_INSN
 
 #define DECL_THREE_SRC_INSN(NAME)                                                          \
   INLINE void NAME(Type type, Register dst, Register src0, Register src1, Register src2) { \
@@ -114,17 +174,15 @@ public:
   DECL_THREE_SRC_INSN(MAD);
 #undef DECL_THREE_SRC_INSN
 
-  /*! For all nullary functions */
-  void ALU0(Opcode opcode, Type type, Register dst) {
-    const Instruction insn = gbe::ir::ALU0(opcode, type, dst);
-    this->append(insn);
+  /*! Instructions with only registers */
+  INLINE void ALU0(Opcode opcode, Type type, Register dst) { this->append(gbe::ir::ALU0(opcode, type, dst)); }
+  INLINE void ALU1(Opcode opcode, Type type, Register dst, Register src) {
+    this->append(gbe::ir::ALU1(opcode, type, dst, src));
   }
-
-  /*! For all unary functions */
-  void ALU1(Opcode opcode, Type type, Register dst, Register src) {
-    const Instruction insn = gbe::ir::ALU1(opcode, type, dst, src);
-    this->append(insn);
+  INLINE void ALU2(Opcode opcode, Type type, Register dst, Register src0, Register src1) {
+    this->append(gbe::ir::ALU2(opcode, type, dst, src0, src1));
   }
+  INLINE void MOV(Type type, Register dst, Register src) { this->ALU1(OP_MOV, type, dst, src); }
 
   void setDBGInfo(DebugInfo in) { DBGInfo = in; }
 
@@ -152,16 +210,6 @@ protected:
   vector<StackElem> fnStack; //!< Stack of functions still to finish
   DebugInfo DBGInfo;
 };
-
-// Use argument checker to assert argument value correctness
-#define DECL_INSN(NAME, FAMILY)                                         \
-  template <typename... Args> INLINE void Context::NAME(Args... args) { \
-    GBE_ASSERTM(fn != NULL, "No function currently defined");           \
-    const Instruction insn = gbe::ir::NAME(args...);                    \
-    this->append(insn);                                                 \
-  }
-#include "ir/instruction.hxx"
-#undef DECL_INSN
 
 } /* namespace ir */
 } /* namespace gbe */

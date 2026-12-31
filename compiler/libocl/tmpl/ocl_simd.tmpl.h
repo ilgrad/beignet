@@ -109,97 +109,39 @@ OVERLOADABLE uint intel_sub_group_shuffle_xor(uint x, uint c);
 OVERLOADABLE short intel_sub_group_shuffle_xor(short x, uint c);
 OVERLOADABLE ushort intel_sub_group_shuffle_xor(ushort x, uint c);
 
-/* blocak read/write */
-OVERLOADABLE uint intel_sub_group_block_read(const global uint* p);
-OVERLOADABLE uint2 intel_sub_group_block_read2(const global uint* p);
-OVERLOADABLE uint4 intel_sub_group_block_read4(const global uint* p);
-OVERLOADABLE uint8 intel_sub_group_block_read8(const global uint* p);
+/* Blocks of a buffer or an image. Programs pass images to write with and without "write_only" */
+#define BLOCK_MEM(TYPE, SUFFIX, N) \
+  OVERLOADABLE TYPE##N intel_sub_group_block_read##SUFFIX##N(const global TYPE *p); \
+  OVERLOADABLE void intel_sub_group_block_write##SUFFIX##N(global TYPE *p, TYPE##N data);
+#define BLOCK_IMAGE_ROW(TYPE, SUFFIX, N) \
+  OVERLOADABLE TYPE##N intel_sub_group_block_read##SUFFIX##N(image2d_t image, int2 byte_coord); \
+  OVERLOADABLE void intel_sub_group_block_write##SUFFIX##N(read_only image2d_t image, int2 byte_coord, TYPE##N data); \
+  OVERLOADABLE void intel_sub_group_block_write##SUFFIX##N(write_only image2d_t image, int2 byte_coord, TYPE##N data);
+#define BLOCK_IMAGE(TYPE, SUFFIX, N) \
+  OVERLOADABLE TYPE##N intel_sub_group_media_block_read##SUFFIX##N(int2 src_byte_offset, int width, int height, \
+                                                                   read_only image2d_t image); \
+  OVERLOADABLE void intel_sub_group_media_block_write##SUFFIX##N(int2 src_byte_offset, int width, int height, \
+                                                                 TYPE##N texels, read_only image2d_t image); \
+  OVERLOADABLE void intel_sub_group_media_block_write##SUFFIX##N(int2 src_byte_offset, int width, int height, \
+                                                                 TYPE##N texels, write_only image2d_t image);
+#define BLOCK_SIZES(BLOCK, ...) \
+  BLOCK(__VA_ARGS__, ) \
+  BLOCK(__VA_ARGS__, 2) \
+  BLOCK(__VA_ARGS__, 4) \
+  BLOCK(__VA_ARGS__, 8)
 
-OVERLOADABLE void intel_sub_group_block_write(__global uint* p, uint data);
-OVERLOADABLE void intel_sub_group_block_write2(__global uint* p, uint2 data);
-OVERLOADABLE void intel_sub_group_block_write4(__global uint* p, uint4 data);
-OVERLOADABLE void intel_sub_group_block_write8(__global uint* p, uint8 data);
-
-OVERLOADABLE uint intel_sub_group_block_read(image2d_t image, int2 byte_coord);
-OVERLOADABLE uint2 intel_sub_group_block_read2(image2d_t image, int2 byte_coord);
-OVERLOADABLE uint4 intel_sub_group_block_read4(image2d_t image, int2 byte_coord);
-OVERLOADABLE uint8 intel_sub_group_block_read8(image2d_t image, int2 byte_coord);
-
-OVERLOADABLE void intel_sub_group_block_write(image2d_t image, int2 byte_coord, uint data);
-OVERLOADABLE void intel_sub_group_block_write2(image2d_t image, int2 byte_coord, uint2 data);
-OVERLOADABLE void intel_sub_group_block_write4(image2d_t image, int2 byte_coord, uint4 data);
-OVERLOADABLE void intel_sub_group_block_write8(image2d_t image, int2 byte_coord, uint8 data);
-
-OVERLOADABLE uint intel_sub_group_block_read_ui(const global uint* p);
-OVERLOADABLE uint2 intel_sub_group_block_read_ui2(const global uint* p);
-OVERLOADABLE uint4 intel_sub_group_block_read_ui4(const global uint* p);
-OVERLOADABLE uint8 intel_sub_group_block_read_ui8(const global uint* p);
-
-OVERLOADABLE void intel_sub_group_block_write_ui(__global uint* p, uint data);
-OVERLOADABLE void intel_sub_group_block_write_ui2(__global uint* p, uint2 data);
-OVERLOADABLE void intel_sub_group_block_write_ui4(__global uint* p, uint4 data);
-OVERLOADABLE void intel_sub_group_block_write_ui8(__global uint* p, uint8 data);
-
-OVERLOADABLE uint intel_sub_group_block_read_ui(image2d_t image, int2 byte_coord);
-OVERLOADABLE uint2 intel_sub_group_block_read_ui2(image2d_t image, int2 byte_coord);
-OVERLOADABLE uint4 intel_sub_group_block_read_ui4(image2d_t image, int2 byte_coord);
-OVERLOADABLE uint8 intel_sub_group_block_read_ui8(image2d_t image, int2 byte_coord);
-
-OVERLOADABLE void intel_sub_group_block_write_ui(image2d_t image, int2 byte_coord, uint data);
-OVERLOADABLE void intel_sub_group_block_write_ui2(image2d_t image, int2 byte_coord, uint2 data);
-OVERLOADABLE void intel_sub_group_block_write_ui4(image2d_t image, int2 byte_coord, uint4 data);
-OVERLOADABLE void intel_sub_group_block_write_ui8(image2d_t image, int2 byte_coord, uint8 data);
-
-OVERLOADABLE void intel_sub_group_media_block_write_ui(int2 src_byte_offset, int width, int height, uint texels, image2d_t image);
-OVERLOADABLE void intel_sub_group_media_block_write_ui2(int2 src_byte_offset, int width, int height, uint2 texels, image2d_t image);
-OVERLOADABLE void intel_sub_group_media_block_write_ui4(int2 src_byte_offset, int width, int height, uint4 texels, image2d_t image);
-OVERLOADABLE void intel_sub_group_media_block_write_ui8(int2 src_byte_offset, int width, int height, uint8 texels, image2d_t image);
-
-OVERLOADABLE ushort intel_sub_group_block_read_us(const global ushort* p);
-OVERLOADABLE ushort2 intel_sub_group_block_read_us2(const global ushort* p);
-OVERLOADABLE ushort4 intel_sub_group_block_read_us4(const global ushort* p);
-OVERLOADABLE ushort8 intel_sub_group_block_read_us8(const global ushort* p);
-
-OVERLOADABLE void intel_sub_group_block_write_us(__global ushort* p, ushort data);
-OVERLOADABLE void intel_sub_group_block_write_us2(__global ushort* p, ushort2 data);
-OVERLOADABLE void intel_sub_group_block_write_us4(__global ushort* p, ushort4 data);
-OVERLOADABLE void intel_sub_group_block_write_us8(__global ushort* p, ushort8 data);
-
-OVERLOADABLE ushort intel_sub_group_block_read_us(image2d_t image, int2 byte_coord);
-OVERLOADABLE ushort2 intel_sub_group_block_read_us2(image2d_t image, int2 byte_coord);
-OVERLOADABLE ushort4 intel_sub_group_block_read_us4(image2d_t image, int2 byte_coord);
-OVERLOADABLE ushort8 intel_sub_group_block_read_us8(image2d_t image, int2 byte_coord);
-
-OVERLOADABLE void intel_sub_group_block_write_us(image2d_t image, int2 byte_coord, ushort data);
-OVERLOADABLE void intel_sub_group_block_write_us2(image2d_t image, int2 byte_coord, ushort2 data);
-OVERLOADABLE void intel_sub_group_block_write_us4(image2d_t image, int2 byte_coord, ushort4 data);
-OVERLOADABLE void intel_sub_group_block_write_us8(image2d_t image, int2 byte_coord, ushort8 data);
-
-OVERLOADABLE void intel_sub_group_media_block_write_uc(int2 src_byte_offset, int width, int height, uchar texels, image2d_t image);
-OVERLOADABLE void intel_sub_group_media_block_write_uc2(int2 src_byte_offset, int width, int height, uchar2 texels, image2d_t image);
-OVERLOADABLE void intel_sub_group_media_block_write_uc4(int2 src_byte_offset, int width, int height, uchar4 texels, image2d_t image);
-OVERLOADABLE void intel_sub_group_media_block_write_uc8(int2 src_byte_offset, int width, int height, uchar8 texels, image2d_t image);
-OVERLOADABLE void intel_sub_group_media_block_write_uc16(int2 src_byte_offset, int width, int height, uchar16 texels, image2d_t image);
-
-OVERLOADABLE void intel_sub_group_media_block_write_us(int2 src_byte_offset, int width, int height, ushort texels, image2d_t image);
-OVERLOADABLE void intel_sub_group_media_block_write_us2(int2 src_byte_offset, int width, int height, ushort2 texels, image2d_t image);
-OVERLOADABLE void intel_sub_group_media_block_write_us4(int2 src_byte_offset, int width, int height, ushort4 texels, image2d_t image);
-OVERLOADABLE void intel_sub_group_media_block_write_us8(int2 src_byte_offset, int width, int height, ushort8 texels, image2d_t image);
-OVERLOADABLE void intel_sub_group_media_block_write_us16(int2 src_byte_offset, int width, int height, ushort16 texels, image2d_t image);
-
-OVERLOADABLE uchar intel_sub_group_media_block_read_uc(int2 src_byte_offset, int width, int height, read_only image2d_t image);
-OVERLOADABLE uchar2 intel_sub_group_media_block_read_uc2(int2 src_byte_offset, int width, int height, read_only image2d_t image);
-OVERLOADABLE uchar4 intel_sub_group_media_block_read_uc4(int2 src_byte_offset, int width, int height, read_only image2d_t image);
-OVERLOADABLE uchar8 intel_sub_group_media_block_read_uc8(int2 src_byte_offset, int width, int height, read_only image2d_t image);
-OVERLOADABLE uchar16 intel_sub_group_media_block_read_uc16(int2 src_byte_offset, int width, int height, read_only image2d_t image);
-
-OVERLOADABLE ushort intel_sub_group_media_block_read_us(int2 src_byte_offset, int width, int height, read_only image2d_t image);
-OVERLOADABLE ushort2 intel_sub_group_media_block_read_us2(int2 src_byte_offset, int width, int height, read_only image2d_t image);
-OVERLOADABLE ushort4 intel_sub_group_media_block_read_us4(int2 src_byte_offset, int width, int height, read_only image2d_t image);
-OVERLOADABLE ushort8 intel_sub_group_media_block_read_us8(int2 src_byte_offset, int width, int height, read_only image2d_t image);
-OVERLOADABLE ushort16 intel_sub_group_media_block_read_us16(int2 src_byte_offset, int width, int height, read_only image2d_t image);
-
-OVERLOADABLE uint intel_sub_group_media_block_read_ui(int2 src_byte_offset, int width, int height, read_only image2d_t image);
-OVERLOADABLE uint2 intel_sub_group_media_block_read_ui2(int2 src_byte_offset, int width, int height, read_only image2d_t image);
-OVERLOADABLE uint4 intel_sub_group_media_block_read_ui4(int2 src_byte_offset, int width, int height, read_only image2d_t image);
-OVERLOADABLE uint8 intel_sub_group_media_block_read_ui8(int2 src_byte_offset, int width, int height, read_only image2d_t image);
+BLOCK_SIZES(BLOCK_MEM, uint, )
+BLOCK_SIZES(BLOCK_MEM, uint, _ui)
+BLOCK_SIZES(BLOCK_MEM, ushort, _us)
+BLOCK_SIZES(BLOCK_IMAGE_ROW, uint, )
+BLOCK_SIZES(BLOCK_IMAGE_ROW, uint, _ui)
+BLOCK_SIZES(BLOCK_IMAGE_ROW, ushort, _us)
+BLOCK_SIZES(BLOCK_IMAGE, uint, _ui)
+BLOCK_SIZES(BLOCK_IMAGE, ushort, _us)
+BLOCK_IMAGE(ushort, _us, 16)
+BLOCK_SIZES(BLOCK_IMAGE, uchar, _uc)
+BLOCK_IMAGE(uchar, _uc, 16)
+#undef BLOCK_MEM
+#undef BLOCK_IMAGE_ROW
+#undef BLOCK_IMAGE
+#undef BLOCK_SIZES
