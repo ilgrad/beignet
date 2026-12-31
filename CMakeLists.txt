@@ -8,7 +8,7 @@ set(BEIGNET_LLVM_MIN 23)
 option(BEIGNET_TESTS "Build the tests" ${PROJECT_IS_TOP_LEVEL})
 option(BEIGNET_STATIC_LLVM "Put LLVM and Clang into the driver, it runs without them" OFF)
 option(BEIGNET_WERROR "Treat warnings as errors" OFF)
-option(BEIGNET_SANITIZE "Look for memory errors and undefined behaviour at run time (slow)" OFF)
+set(BEIGNET_SANITIZE "" CACHE STRING "Look for errors at run time (slow): address,undefined or thread")
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "Debug, Release, RelWithDebInfo or MinSizeRel" FORCE)
@@ -47,8 +47,8 @@ target_compile_definitions(beignet_flags INTERFACE
   GBE_DEBUG=$<IF:$<CONFIG:Debug,RelWithDebInfo>,1,0>)
 target_include_directories(beignet_flags INTERFACE include)
 if(BEIGNET_SANITIZE)
-  target_compile_options(beignet_flags INTERFACE -fsanitize=address,undefined -fno-omit-frame-pointer)
-  target_link_options(beignet_flags INTERFACE -fsanitize=address,undefined)
+  target_compile_options(beignet_flags INTERFACE -fsanitize=${BEIGNET_SANITIZE} -fno-omit-frame-pointer)
+  target_link_options(beignet_flags INTERFACE -fsanitize=${BEIGNET_SANITIZE})
 endif()
 
 # The driver finds its files next to itself, so the build folder looks like the

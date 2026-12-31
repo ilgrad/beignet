@@ -121,19 +121,15 @@ cl_context cl_context_new(const cl_context_properties *properties, cl_device_id 
 }
 
 void cl_context_delete(cl_context ctx) {
-  /* The internal objects hold references as well */
-  int internal_refs = 1;
-
   if (UNLIKELY(ctx == NULL)) return;
-  for (int i = 0; i < CL_INTERNAL_KERNEL_NUM; i++) internal_refs += ctx->internal_programs[i] != NULL;
-  if (CL_OBJECT_DEC_REF(ctx) > internal_refs) return;
+  if (CL_OBJECT_DEC_REF(ctx) > 1) return;
 
-  /* One more reference, so that deleting them does not come back here */
+  /* Return the references of the internal programs, and one more, so that deleting them does not come back here */
   CL_OBJECT_INC_REF(ctx);
   for (int i = 0; i < CL_INTERNAL_KERNEL_NUM; i++) {
-    cl_program program = ctx->internal_programs[i];
-    ctx->internal_programs[i] = NULL;
-    cl_program_delete(program);
+    if (ctx->internal_programs[i] == NULL) continue;
+    CL_OBJECT_INC_REF(ctx);
+    cl_program_delete(ctx->internal_programs[i]);
   }
   CL_OBJECT_DEC_REF(ctx);
 
@@ -155,8 +151,11 @@ cl_kernel cl_context_get_internal_kernel(cl_context ctx, enum cl_internal_kernel
   cl_kernel kernel = NULL;
 
   CL_OBJECT_TAKE_OWNERSHIP(ctx, 1);
-  if (ctx->internal_programs[index] == NULL)
+  if (ctx->internal_programs[index] == NULL) {
     ctx->internal_programs[index] = cl_program_create_internal(ctx, index, NULL);
+    /* The context owns this program, a reference back would keep both alive */
+    if (ctx->internal_programs[index]) CL_OBJECT_DEC_REF(ctx);
+  }
   if (ctx->internal_programs[index]) kernel = cl_program_create_kernel(ctx->internal_programs[index], name, NULL);
   CL_OBJECT_RELEASE_OWNERSHIP(ctx);
   return kernel;

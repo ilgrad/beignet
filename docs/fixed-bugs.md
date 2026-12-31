@@ -145,5 +145,6 @@ rows compare the LLVM 14 version. Its image checks are fewer because a failed co
 | Runtime | Contradictory access flags of images and sub-buffers were accepted | They were not compared with each other and with the parent |
 | Runtime | Invalid programs in the lists of `clCompileProgram` and `clLinkProgram` crashed the application | Only the first argument was checked |
 | Runtime | Releasing a queue could block forever if another thread completed a user event | The queue ignored the message as soon as it had no references |
+| Runtime | `CL_CONTEXT_REFERENCE_COUNT` was too large, and with several threads a context could stay in memory | The kernels that the driver uses itself were counted as references |
 
 <!-- /bugs -->

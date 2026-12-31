@@ -243,7 +243,7 @@ static cl_bool event_is_stuck(cl_event event, const cl_event *stuck, cl_uint stu
   CL_OBJECT_LOCK(event);
   for (i = 0; i < event->depend_event_num && !ret; i++) {
     cl_event d = event->depend_events[i];
-    if (d->status <= CL_COMPLETE) continue;
+    if (cl_event_get_status(d) <= CL_COMPLETE) continue;
     if (d->queue != event->queue) /* user events have no queue */
       ret = CL_TRUE;
     for (j = 0; j < stuck_num && !ret; j++) ret = stuck[j] == d;

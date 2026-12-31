@@ -18,7 +18,7 @@
       "name": "sanitize",
       "displayName": "Looks for memory errors and undefined behaviour",
       "inherits": "release",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo", "BEIGNET_SANITIZE": "ON" }
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo", "BEIGNET_SANITIZE": "address,undefined" }
     },
     {
       "name": "package",

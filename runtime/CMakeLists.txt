@@ -86,8 +86,10 @@ endif()
 
 # Only the OpenCL functions are visible
 set(exports "${CMAKE_CURRENT_SOURCE_DIR}/exports.map")
-target_link_options(beignet PRIVATE "LINKER:--version-script=${exports}" LINKER:-Bsymbolic
-                    $<$<NOT:$<BOOL:${BEIGNET_SANITIZE}>>:LINKER:--no-undefined>)
+target_link_options(beignet PRIVATE "LINKER:--version-script=${exports}" LINKER:-Bsymbolic)
+if(NOT BEIGNET_SANITIZE)
+  target_link_options(beignet PRIVATE LINKER:--no-undefined)
+endif()
 set_target_properties(beignet PROPERTIES C_VISIBILITY_PRESET default LINKER_LANGUAGE CXX LINK_DEPENDS "${exports}"
                       LIBRARY_OUTPUT_DIRECTORY "${BEIGNET_OUT}")
 install(TARGETS beignet LIBRARY DESTINATION "${BEIGNET_DIR}")

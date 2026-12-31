@@ -1,4 +1,5 @@
 #include "utest.hpp"
+#include <atomic>
 #include <chrono>
 #include <cstring>
 #include <thread>
@@ -188,9 +189,87 @@ static void runtime_wrong_programs(void) {
   OCL_CALL(clReleaseProgram, good);
 }
 
+/* The programs that the driver needs itself are not references of the application */
+static void runtime_context_references(void) {
+  cl_uint references = 0;
+  cl_int err;
+
+  cl_context own = clCreateContext(nullptr, 1, &device, nullptr, nullptr, &err);
+  OCL_ASSERT(err == CL_SUCCESS);
+  cl_command_queue other = clCreateCommandQueueWithProperties(own, device, nullptr, &err);
+  OCL_ASSERT(err == CL_SUCCESS);
+  cl_mem from = clCreateBuffer(own, 0, 256, nullptr, &err), to = clCreateBuffer(own, 0, 256, nullptr, &err);
+  OCL_CALL(clEnqueueCopyBuffer, other, from, to, 1, 2, 99, 0, nullptr, nullptr);
+  OCL_CALL(clReleaseMemObject, from);
+  OCL_CALL(clReleaseMemObject, to);
+  OCL_CALL(clReleaseCommandQueue, other);
+  OCL_CALL(clGetContextInfo, own, CL_CONTEXT_REFERENCE_COUNT, sizeof(references), &references, nullptr);
+  OCL_CALL(clReleaseContext, own);
+  OCL_ASSERT(references == 1);
+}
+
+/* Threads that share the queue, the program and a buffer, each with its own numbers */
+static void runtime_threads(void) {
+  const char *source = "kernel void add(global int *a, global const int *b, int n) {"
+                       "  size_t i = get_global_id(0); a[i] += b[i & 63] + n; }";
+  constexpr int size = 256, threads = 4, rounds = 20;
+  int shared[64];
+  std::atomic<int> wrong = 0;
+  cl_int err;
+
+  for (int i = 0; i < 64; i++) shared[i] = i * i;
+  OCL_CREATE_BUFFER(buf[0], CL_MEM_COPY_HOST_PTR, sizeof(shared), shared);
+  cl_program common = clCreateProgramWithSource(ctx, 1, &source, nullptr, &err);
+  OCL_ASSERT(err == CL_SUCCESS);
+  OCL_CALL(clBuildProgram, common, 1, &device, nullptr, nullptr, nullptr);
+
+  const auto work = [&](int thread) {
+    cl_int err[4] = {};
+    int numbers[size], result[size + 1] = {};
+    cl_command_queue own = clCreateCommandQueueWithProperties(ctx, device, nullptr, &err[0]);
+    cl_program program = clCreateProgramWithSource(ctx, 1, &source, nullptr, &err[1]);
+    if (err[0] || err[1] || clBuildProgram(program, 1, &device, nullptr, nullptr, nullptr)) return (void)wrong++;
+    for (int round = 0; round < rounds; round++) {
+      cl_command_queue q = round & 1 ? own : queue;
+      const size_t global = size;
+      const int n = 1000 * thread + round;
+      for (int i = 0; i < size; i++) numbers[i] = n - i;
+      cl_kernel f = clCreateKernel(round & 2 ? program : common, "add", &err[0]);
+      cl_mem a = clCreateBuffer(ctx, 0, sizeof(numbers), nullptr, &err[1]);
+      cl_mem b = clCreateBuffer(ctx, 0, sizeof(result), nullptr, &err[2]);
+      cl_event start = clCreateUserEvent(ctx, &err[3]), done = nullptr;
+      if (err[0] || err[1] || err[2] || err[3]) return (void)wrong++;
+      int bad = clEnqueueWriteBuffer(q, a, CL_FALSE, 0, sizeof(numbers), numbers, 0, nullptr, nullptr);
+      bad |= clSetKernelArg(f, 0, sizeof(a), &a) | clSetKernelArg(f, 1, sizeof(buf[0]), &buf[0]);
+      bad |= clSetKernelArg(f, 2, sizeof(n), &n);
+      bad |= clEnqueueNDRangeKernel(q, f, 1, nullptr, &global, nullptr, 0, nullptr, nullptr);
+      bad |= clFinish(q);
+      bad |= clEnqueueCopyBuffer(own, a, b, 0, 1, sizeof(numbers), 1, &start, &done);
+      bad |= clFlush(own) | clSetUserEventStatus(start, CL_COMPLETE);
+      void *map = clEnqueueMapBuffer(q, buf[0], CL_TRUE, CL_MAP_READ, 0, sizeof(shared), 0, nullptr, nullptr, &err[0]);
+      bad |= err[0] || memcmp(map, shared, sizeof(shared));
+      bad |= clEnqueueUnmapMemObject(q, buf[0], map, 0, nullptr, nullptr);
+      bad |= clEnqueueReadBuffer(q, b, CL_TRUE, 1, sizeof(numbers), result, 1, &done, nullptr);
+      for (int i = 0; i < size; i++) bad |= result[i] != numbers[i] + shared[i & 63] + n;
+      bad |= clReleaseEvent(start) | clReleaseEvent(done) | clReleaseKernel(f);
+      bad |= clReleaseMemObject(a) | clReleaseMemObject(b);
+      if (bad) wrong++;
+    }
+    clReleaseProgram(program);
+    clReleaseCommandQueue(own);
+  };
+  std::vector<std::thread> list;
+  for (int i = 0; i < threads; i++) list.emplace_back(work, i);
+  for (std::thread &thread : list) thread.join();
+  clReleaseProgram(common);
+  OCL_ASSERT(wrong == 0);
+}
+
+MAKE_UTEST_FROM_FUNCTION(runtime_context_references)
 MAKE_UTEST_FROM_FUNCTION(runtime_native_kernel)
 MAKE_UTEST_FROM_FUNCTION(runtime_object_from_object)
 MAKE_UTEST_FROM_FUNCTION(runtime_release_before_end)
 MAKE_UTEST_FROM_FUNCTION(runtime_release_queue_before_end)
+MAKE_UTEST_FROM_FUNCTION(runtime_threads)
 MAKE_UTEST_FROM_FUNCTION(runtime_wrong_programs)
 MAKE_UTEST_FROM_FUNCTION(runtime_wrong_ranges)

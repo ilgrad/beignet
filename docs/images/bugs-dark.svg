@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="820" height="362" viewBox="0 0 820 362" role="img" font-family="system-ui, -apple-system, 'Segoe UI', 'Liberation Sans', sans-serif" font-size="13">
-<title>Fixed bugs by part: 111</title><desc>Rows of the table of fixed bugs</desc>
+<title>Fixed bugs by part: 112</title><desc>Rows of the table of fixed bugs</desc>
 <rect x=".5" y=".5" width="819" height="361" rx="8" fill="#191919" stroke="#333333"/>
-<text x="24.0" y="34.0" fill="#efefef" font-size="17" font-weight="600">Fixed bugs by part: 111</text>
+<text x="24.0" y="34.0" fill="#efefef" font-size="17" font-weight="600">Fixed bugs by part: 112</text>
 <text x="24.0" y="56.0" fill="#9c9c9c" >Rows of the table of fixed bugs</text>
 <path d="M250.0 84V322" stroke="#474747"/>
 <text x="250.0" y="342.0" fill="#9c9c9c" text-anchor="middle">0</text>
@@ -38,8 +38,8 @@
 <path d="M750.0 84V322" stroke="#303030"/>
 <text x="750.0" y="342.0" fill="#9c9c9c" text-anchor="middle">32</text>
 <text x="238.0" y="105.5" fill="#efefef" text-anchor="end">Runtime</text>
-<path d="M250 92.0h464.8a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-464.8z" fill="#338ced"/>
-<text x="725.8" y="105.5" fill="#efefef" >30</text>
+<path d="M250 92.0h480.4a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-480.4z" fill="#338ced"/>
+<text x="741.4" y="105.5" fill="#efefef" >31</text>
 <text x="238.0" y="139.5" fill="#efefef" text-anchor="end">Vectors and compiler</text>
 <path d="M250 126.0h402.2a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-402.2z" fill="#338ced"/>
 <text x="663.2" y="139.5" fill="#efefef" >26</text>
