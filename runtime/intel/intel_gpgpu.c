@@ -17,9 +17,9 @@
  * Author: Benjamin Segovia <benjamin.segovia@intel.com>
  */
 
-/* Runs one kernel on the GPU. Everything that the hardware reads is in two
- * buffers: the state (struct gpu_state) and the commands (the batch). Addresses
- * of other buffers are relocated: the Linux kernel writes them when it starts
+/* Runs one kernel on the GPU. Everything that the hardware reads is in one
+ * buffer, the batch: the commands and behind them the state (struct gpu_state).
+ * Addresses of buffers are relocated: the Linux kernel writes them when it starts
  * the batch. See the PRM of Ivy Bridge, volume 2 part 2 (media and GPGPU). */
 
 #include "cl_accelerator_intel.h"
@@ -44,7 +44,7 @@
 #include <time.h>
 
 /* Large enough for the commands of one kernel */
-#define BATCH_SIZE 4096
+#define COMMANDS_SIZE 4096 /* the state begins here, at the start of a page */
 #define MAX_BUFFERS 128
 #define TIMESTAMP_ADDR 0x2358
 #define TIMESTAMP_NS 80
@@ -70,7 +70,6 @@ struct intel_gpgpu {
   cl_gpgpu_kernel ker;
   uint32_t max_threads;
   uint32_t scratch_size; /* per thread */
-  drm_intel_bo *state;
   drm_intel_bo *batch;
   uint32_t batch_used;
   uint32_t lost_batches; /* of the whole context, when this one was submitted */
@@ -95,7 +94,20 @@ struct intel_gpgpu {
   } copies[MAX_BUFFERS];
 };
 
-static struct gpu_state *state(cl_gpgpu gpgpu) { return gpgpu->state->virtual; }
+static struct gpu_state *state(cl_gpgpu gpgpu) {
+  return (struct gpu_state *)((char *)gpgpu->batch->virtual + COMMANDS_SIZE);
+}
+
+/* To map a buffer that the GPU does not use yet. With a common cache no call of Linux is necessary */
+static int map_new(cl_gpgpu gpgpu, drm_intel_bo *bo) {
+  if (IS_BAYTRAIL_T(gpgpu->drv->device_id)) return drm_intel_bo_map(bo, true);
+  bo->virtual = drm_intel_gem_bo_map__cpu(bo);
+  return bo->virtual ? 0 : -1;
+}
+
+static void unmap_new(cl_gpgpu gpgpu, drm_intel_bo *bo) {
+  if (IS_BAYTRAIL_T(gpgpu->drv->device_id)) drm_intel_bo_unmap(bo);
+}
 
 static uint32_t cache_control(cl_gpgpu gpgpu) { return gpgpu->drv->gen75 ? HSW_CACHE_LLC_L3 : GEN7_CACHE_LLC_L3; }
 
@@ -113,11 +125,9 @@ cl_gpgpu cl_gpgpu_new(cl_driver drv, uint32_t max_threads, const cl_gpgpu_kernel
   gpgpu->drv = drv;
   gpgpu->ker = *ker;
   gpgpu->max_threads = max_threads;
-  gpgpu->batch = drm_intel_bo_alloc(drv->bufmgr, "commands", BATCH_SIZE, 4096);
-  gpgpu->state = drm_intel_bo_alloc(drv->bufmgr, "state", ALIGN(state_size, 4096), 4096);
+  gpgpu->batch = drm_intel_bo_alloc(drv->bufmgr, "batch", COMMANDS_SIZE + ALIGN(state_size, 4096), 4096);
   if (profiling) gpgpu->timestamps = drm_intel_bo_alloc(drv->bufmgr, "timestamps", 4096, 4096);
-  if (gpgpu->batch == NULL || gpgpu->state == NULL || (profiling && gpgpu->timestamps == NULL) ||
-      drm_intel_bo_map(gpgpu->state, true) != 0) {
+  if (gpgpu->batch == NULL || (profiling && gpgpu->timestamps == NULL) || map_new(gpgpu, gpgpu->batch) != 0) {
     cl_gpgpu_delete(gpgpu);
     return NULL;
   }
@@ -128,7 +138,6 @@ cl_gpgpu cl_gpgpu_new(cl_driver drv, uint32_t max_threads, const cl_gpgpu_kernel
 void cl_gpgpu_delete(cl_gpgpu gpgpu) {
   if (gpgpu == NULL) return;
   drm_intel_bo_unreference(gpgpu->batch);
-  drm_intel_bo_unreference(gpgpu->state);
   drm_intel_bo_unreference(gpgpu->timestamps);
   drm_intel_bo_unreference(gpgpu->constants);
   drm_intel_bo_unreference(gpgpu->stack);
@@ -143,11 +152,11 @@ void cl_gpgpu_delete(cl_gpgpu gpgpu) {
  * State
  **************************************************************************/
 
-/* An address inside the state buffer. "delta" may have bits of other fields */
+/* An address inside the state. "delta" may have bits of other fields */
 static void state_reloc(cl_gpgpu gpgpu, size_t offset, drm_intel_bo *target, uint32_t delta, uint32_t read,
                         uint32_t write) {
-  *(uint32_t *)((char *)gpgpu->state->virtual + offset) = target->offset64 + delta;
-  drm_intel_bo_emit_reloc(gpgpu->state, offset, target, delta, read, write);
+  *(uint32_t *)((char *)state(gpgpu) + offset) = target->offset64 + delta;
+  drm_intel_bo_emit_reloc(gpgpu->batch, COMMANDS_SIZE + offset, target, delta, read, write);
 }
 
 static size_t bind(cl_gpgpu gpgpu, uint32_t bti) {
@@ -267,8 +276,8 @@ void cl_gpgpu_bind_samplers(cl_gpgpu gpgpu, const uint32_t *samplers, size_t n) 
     ss->ss3.non_normalized_coord = (samplers[i] & __CLK_NORMALIZED_MASK) == CLK_NORMALIZED_COORDS_FALSE;
     ss->ss3.s_wrap_mode = ss->ss3.t_wrap_mode = ss->ss3.r_wrap_mode = wrap_mode(samplers[i] & __CLK_ADDRESS_MASK);
     ss->ss3.address_round = linear ? GEN_ADDRESS_ROUNDING_ENABLE_ALL : 0;
-    state_reloc(gpgpu, offsetof(struct gpu_state, samplers[i].ss2), gpgpu->state,
-                offsetof(struct gpu_state, border_color), I915_GEM_DOMAIN_SAMPLER, 0);
+    state_reloc(gpgpu, offsetof(struct gpu_state, samplers[i].ss2), gpgpu->batch,
+                COMMANDS_SIZE + offsetof(struct gpu_state, border_color), I915_GEM_DOMAIN_SAMPLER, 0);
   }
 }
 
@@ -306,7 +315,7 @@ int cl_gpgpu_copy_constant(cl_gpgpu gpgpu, cl_buffer src, size_t src_offset, siz
 static int copy_constants(cl_gpgpu gpgpu) {
   int err = 0;
   if (gpgpu->copy_n == 0) return 0;
-  if (drm_intel_bo_map(gpgpu->constants, true) != 0) return -1;
+  if (map_new(gpgpu, gpgpu->constants) != 0) return -1;
   for (uint32_t i = 0; i < gpgpu->copy_n && err == 0; i++) {
     drm_intel_bo *src = gpgpu->copies[i].src;
     err = drm_intel_bo_map(src, false); /* waits for the kernels that write it */
@@ -316,7 +325,7 @@ static int copy_constants(cl_gpgpu gpgpu) {
       drm_intel_bo_unmap(src);
     }
   }
-  drm_intel_bo_unmap(gpgpu->constants);
+  unmap_new(gpgpu, gpgpu->constants);
   return err;
 }
 
@@ -381,15 +390,15 @@ static void write_descriptor(cl_gpgpu gpgpu) {
     desc->desc5.slm_sz = slm / 4096;
   }
   state_reloc(gpgpu, offsetof(struct gpu_state, descriptor.desc0), ker->bo, 0, I915_GEM_DOMAIN_INSTRUCTION, 0);
-  state_reloc(gpgpu, offsetof(struct gpu_state, descriptor.desc2), gpgpu->state, offsetof(struct gpu_state, samplers),
-              I915_GEM_DOMAIN_SAMPLER, 0);
+  state_reloc(gpgpu, offsetof(struct gpu_state, descriptor.desc2), gpgpu->batch,
+              COMMANDS_SIZE + offsetof(struct gpu_state, samplers), I915_GEM_DOMAIN_SAMPLER, 0);
 }
 
 /**************************************************************************
  * Commands
  **************************************************************************/
 static void emit(cl_gpgpu gpgpu, uint32_t value) {
-  assert(gpgpu->batch_used + 4 <= BATCH_SIZE);
+  assert(gpgpu->batch_used + 4 <= COMMANDS_SIZE);
   *(uint32_t *)((char *)gpgpu->batch->virtual + gpgpu->batch_used) = value;
   gpgpu->batch_used += 4;
 }
@@ -457,7 +466,7 @@ static void emit_base_address(cl_gpgpu gpgpu) {
   const uint32_t instruction = I915_GEM_DOMAIN_INSTRUCTION;
   emit(gpgpu, CMD_STATE_BASE_ADDRESS | (10 - 2));
   emit(gpgpu, cache << 8 | cache << 4 | BASE_ADDRESS_MODIFY); /* general */
-  emit_reloc(gpgpu, gpgpu->state, cache << 8 | cache << 4 | BASE_ADDRESS_MODIFY, instruction,
+  emit_reloc(gpgpu, gpgpu->batch, COMMANDS_SIZE | cache << 8 | cache << 4 | BASE_ADDRESS_MODIFY, instruction,
              instruction);                       /* surfaces */
   emit(gpgpu, cache << 8 | BASE_ADDRESS_MODIFY); /* dynamic: samplers, descriptor, constants */
   emit(gpgpu, cache << 8 | BASE_ADDRESS_MODIFY); /* indirect objects */
@@ -488,12 +497,12 @@ static void emit_vfe_state(cl_gpgpu gpgpu) {
   emit(gpgpu, 0);
 }
 
-/* Load a part of the state buffer: constants or the descriptor */
+/* Load a part of the state: constants or the descriptor */
 static void emit_load(cl_gpgpu gpgpu, uint32_t command, uint32_t offset, uint32_t size) {
   emit(gpgpu, command | (4 - 2));
   emit(gpgpu, 0);
   emit(gpgpu, size);
-  emit_reloc(gpgpu, gpgpu->state, offset, I915_GEM_DOMAIN_INSTRUCTION, 0);
+  emit_reloc(gpgpu, gpgpu->batch, COMMANDS_SIZE + offset, I915_GEM_DOMAIN_INSTRUCTION, 0);
 }
 
 static void emit_walker(cl_gpgpu gpgpu, uint32_t simd_width, const size_t global_wk_sz[3],
@@ -517,9 +526,6 @@ static void emit_walker(cl_gpgpu gpgpu, uint32_t simd_width, const size_t global
 
 int cl_gpgpu_walker(cl_gpgpu gpgpu, uint32_t simd_width, const size_t global_wk_sz[3], const size_t local_wk_sz[3]) {
   write_descriptor(gpgpu);
-  drm_intel_bo_unmap(gpgpu->state);
-  if (drm_intel_bo_map(gpgpu->batch, true) != 0) return -1;
-
   emit_flush(gpgpu);
   emit_l3_config(gpgpu, gpgpu->ker.use_slm);
   emit(gpgpu, CMD_PIPELINE_SELECT | PIPELINE_SELECT_GPGPU);
@@ -540,7 +546,7 @@ int cl_gpgpu_walker(cl_gpgpu gpgpu, uint32_t simd_width, const size_t global_wk_
   }
   if (gpgpu->batch_used % 8 == 0) emit(gpgpu, MI_NOOP); /* the length must be a multiple of 8 */
   emit(gpgpu, MI_BATCH_BUFFER_END);
-  drm_intel_bo_unmap(gpgpu->batch);
+  unmap_new(gpgpu, gpgpu->batch);
   return 0;
 }
 
