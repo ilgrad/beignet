@@ -632,6 +632,54 @@ static void sinkUpdate(PHINode &phi, BasicBlock &latch) {
   update->moveAfter(last);
 }
 
+static void lowerSwitch(SwitchInst &jump) {
+  BasicBlock *block = jump.getParent(), *others = jump.getDefaultDest();
+  MapVector<BasicBlock *, SmallVector<APInt>> targets;
+  for (auto &choice : jump.cases())
+    if (choice.getCaseSuccessor() != others)
+      targets[choice.getCaseSuccessor()].push_back(choice.getCaseValue()->getValue());
+  if (targets.empty() || targets.size() > 16) return;
+
+  // A target of several numbers had an edge for each of them
+  const auto moveEdges = [block](BasicBlock *target, BasicBlock *from) {
+    for (PHINode &phi : target->phis()) {
+      Value *value = phi.getIncomingValueForBlock(block);
+      phi.removeIncomingValueIf([&](unsigned i) { return phi.getIncomingBlock(i) == block; }, false);
+      phi.addIncoming(value, from);
+    }
+  };
+  Value *value = jump.getCondition();
+  IRBuilder<> builder(&jump);
+  BasicBlock *from = block;
+  for (auto &[target, numbers] : targets) {
+    llvm::sort(numbers, [](const APInt &a, const APInt &b) { return a.ult(b); });
+    Value *isTarget = nullptr;
+    for (size_t first = 0, last; first < numbers.size(); first = last + 1) {
+      for (last = first; last + 1 < numbers.size() && numbers[last + 1] == numbers[last] + 1;) ++last;
+      Value *start = builder.getInt(numbers[first]);
+      Value *isInRow = first == last ? builder.CreateICmpEQ(value, start)
+                                     : builder.CreateICmpULE(builder.CreateSub(value, start),
+                                                             builder.getInt(numbers[last] - numbers[first]));
+      isTarget = isTarget ? builder.CreateOr(isTarget, isInRow) : isInRow;
+    }
+    const bool isLast = target == targets.back().first;
+    BasicBlock *next = isLast ? others : BasicBlock::Create(block->getContext(), "", block->getParent(), target);
+    builder.CreateCondBr(isTarget, target, next);
+    moveEdges(target, from);
+    if (isLast) break;
+    builder.SetInsertPoint(from = next);
+  }
+  moveEdges(others, from);
+  jump.eraseFromParent();
+}
+
+/*! A row of comparisons becomes nested "if" and "else". The tree of LowerSwitch has several ways to the same target,
+ *  such blocks need block numbers. */
+void lowerSwitches(Function &function) {
+  for (BasicBlock &block : make_early_inc_range(function))
+    if (auto *jump = dyn_cast<SwitchInst>(block.getTerminator())) lowerSwitch(*jump);
+}
+
 void sinkLoopUpdates(Function &function) {
   if (function.isDeclaration()) return;
   const DominatorTree tree(function);

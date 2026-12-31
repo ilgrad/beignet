@@ -93,6 +93,9 @@ bool isKernelFunction(const llvm::Function &f);
 /*! Create a Gen-IR unit */
 llvm::FunctionPass *createGenPass(ir::Unit &unit);
 
+/*! Make a row of comparisons from each small switch */
+void lowerSwitches(llvm::Function &function);
+
 /*! Give the variables of loops their new values as late as possible */
 void sinkLoopUpdates(llvm::Function &function);
 

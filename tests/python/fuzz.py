@@ -73,6 +73,11 @@ def block(depth, loops):
         r = R.random(); s = lambda: f"{R.choice(V)}{R.choice(['=', '+=', '^=', '*='])}{expr(R.randrange(1, 3))};"
         if depth and r < .3:
             out.append(f"if({cond(1)}{R.choice(['<', '==', '>', '!='])}{cond(1)}){{{block(depth - 1, loops)}}}else{{{block(depth - 1, loops)}}}")
+        elif WIDE and depth and r < .37:   # numbers in a row, several numbers for one part, some parts run on into the next
+            n = R.choice([3, 7, 15]); numbers = R.sample(range(n + 1), R.randrange(1, n + 1)); parts = ["" for _ in range(R.randrange(1, 9))]
+            for v in numbers: parts[R.randrange(len(parts))] += f"case {v}:"
+            parts[R.randrange(len(parts))] += R.choice(["default:", "case 99:"])
+            out.append(f"switch({cond(1)}&{n}){{" + "".join(f"{p}{{{block(depth - 1, loops)}}}{R.choice(['break;', 'break;', ''])}" for p in parts if p) + "}")
         elif depth and r < .6 and loops < 2:
             v = f"n{loops}{R.randrange(10**6)}"; limit = R.choice([str(R.randrange(1, 20)), f"({pick()}&15)"])
             stop = R.choice(["", f"if(({pick()}&{R.choice([7, 15, 31])})==3)break;", f"if({pick()}&1)continue;"])
