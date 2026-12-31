@@ -87,5 +87,6 @@ graphics unit share the same memory. All numbers: [docs/performance.md](docs/per
 - [Performance](docs/performance.md): all measurements, accuracy of the math functions
 - [Development](docs/development.md): folders, build, tests, how to move to the next LLVM
 
-License: LGPL 2.1 or later, see [COPYING](COPYING). The port was written with the help of Claude, an AI model, and
+License: LGPL 2.1 or later, see [COPYING](COPYING), and for some parts
+[licenses/Parts.txt](licenses/Parts.txt). The port was written with the help of Claude, an AI model, and
 tested on real hardware.

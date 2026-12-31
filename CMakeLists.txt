@@ -72,6 +72,7 @@ endif()
 
 # cpack makes beignet-VERSION-Linux-x86_64.tar.xz
 install(FILES COPYING DESTINATION "${BEIGNET_DIR}")
+install(FILES licenses/Parts.txt DESTINATION "${BEIGNET_DIR}" RENAME COPYING.parts)
 if(BEIGNET_STATIC_LLVM)
   install(FILES licenses/LLVM.txt DESTINATION "${BEIGNET_DIR}" RENAME COPYING.LLVM)
 endif()
