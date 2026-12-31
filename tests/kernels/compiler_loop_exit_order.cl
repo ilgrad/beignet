@@ -25,3 +25,26 @@ kernel void compiler_loop_exit_order(global uint *restrict o, global const uint 
   o[i * 4] ^= a + u;
   o[i * 4 + 2] ^= c;
 }
+
+kernel void compiler_loop_exit_jump(global uint *restrict o, global const uint *x, global const uint *y, uint z) {
+  uint i = get_global_id(0), p[16];
+  for (int j = 0; j < 16; j++) p[j] = j * z;
+  uint a = x[i], b = y[i], c = z, d = i * z, u = z;
+  for (int j = 0; j < 4; j++) o[i * 4 + j] = j;
+  for (uint n = 0, m = 0;;) {
+    if (n++ < i) {
+      c *= (uint)(char)hadd(c, a);
+      continue;
+    }
+    c ^= p[d & 15];
+    u += x[1] * 338817553u;
+    if (++m > 1) break;
+    c *= 0u;
+  }
+  if (a) {
+  } else
+    c ^= p[b & 15];
+  o[i * 4] ^= a + u;
+  o[i * 4 + 2] ^= c;
+  o[i * 4 + 3] += d ^ p[a & 15];
+}

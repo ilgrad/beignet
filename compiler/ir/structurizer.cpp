@@ -643,6 +643,8 @@ int CFGStructurizer::serialPatternMatch(Block *block) {
   //FIXME, As our barrier implementation doen't support structured barrier
   //operation, exclude all the barrier blocks from serialPatternMatch.
   if (childBlk->pred_size() != 1 || childBlk->hasBarrier()) return 0;
+  // Only neighbours: a jump out of a loop stands between the blocks of the loop. Its target has to stay behind them.
+  if (block->fallthrough() != childBlk) return 0;
 
   BlockList serialBBs; //childBBs
   BlockSets serialSets;

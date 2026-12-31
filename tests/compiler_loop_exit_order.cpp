@@ -2,18 +2,17 @@
 #include <algorithm>
 #include <bit>
 
-/* The work items leave the inner loop at different times, and it has a part that the compiler may place after the way
-   out. The items that wait outside must keep their values while the others go on. */
-static void compiler_loop_exit_order(void) {
-  const uint32_t n = 256, z = 2654435761u;
-  std::vector<uint32_t> x(n), y(n), result(n * 4);
+static const uint32_t n = 256, z = 2654435761u;
+static std::vector<uint32_t> x(n), y(n), result(n * 4);
+
+static void run(const char *kernel_name) {
   uint32_t seed = 1;
   for (uint32_t i = 0; i < n; ++i) {
     x[i] = seed = seed * 1664525 + 1013904223;
     y[i] = seed = seed * 1664525 + 1013904223;
     if (i % 3 == 0) y[i] &= 31;
   }
-  OCL_CREATE_KERNEL("compiler_loop_exit_order");
+  OCL_CREATE_KERNEL_FROM_FILE("compiler_loop_exit_order", kernel_name);
   OCL_CREATE_BUFFER(buf[0], 0, result.size() * 4, NULL);
   OCL_CREATE_BUFFER(buf[1], CL_MEM_COPY_HOST_PTR, n * 4, x.data());
   OCL_CREATE_BUFFER(buf[2], CL_MEM_COPY_HOST_PTR, n * 4, y.data());
@@ -23,7 +22,12 @@ static void compiler_loop_exit_order(void) {
   locals[0] = 16;
   OCL_NDRANGE(1);
   OCL_CALL(clEnqueueReadBuffer, queue, buf[0], CL_TRUE, 0, result.size() * 4, result.data(), 0, NULL, NULL);
+}
 
+/* The work items leave the inner loop at different times, and it has a part that the compiler may place after the way
+   out. The items that wait outside must keep their values while the others go on. */
+static void compiler_loop_exit_order(void) {
+  run("compiler_loop_exit_order");
   for (uint32_t i = 0; i < n; ++i) {
     uint32_t a = x[i], b = y[i], c = z, d = i * z, u = z;
     if (std::max(y[a & 255], 1u) == a)
@@ -48,3 +52,16 @@ static void compiler_loop_exit_order(void) {
 }
 
 MAKE_UTEST_FROM_FUNCTION(compiler_loop_exit_order)
+
+/* The same, but the last choice in the loop has no target right behind it. */
+static void compiler_loop_exit_jump(void) {
+  run("compiler_loop_exit_jump");
+  for (uint32_t i = 0; i < n; ++i) {
+    const uint32_t d = i * z;
+    OCL_ASSERT(result[i * 4] == x[i] + z + 2 * x[1] * 338817553u);
+    OCL_ASSERT(result[i * 4 + 2] == (((d & 15) * z) ^ 2));
+    OCL_ASSERT(result[i * 4 + 3] == 3 + (d ^ (x[i] & 15) * z));
+  }
+}
+
+MAKE_UTEST_FROM_FUNCTION(compiler_loop_exit_jump)
