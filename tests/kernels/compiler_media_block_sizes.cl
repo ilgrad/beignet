@@ -1,4 +1,12 @@
-// TYPE, NUM, ACCESS (intel_sub_group_media_block_*_NAME), WIDTH in elements, HEIGHT and LANES come from the build options
+// TYPE, NUM, ACCESS (intel_sub_group_media_block_*_NAME), WIDTH in elements, HEIGHT and LANES come from the build options of the test
+#ifndef TYPE
+#define TYPE ushort
+#define NUM 8
+#define ACCESS us8
+#define WIDTH 10
+#define HEIGHT 8
+#define LANES 8
+#endif
 #define JOIN_(a, b) a##b
 #define JOIN(a, b) JOIN_(a, b)
 #if NUM == 1
