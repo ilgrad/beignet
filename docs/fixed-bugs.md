@@ -87,6 +87,10 @@ rows compare the LLVM 14 version. Its image checks are fewer because a failed co
 | Vectors and compiler | The same program could give different code each time | The order of some steps depended on memory addresses |
 | Vectors and compiler | The short names of `intel_sub_group_*` functions did not exist | A misspelled word |
 | Vectors and compiler | The compiler never came to an end for loops with `copysign(x, constant)` | An optimization of LLVM 23 repeats the same change for ever |
+| Vectors and compiler | `intel_sub_group_block_write*` stored garbage if its vector was computed | The parts of the vector were not collected before the write |
+| Vectors and compiler | A block read after a block write returned the old data | The reads were declared `const`, so the second one was dropped |
+| Vectors and compiler | Block writes were rejected for `write_only` images | Only the `read_write` form was declared |
+| Vectors and compiler | Media blocks whose rows are not as long as the subgroup read and wrote wrong elements | Rows in the registers of a message begin at powers of two, this was not considered |
 | Math | Comparisons with NaN were wrong, seen in `frexp` | `FCMP_UEQ` was lowered incorrectly |
 | Math | `frexp`, `cbrt`, `pow`, `nextafter` failed for denormal numbers | LLVM did not know that the hardware flushes them to zero |
 | Math | `clamp` with a NaN was wrong | Minimum and maximum were taken in the wrong order |
@@ -132,5 +136,14 @@ rows compare the LLVM 14 version. Its image checks are fewer because a failed co
 | Runtime | Signals could stay blocked in an application with threads | Two threads saved and restored them at the same time |
 | Runtime | `CL_PROGRAM_NUM_KERNELS` left half of the answer unwritten | It wrote 4 bytes, the type is `size_t` |
 | Runtime | `cl_khr_spir` was announced, but SPIR 1.2 files gave programs without kernels | Their form is that of LLVM 3.2; the extension is not announced any more, SPIR-V has replaced it |
+| Runtime | `clEnqueueNativeKernel` failed without buffers, ran before earlier commands and ignored the offset of a sub-buffer | It was a separate path without the checks and the order of other commands |
+| Runtime | A buffer, accelerator or image released before its command ended was used after it was freed | The command held no reference |
+| Runtime | An `offset + size` beyond the address range passed the checks | The sum wrapped around |
+| Runtime | Two threads that mapped the same object could damage its list of mappings | The list was changed without a lock |
+| Runtime | A writable image of a plane of an NV12 image could not be created | The flags were tested with `\|` instead of `&` |
+| Runtime | `CL_MEM_TYPE` of a 1D buffer image was that of a buffer | The type of the wrong object was returned |
+| Runtime | Contradictory access flags of images and sub-buffers were accepted | They were not compared with each other and with the parent |
+| Runtime | Invalid programs in the lists of `clCompileProgram` and `clLinkProgram` crashed the application | Only the first argument was checked |
+| Runtime | Releasing a queue could block forever if another thread completed a user event | The queue ignored the message as soon as it had no references |
 
 <!-- /bugs -->
