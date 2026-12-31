@@ -2367,7 +2367,17 @@ INLINE bool emitOne(Selection::Opaque &sel, const ir::UnaryInstruction &insn, bo
       sel.curr.flagIndex = insn.getDst(0).value();
       sel.curr.modFlag = 1;
     }
-    sel.MOV(dst, src);
+    // Copies of 32 bits are done as float, which is faster
+    const SelectionDAG *child = dag ? dag->child[0] : nullptr;
+    const ir::RegisterFamily family = ir::getFamily(insnType);
+    if (child && child->insn.getOpcode() == ir::OP_LOADI && canGetRegisterFromImmediate(child->insn) &&
+        (insnType == ir::TYPE_BOOL || family == ir::FAMILY_DWORD)) {
+      const ir::Immediate value = ir::cast<ir::LoadImmInstruction>(child->insn).getImmediate();
+      const GenRegister constant = getRegisterFromImmediate(value, insnType);
+      sel.MOV(dst, insnType == ir::TYPE_BOOL ? constant : GenRegister::immf(std::bit_cast<float>(constant.value.ud)));
+      markChildren = false;
+    } else
+      sel.MOV(dst, src);
     sel.pop();
   } break;
   case ir::OP_RNDD: sel.RNDD(dst, src); break;
