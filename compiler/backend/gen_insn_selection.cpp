@@ -3358,9 +3358,8 @@ public:
     if (isUniform) sel.curr.noMask = 1;
 
     if (isUniform) sel.curr.execWidth = 1;
-    // Get the remaining offset from aligned addr
-    sel.AND(addrOffset, GenRegister::retype(address, GEN_TYPE_UD), GenRegister::immud(0x3));
-    sel.SHL(addrOffset, addrOffset, GenRegister::immud(0x3));
+    // A shift only looks at the lowest 5 bits of the count, here the place in the dword
+    sel.SHL(addrOffset, GenRegister::retype(address, GEN_TYPE_UD), GenRegister::immud(0x3));
     sel.SHR(tmpData, tmpData, addrOffset);
 
     if (elemSize == GEN_BYTE_SCATTER_WORD)
@@ -3409,18 +3408,17 @@ public:
     sel.push();
     Register alignedFlag = sel.reg(FAMILY_BOOL, isUniform);
     GenRegister shiftL = sel.selReg(sel.reg(FAMILY_DWORD, isUniform), ir::TYPE_U32);
-    Register shiftHReg = sel.reg(FAMILY_DWORD, isUniform);
-    GenRegister shiftH = sel.selReg(shiftHReg, ir::TYPE_U32);
+    Register place = sel.reg(FAMILY_DWORD, isUniform);
     sel.push();
     if (isUniform) sel.curr.noMask = 1;
-    sel.AND(shiftL, GenRegister::retype(address, GEN_TYPE_UD), GenRegister::immud(0x3));
-    sel.SHL(shiftL, shiftL, GenRegister::immud(0x3));
-    sel.ADD(shiftH, GenRegister::negate(shiftL), GenRegister::immud(32));
+    // A shift only looks at the lowest 5 bits of the count
+    sel.SHL(shiftL, GenRegister::retype(address, GEN_TYPE_UD), GenRegister::immud(0x3));
+    sel.AND(sel.selReg(place, ir::TYPE_U32), GenRegister::retype(address, GEN_TYPE_UD), GenRegister::immud(0x3));
     sel.curr.physicalFlag = 0;
     sel.curr.modFlag = 1;
     sel.curr.predicate = GEN_PREDICATE_NONE;
     sel.curr.flagIndex = alignedFlag.value();
-    sel.CMP(GEN_CONDITIONAL_NEQ, GenRegister::unpacked_uw(shiftHReg), GenRegister::immuw(32));
+    sel.CMP(GEN_CONDITIONAL_NEQ, GenRegister::unpacked_uw(place), GenRegister::immuw(0));
     sel.pop();
 
     sel.curr.noMask = 1;
@@ -3434,7 +3432,7 @@ public:
       sel.curr.physicalFlag = 0;
       sel.curr.flagIndex = alignedFlag.value();
       sel.curr.predicate = GEN_PREDICATE_NORMAL;
-      sel.SHL(tmpH, tmp[i + 1], shiftH);
+      sel.SHL(tmpH, tmp[i + 1], GenRegister::negate(shiftL));
       sel.OR(effectData[i], tmpL, tmpH);
       sel.pop();
     }
