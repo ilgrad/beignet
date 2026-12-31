@@ -126,6 +126,7 @@ rows compare the LLVM 14 version. Its image checks are fewer because a failed co
 | Runtime | A broken program binary crashed the application | The result of loading it was not checked |
 | Runtime | A program that was built again kept its old binary | The stored copy was not deleted |
 | Runtime | `clBuildProgram` with a wrong option or a missing function said nothing | The messages of the compiler were lost |
+| Runtime | A stray word in the build options crashed the application | Clang took it for the name of a source file |
 | Runtime | The callback of a failed build was never called, options of a linked program were not reported | They were left out |
 | Runtime | `printf` returned a random number | Its result was never written |
 | Runtime | `printf` in programs from SPIR-V printed nothing | The format string was not marked as constant |

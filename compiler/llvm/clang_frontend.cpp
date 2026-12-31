@@ -157,7 +157,15 @@ static std::shared_ptr<clang::CompilerInvocation> makeInvocation(const std::vect
 
 bool checkClangOptions(const BuildOptions &options, std::string &log) {
   Messages messages(log);
-  return makeInvocation(options.clang, messages) != nullptr;
+  const auto invocation = makeInvocation(options.clang, messages);
+  if (!invocation) return false;
+  // Clang takes a word that is no option for the name of a source file. "-" is there if it has none
+  for (const auto &input : invocation->getFrontendOpts().Inputs)
+    if (input.getFile() != "-") {
+      messages.out << "Invalid build option: " << input.getFile() << "\n";
+      return false;
+    }
+  return true;
 }
 
 /*! The kernels have long basic blocks. By default GVN only looks at the last 100
