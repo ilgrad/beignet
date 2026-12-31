@@ -2461,6 +2461,68 @@ DECL_CTOR(UnaryInstruction, 1, 1)
 }
 ;
 
+/*! The comparisons of "a && b" or "a || b", also of longer rows with the same operation */
+static bool collectComparisons(Selection::Opaque &sel, SelectionDAG &dag, ir::Opcode operation,
+                               std::vector<SelectionDAG *> &comparisons) {
+  using namespace ir;
+  uint32_t second = 1;
+  if (dag.insn.getOpcode() == OP_SEL) {
+    second = operation == OP_AND ? 1 : 2;
+    const SelectionDAG *other = dag.child[3 - second];
+    if (!other || other->insn.getOpcode() != OP_LOADI ||
+        (cast<LoadImmInstruction>(other->insn).getImmediate().getIntegerValue() != 0) != (operation == OP_OR))
+      return false;
+  } else if (dag.insn.getOpcode() != operation)
+    return false;
+  if (sel.isScalarReg(dag.insn.getDst(0))) return false;
+  for (uint32_t id : {0u, second}) {
+    SelectionDAG *child = dag.child[id];
+    if (!child || !dag.isMergeable(id)) return false;
+    if (!child->insn.isMemberOf<CompareInstruction>()) {
+      const bool isJoined =
+          (child->insn.getOpcode() == OP_SEL && cast<SelectInstruction>(child->insn).getType() == TYPE_BOOL) ||
+          (child->insn.getOpcode() == operation && cast<BinaryInstruction>(child->insn).getType() == TYPE_BOOL);
+      if (!isJoined || !collectComparisons(sel, *child, operation, comparisons)) return false;
+      continue;
+    }
+    const Type type = cast<CompareInstruction>(child->insn).getType();
+    if (child->insn.getOpcode() == OP_ORD || (type != TYPE_FLOAT && type != TYPE_S32 && type != TYPE_U32) ||
+        sel.isScalarReg(child->insn.getDst(0)))
+      return false;
+    comparisons.push_back(child);
+  }
+  return true;
+}
+
+/*! Each comparison writes the flag of the first one, but only where that does not decide */
+static bool emitLogical(Selection::Opaque &sel, SelectionDAG &dag) {
+  using namespace ir;
+  for (Opcode operation : {OP_AND, OP_OR}) {
+    std::vector<SelectionDAG *> comparisons;
+    if (!collectComparisons(sel, dag, operation, comparisons)) continue;
+    const Register dst = dag.insn.getDst(0);
+    sel.push();
+    sel.curr.physicalFlag = 0;
+    sel.curr.modFlag = 1;
+    sel.curr.flagIndex = dst.value();
+    sel.curr.grfFlag = dag.computeBool || sel.ctx.getLiveness().getLiveOut(dag.insn.getParent()).contains(dst);
+    for (SelectionDAG *child : comparisons) {
+      const CompareInstruction &insn = cast<CompareInstruction>(child->insn);
+      GenRegister src0, src1;
+      bool swapped = false;
+      sel.getSrcGenRegImm(*child, src0, src1, insn.getType(), swapped);
+      sel.curr.flagGen = child == comparisons.back();
+      sel.CMP(getGenCompare(insn.getOpcode(), swapped), src0, src1,
+              GenRegister::retype(GenRegister::null(), GEN_TYPE_F));
+      sel.curr.predicate = GEN_PREDICATE_NORMAL;
+      sel.curr.inversePredicate = operation == OP_OR;
+    }
+    sel.pop();
+    return true;
+  }
+  return false;
+}
+
 /*! Binary regular instruction pattern */
 class BinaryInstructionPattern : public SelectionPattern {
 public:
@@ -2571,6 +2633,7 @@ public:
     const ir::BinaryInstruction &insn = cast<BinaryInstruction>(dag.insn);
     const Opcode opcode = insn.getOpcode();
     const Type type = insn.getType();
+    if (type == TYPE_BOOL && emitLogical(sel, dag)) return true;
     GenRegister dst = sel.selReg(insn.getDst(0), type);
 
     sel.push();
@@ -4481,6 +4544,7 @@ public:
 
     // Get all registers for the instruction
     const Type type = insn.getType();
+    if (type == TYPE_BOOL && emitLogical(sel, dag)) return true;
     const GenRegister dst = sel.selReg(insn.getDst(0), type);
 
     // Look for immediate values for the right source

@@ -619,6 +619,10 @@ static void sinkUpdate(PHINode &phi, BasicBlock &latch) {
   Instruction *last = update;
   for (User *user : phi.users()) {
     auto *inst = cast<Instruction>(user);
+    // The code of "a && b" compares where the result is made
+    while (inst->getType()->isIntegerTy(1) && inst->hasOneUse() && !isa<PHINode>(inst->user_back()) &&
+           inst->user_back()->getType()->isIntegerTy(1))
+      inst = inst->user_back();
     if (inst->getParent() == &latch && !inst->isTerminator() && !isa<PHINode>(inst) && last->comesBefore(inst))
       last = inst;
   }
