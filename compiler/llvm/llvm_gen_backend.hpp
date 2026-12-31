@@ -93,6 +93,9 @@ bool isKernelFunction(const llvm::Function &f);
 /*! Create a Gen-IR unit */
 llvm::FunctionPass *createGenPass(ir::Unit &unit);
 
+/*! Give the variables of loops their new values as late as possible */
+void sinkLoopUpdates(llvm::Function &function);
+
 /*! Remove the GEP instructions */
 llvm::FunctionPass *createRemoveGEPPass(void);
 

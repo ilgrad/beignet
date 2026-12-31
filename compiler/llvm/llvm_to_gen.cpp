@@ -258,6 +258,7 @@ bool llvmToGen(ir::Unit &unit, Module &module, bool optimize, bool strictMath, s
                  createSplitVectorCastsPass(),
                  createScalarizePass(), // Expand all vector ops
                  createLowerDoubleCastsPass(), createNarrowInt64MulPass()});
+  for (Function &function : mod) sinkLoopUpdates(function);
   if (OCL_OUTPUT_CFG) passes.opt("function(dot-cfg)");
   if (OCL_OUTPUT_CFG_ONLY) passes.opt("function(dot-cfg-only)");
   passes.legacy({createGenPass(unit)});

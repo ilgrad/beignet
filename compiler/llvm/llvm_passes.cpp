@@ -609,4 +609,35 @@ public:
 };
 char LowerUnaryOps::ID = 0;
 FunctionPass *createLowerUnaryOpsPass() { return new LowerUnaryOps(); }
+
+/*! The new value can share the register of the old one if it comes after the last use of it */
+static void sinkUpdate(PHINode &phi, BasicBlock &latch) {
+  auto *update = dyn_cast<Instruction>(phi.getIncomingValueForBlock(&latch));
+  if (!update || update->getParent() != &latch || isa<PHINode>(update) || update->mayReadOrWriteMemory() ||
+      isa<CallInst>(update) || !all_of(update->users(), [](const User *user) { return isa<PHINode>(user); }))
+    return;
+  Instruction *last = update;
+  for (User *user : phi.users()) {
+    auto *inst = cast<Instruction>(user);
+    if (inst->getParent() == &latch && !inst->isTerminator() && !isa<PHINode>(inst) && last->comesBefore(inst))
+      last = inst;
+  }
+  if (last == update) return;
+  // Not beyond the update of another variable that this one needs
+  for (Value *operand : update->operands())
+    if (auto *other = dyn_cast<PHINode>(operand); other && other != &phi && other->getParent() == phi.getParent()) {
+      auto *next = dyn_cast<Instruction>(other->getIncomingValueForBlock(&latch));
+      if (next && next->getParent() == &latch && next->comesBefore(last)) return;
+    }
+  update->moveAfter(last);
+}
+
+void sinkLoopUpdates(Function &function) {
+  if (function.isDeclaration()) return;
+  const DominatorTree tree(function);
+  for (BasicBlock &header : function)
+    for (BasicBlock *latch : predecessors(&header))
+      if (tree.dominates(&header, latch))
+        for (PHINode &phi : header.phis()) sinkUpdate(phi, *latch);
+}
 } /* namespace gbe */
