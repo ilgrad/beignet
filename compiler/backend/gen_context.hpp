@@ -154,8 +154,12 @@ public:
   void emitUntypedWriteInstruction(const SelectionInstruction &insn);
   void emitAtomicInstruction(const SelectionInstruction &insn);
   void emitByteGatherInstruction(const SelectionInstruction &insn);
+  uint32_t jump(uint32_t predicate, bool inverse);
+  void land(uint32_t from);
+  void writeDwords(GenRegister msg, GenRegister bti, GenRegister tmp);
   /*! Writes bytes or words, and does it with dwords if the lanes write neighbours */
   void contiguousWrite(GenRegister msg, GenRegister bti, GenRegister tmp, uint32_t elemSize);
+  void scatter3Bytes(GenRegister msg, GenRegister bti, GenRegister tmp);
   void emitByteScatterInstruction(const SelectionInstruction &insn);
   void emitPackByteInstruction(const SelectionInstruction &insn);
   void emitUnpackByteInstruction(const SelectionInstruction &insn);

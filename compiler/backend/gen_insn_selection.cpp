@@ -3734,9 +3734,10 @@ public:
     using namespace ir;
     AddressMode AM = insn.getAddressMode();
     vector<GenRegister> temps = sel.getBTITemps(AM);
-    // the space that GenContext::contiguousWrite() needs
-    if (temps.empty() && elemSize <= GEN_BYTE_SCATTER_WORD)
-      temps.push_back(sel.selReg(sel.reg(FAMILY_QWORD), TYPE_U64));
+    // the space that GenContext needs to test the addresses
+    if (temps.empty())
+      temps.push_back(elemSize == GEN_BYTE_SCATTER_DWORD ? sel.selReg(sel.reg(FAMILY_DWORD), TYPE_U32)
+                                                         : sel.selReg(sel.reg(FAMILY_QWORD), TYPE_U64));
     sel.BYTE_SCATTER(address, data, elemSize, sel.surfaceOf(insn), temps);
   }
 
@@ -3753,6 +3754,26 @@ public:
         for (uint32_t i = 0; i < valueNum; i++) value[i] = sel.selReg(insn.getValue(i), ir::TYPE_U16);
       } else if (elemSize == GEN_BYTE_SCATTER_BYTE) {
         for (uint32_t i = 0; i < valueNum; i++) value[i] = sel.selReg(insn.getValue(i), ir::TYPE_U8);
+      }
+
+      if (!insn.isAligned()) { // up to 4 bytes
+        const uint32_t bytes = typeSize * valueNum;
+        const GenRegister tmp = sel.selReg(sel.reg(FAMILY_DWORD), ir::TYPE_U32);
+        sel.PACK_BYTE(tmp, value.data(), typeSize, valueNum);
+        if (bytes != 3)
+          shootByteScatterMsg(sel, insn, address, tmp, bytes == 4 ? GEN_BYTE_SCATTER_DWORD : GEN_BYTE_SCATTER_WORD,
+                              addrSpace);
+        else if (insn.getAddressMode() != AM_DynamicBti)
+          shootByteScatterMsg(sel, insn, address, tmp, GEN_BYTE_SCATTER_3_BYTES, addrSpace);
+        else {
+          const GenRegister next = sel.selReg(sel.reg(FAMILY_DWORD), ir::TYPE_U32);
+          const GenRegister last = sel.selReg(sel.reg(FAMILY_DWORD), ir::TYPE_U32);
+          shootByteScatterMsg(sel, insn, address, tmp, GEN_BYTE_SCATTER_WORD, addrSpace);
+          sel.ADD(next, address, GenRegister::immud(2));
+          sel.SHR(last, tmp, GenRegister::immud(16));
+          shootByteScatterMsg(sel, insn, next, last, GEN_BYTE_SCATTER_BYTE, addrSpace);
+        }
+        return;
       }
 
       uint32_t tmpRegNum = typeSize * valueNum / 4;

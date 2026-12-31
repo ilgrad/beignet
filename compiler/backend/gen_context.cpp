@@ -2262,29 +2262,56 @@ void GenContext::emitByteGatherInstruction(const SelectionInstruction &insn) {
   }
 }
 
+/*! Emits a jump, land() gives it its target */
+uint32_t GenContext::jump(uint32_t predicate, bool inverse) {
+  p->push();
+  p->curr.execWidth = 1;
+  p->curr.predicate = predicate;
+  p->curr.inversePredicate = inverse;
+  const uint32_t position = p->n_instruction();
+  p->JMPI(GenRegister::immud(0));
+  p->pop();
+  return position;
+}
+
+void GenContext::land(uint32_t from) { p->patchJMPI(from, p->n_instruction() - from, 0); }
+
+/*! Scattered dwords are slow too. They are only needed when an address is not a multiple of 4 */
+void GenContext::writeDwords(GenRegister msg, GenRegister bti, GenRegister tmp) {
+  const auto row = [&](uint32_t nr) {
+    return simdWidth == 16 ? GenRegister::ud16grf(nr, 0) : GenRegister::ud8grf(nr, 0);
+  };
+  setFlag(GenRegister::flag(0, 1), GenRegister::immuw(0));
+  p->push();
+  p->curr.useFlag(0, 1);
+  p->AND(row(tmp.nr), row(msg.nr), GenRegister::immud(3));
+  p->CMP(GEN_CONDITIONAL_NZ, row(tmp.nr), GenRegister::immud(0));
+  p->curr.noMask = 1;
+  const uint32_t toScatter = jump(simdWidth == 16 ? GEN_PREDICATE_ALIGN1_ANY16H : GEN_PREDICATE_ALIGN1_ANY8H, false);
+  p->curr.noMask = 0;
+  p->UNTYPED_WRITE(msg, bti, 1);
+  p->curr.noMask = 1;
+  const uint32_t toEnd = jump(GEN_PREDICATE_NONE, false);
+  p->pop();
+  land(toScatter);
+  p->BYTE_SCATTER(msg, bti, GEN_BYTE_SCATTER_DWORD);
+  land(toEnd);
+}
+
 // The hardware writes scattered bytes and words one lane after the other, dwords all at once. Mostly the lanes write
 // an array in order. So test for this at run time: every lane is active and has the address behind the one before.
 // Then write dwords. If the first address is not that of a dword, these are scattered too, but there are fewer.
+// 3 bytes are the color of a pixel: 4 lanes have 3 dwords.
 void GenContext::contiguousWrite(GenRegister msg, GenRegister bti, GenRegister tmp, uint32_t elemSize) {
   const bool simd16 = simdWidth == 16, words = elemSize == GEN_BYTE_SCATTER_WORD;
-  const uint32_t regs = simdWidth / 8, dwords = simdWidth / (words ? 2 : 4);
+  const uint32_t bytes = elemSize == GEN_BYTE_SCATTER_3_BYTES ? 3 : 1 << elemSize;
+  const uint32_t regs = simdWidth / 8, dwords = simdWidth * bytes / 4;
   const auto dwordRow = [=](uint32_t nr) { return simd16 ? GenRegister::ud16grf(nr, 0) : GenRegister::ud8grf(nr, 0); };
   const GenRegister offset = dwordRow(tmp.nr), lane = GenRegister::uw8grf(tmp.nr + regs, 0);
   const GenRegister lanes = simd16 ? GenRegister::uw16grf(lane.nr, 0) : lane;
   const GenRegister first = GenRegister::ud1grf(msg.nr, 0), data = GenRegister::uw16grf(tmp.nr + 1, 0);
-  const GenRegister low = GenRegister::ud1grf(lane.nr, 4); // SIMD8 has the data in the first half
+  const GenRegister low = GenRegister::ud1grf(tmp.nr + 2 * regs - 1, 4); // behind the data
   vector<uint32_t> toEnd;
-  const auto jump = [&](uint32_t predicate, bool inverse) {
-    p->push();
-    p->curr.execWidth = 1;
-    p->curr.predicate = predicate;
-    p->curr.inversePredicate = inverse;
-    const uint32_t position = p->n_instruction();
-    p->JMPI(GenRegister::immud(0));
-    p->pop();
-    return position;
-  };
-  const auto land = [&](uint32_t from) { p->patchJMPI(from, p->n_instruction() - from, 0); };
 
   p->push();
   p->curr.predicate = GEN_PREDICATE_NONE;
@@ -2295,7 +2322,7 @@ void GenContext::contiguousWrite(GenRegister msg, GenRegister bti, GenRegister t
   p->MOV(lane, GenRegister::immv(0x76543210));
   if (simd16) p->ADD(GenRegister::offset(lane, 0, 16), lane, GenRegister::immuw(8));
   p->curr.execWidth = simdWidth;
-  if (words) p->ADD(lanes, lanes, lanes);
+  if (bytes > 1) p->MUL(lanes, lanes, GenRegister::immuw(bytes));
   p->curr.noMask = 0;
   p->ADD(offset, dwordRow(msg.nr), GenRegister::negate(first));
   p->curr.noMask = 1;
@@ -2303,20 +2330,48 @@ void GenContext::contiguousWrite(GenRegister msg, GenRegister bti, GenRegister t
   const uint32_t toScatter = jump(simd16 ? GEN_PREDICATE_ALIGN1_ALL16H : GEN_PREDICATE_ALIGN1_ALL8H, true);
 
   // The message: the addresses of the dwords, then the data without gaps
-  p->curr.execWidth = std::max(dwords, 4u);
+  p->curr.execWidth = std::max(simdWidth / 4, words ? simdWidth / 2 : 4u);
   p->MOV(GenRegister::ud8grf(tmp.nr, 0),
          region(GenRegister::ud8grf(msg.nr, 0), words ? GEN_VERTICAL_STRIDE_2 : GEN_VERTICAL_STRIDE_4, GEN_WIDTH_1,
                 GEN_HORIZONTAL_STRIDE_0));
-  p->curr.execWidth = simdWidth;
-  if (words)
-    p->MOV(data, GenRegister::unpacked_uw(msg.nr + regs, 0));
-  else
-    p->MOV(GenRegister::retype(data, GEN_TYPE_UB),
-           region(GenRegister::ub8grf(msg.nr + regs, 0), GEN_VERTICAL_STRIDE_32, GEN_WIDTH_8, GEN_HORIZONTAL_STRIDE_4));
+  if (bytes == 3) {
+    // Lanes 0 to 3 of the message have the first dword of each 4 pixels, lanes 4 to 7 the second one
+    const auto part = [&](uint32_t dword) { return GenRegister::ud8grf(tmp.nr + dword / 2, dword % 2 * 4); };
+    const auto pixel = [&](uint32_t nr) {
+      return region(GenRegister::ud8grf(msg.nr + regs, nr), GEN_VERTICAL_STRIDE_4, GEN_WIDTH_1,
+                    GEN_HORIZONTAL_STRIDE_0);
+    };
+    const auto byteOf = [&](uint32_t nr, uint32_t byte) {
+      return region(GenRegister::ub8grf(msg.nr + regs, nr * 4 + byte), GEN_VERTICAL_STRIDE_16, GEN_WIDTH_1,
+                    GEN_HORIZONTAL_STRIDE_0);
+    };
+    const auto byteTo = [&](uint32_t dword, uint32_t byte) {
+      return region(GenRegister::ub8grf(tmp.nr + 2 + dword / 2, dword % 2 * 16 + byte), GEN_VERTICAL_STRIDE_16,
+                    GEN_WIDTH_4, GEN_HORIZONTAL_STRIDE_4);
+    };
+    const GenRegister four = region(part(0), GEN_VERTICAL_STRIDE_4, GEN_WIDTH_4, GEN_HORIZONTAL_STRIDE_1);
+    p->ADD(part(1), four, GenRegister::immud(4));
+    p->ADD(part(2), four, GenRegister::immud(8));
+    p->MOV(part(4), pixel(0));
+    p->MOV(byteTo(0, 3), byteOf(1, 0));
+    p->SHR(part(5), pixel(1), GenRegister::immud(8));
+    p->MOV(byteTo(1, 2), byteOf(2, 0));
+    p->MOV(byteTo(1, 3), byteOf(2, 1));
+    p->SHL(part(6), pixel(3), GenRegister::immud(8));
+    p->MOV(byteTo(2, 0), byteOf(2, 2));
+  } else {
+    p->curr.execWidth = simdWidth;
+    if (words)
+      p->MOV(data, GenRegister::unpacked_uw(msg.nr + regs, 0));
+    else
+      p->MOV(
+          GenRegister::retype(data, GEN_TYPE_UB),
+          region(GenRegister::ub8grf(msg.nr + regs, 0), GEN_VERTICAL_STRIDE_32, GEN_WIDTH_8, GEN_HORIZONTAL_STRIDE_4));
+  }
   p->curr.execWidth = 1;
   p->AND(low, first, GenRegister::immud(3));
   p->CMP(GEN_CONDITIONAL_NZ, low, GenRegister::immud(0));
-  p->curr.execWidth = 8;
+  p->curr.execWidth = bytes == 3 ? 16 : 8;
   const uint32_t toUnaligned = jump(GEN_PREDICATE_NORMAL, false);
   for (const bool aligned : {true, false}) {
     if (!aligned) land(toUnaligned);
@@ -2331,8 +2386,23 @@ void GenContext::contiguousWrite(GenRegister msg, GenRegister bti, GenRegister t
   }
   p->pop();
   land(toScatter);
-  p->BYTE_SCATTER(msg, bti, elemSize);
+  if (bytes == 3)
+    scatter3Bytes(msg, bti, tmp);
+  else
+    p->BYTE_SCATTER(msg, bti, elemSize);
   for (const uint32_t from : toEnd) land(from);
+}
+
+/*! The first two bytes, then the third one */
+void GenContext::scatter3Bytes(GenRegister msg, GenRegister bti, GenRegister tmp) {
+  const auto dwordRow = [=, this](uint32_t nr) {
+    return simdWidth == 16 ? GenRegister::ud16grf(nr, 0) : GenRegister::ud8grf(nr, 0);
+  };
+  const uint32_t regs = simdWidth / 8;
+  p->BYTE_SCATTER(msg, bti, GEN_BYTE_SCATTER_WORD);
+  p->ADD(dwordRow(tmp.nr), dwordRow(msg.nr), GenRegister::immud(2));
+  p->SHR(dwordRow(tmp.nr + regs), dwordRow(msg.nr + regs), GenRegister::immud(16));
+  p->BYTE_SCATTER(tmp, bti, GEN_BYTE_SCATTER_BYTE);
 }
 
 void GenContext::emitByteScatterInstruction(const SelectionInstruction &insn) {
@@ -2341,8 +2411,14 @@ void GenContext::emitByteScatterInstruction(const SelectionInstruction &insn) {
   const GenRegister bti = ra->genReg(insn.src(2));
 
   if (bti.file == GEN_IMMEDIATE_VALUE) {
-    if (insn.dstNum && insn.state.predicate == GEN_PREDICATE_NONE && !insn.state.noMask)
+    const bool pixels = elemSize == GEN_BYTE_SCATTER_3_BYTES;
+    const bool all = insn.state.predicate == GEN_PREDICATE_NONE && !insn.state.noMask;
+    if (insn.dstNum && all && elemSize == GEN_BYTE_SCATTER_DWORD)
+      writeDwords(addr, bti, ra->genReg(insn.dst(0)));
+    else if (insn.dstNum && all && (!pixels || simdWidth == 16))
       contiguousWrite(addr, bti, ra->genReg(insn.dst(0)), elemSize);
+    else if (pixels)
+      scatter3Bytes(addr, bti, ra->genReg(insn.dst(0)));
     else
       p->BYTE_SCATTER(addr, bti, elemSize);
   } else {

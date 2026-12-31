@@ -379,6 +379,7 @@ public:
   ir::Tuple getValueTuple(llvm::Value *llvmValues, llvm::Type *elemType, unsigned start, unsigned elemNum);
   void emitBatchLoadOrStore(const ir::Type type, const uint32_t elemNum, Value *llvmValues, Type *elemType);
   ir::Register getOffsetAddress(ir::Register basePtr, unsigned offset);
+  void storeSmallValues(ir::Type type, ir::Register offset, const vector<ir::Register> &values);
   void shootMessage(ir::Type type, ir::Register offset, ir::Tuple value, unsigned elemNum);
   template <bool IsLoad, typename T> void emitLoadOrStore(T &I);
 
@@ -4102,6 +4103,18 @@ ir::Register MemoryInstHelper::getOffsetAddress(ir::Register basePtr, unsigned o
   return addr;
 }
 
+/*! Writes bytes or words that need not begin at a multiple of 4. One message has up to 4 bytes of each lane */
+void MemoryInstHelper::storeSmallValues(ir::Type type, ir::Register offset, const vector<ir::Register> &values) {
+  const uint32_t size = getFamilySize(getFamily(type)), number = values.size();
+  const bool aligned = dwAligned;
+  for (uint32_t start = 0; start < number; start += 4 / size) {
+    const uint32_t num = std::min(4 / size, number - start);
+    dwAligned = aligned && num * size == 4;
+    shootMessage(type, getOffsetAddress(offset, start * size), ctx.arrayTuple(&values[start], num), num);
+  }
+  dwAligned = aligned;
+}
+
 // handle load/store of word/dword/qword with unaligned address
 void MemoryInstHelper::emitUnalignedDQLoadStore(Value *llvmValues) {
   Type *llvmType = llvmValues->getType();
@@ -4134,14 +4147,7 @@ void MemoryInstHelper::emitUnalignedDQLoadStore(Value *llvmValues) {
       ctx.BITCAST(type, ir::TYPE_U8, tuple, byteTuple, num, byteSize);
     } else {
       ctx.BITCAST(ir::TYPE_U8, type, byteTuple, tuple, byteSize, num);
-      // FIXME: byte scatter does not handle correctly vector store, after fix that,
-      //        we can directly use on store instruction like:
-      //        ctx.STORE(ir::TYPE_U8, byteTuple, ptr, addrSpace, byteSize, dwAligned, fixedBTI, bti);
-      for (uint32_t byteID = 0; byteID < byteSize; byteID++) {
-        const ir::Register addr = getOffsetAddress(ptr, byteID);
-        const ir::Tuple value = ctx.arrayTuple(&byteTupleData[byteID], 1);
-        shootMessage(ir::TYPE_U8, addr, value, 1);
-      }
+      storeSmallValues(ir::TYPE_U8, ptr, byteTupleData);
     }
   }
 }
@@ -4200,6 +4206,14 @@ template <bool IsLoad, typename T> void MemoryInstHelper::emitLoadOrStore(T &I) 
     else if ((dataFamily == ir::FAMILY_WORD && (isLoad || (dwAligned && elemNum % 2 == 0))) ||
              (dataFamily == ir::FAMILY_BYTE && (isLoad || (dwAligned && elemNum % 4 == 0)))) {
       emitBatchLoadOrStore(type, elemNum, llvmValues, elemType);
+    } else if (dataFamily == ir::FAMILY_WORD || dataFamily == ir::FAMILY_BYTE) {
+      vector<ir::Register> values;
+      for (uint32_t elemID = 0; elemID < elemNum; elemID++) {
+        const bool undefined = writer->regTranslator.isUndefConst(llvmValues, elemID);
+        values.push_back(undefined ? writer->getRegister(Constant::getNullValue(elemType))
+                                   : writer->getRegister(llvmValues, elemID));
+      }
+      storeSmallValues(type, address.offset, values);
     } else {
       for (uint32_t elemID = 0; elemID < elemNum; elemID++) {
         if (writer->regTranslator.isUndefConst(llvmValues, elemID)) continue;

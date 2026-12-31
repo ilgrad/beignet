@@ -385,6 +385,7 @@ enum GenMessageTarget {
 #define GEN_BYTE_SCATTER_WORD 1
 #define GEN_BYTE_SCATTER_DWORD 2
 #define GEN_BYTE_SCATTER_QWORD 3
+#define GEN_BYTE_SCATTER_3_BYTES 4 /* there is no such message, GenContext writes them in parts */
 
 /* dword scattered rw */
 #define GEN_DWORD_SCATTER_8_DWORDS 2

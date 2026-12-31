@@ -389,9 +389,7 @@ bool GenLoadStoreOptimization::optimizeLoadStore(BasicBlock &BB) {
       Type *ty = getValueType(&*BBI);
       if (!ty) continue;
       if (ty->isVectorTy()) continue;
-      // TODO Support DWORD/WORD/BYTE LOAD for store support DWORD only now.
-      if (!(ty->isFloatTy() || ty->isIntegerTy(32) || ((ty->isIntegerTy(8) || ty->isIntegerTy(16)) && isLoad)))
-        continue;
+      if (!ty->isFloatTy() && !ty->isIntegerTy(32) && !ty->isIntegerTy(16) && !ty->isIntegerTy(8)) continue;
 
       int addrOffset = 0;
       Instruction *first = nullptr, *last = nullptr;
