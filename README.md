@@ -22,7 +22,7 @@ maintained any more. Intel stopped [beignet](https://gitlab.freedesktop.org/beig
 | Source code | 155,000 lines | **87,000 lines**, C++23 |
 | Installation | build it with LLVM 14 | **unpack one folder**, LLVM is inside |
 | Next LLVM | | **already works with LLVM 24**, built again every week |
-| Checks after every change | | build, 627 kernels, memory errors, format |
+| Checks after every change | | build, 642 kernels, memory errors, format |
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/wrong-results-dark.svg">
@@ -67,8 +67,11 @@ graphics unit share the same memory. All numbers: [docs/performance.md](docs/per
 
 - Tested on Ivy Bridge GT2 (HD Graphics 4000). Bay Trail and Haswell are built and their kernels compile, but nobody
   has run this version on them yet. Reports are welcome.
-- OpenCL 1.2 with `double` (`cl_khr_fp64`): correctly rounded, 4 to 5 times slower than `float`. Calculations with
-  `half` are not possible.
+- OpenCL 3.1 without the optional shared virtual memory, pipes and queues on the device. A program is OpenCL C 1.2
+  unless it is built with `-cl-std=CL3.0` or `CL3.1`. The [conformance tests](https://github.com/KhronosGroup/OpenCL-CTS)
+  of Khronos are used to find errors, but the driver is not certified.
+- `double` (`cl_khr_fp64`) is correctly rounded, 4 to 5 times slower than `float`. Calculations with `half` are not
+  possible.
 - Write `0.5f`, not `0.5`: without the `f` it is a `double`, as in C, and so is everything calculated with it. If you can
   not change a program, build it with `-cl-single-precision-constant`. That also helps if a call like `max(x, 0.0)`
   is "ambiguous".
