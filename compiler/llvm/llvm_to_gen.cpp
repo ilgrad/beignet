@@ -211,7 +211,7 @@ static void runModulePass(PassRunner &passes, Module &mod, bool optimize, bool s
     passes.opt("function(" + gvn + ")");
   }
 
-  passes.opt("function(memcpyopt,sccp," + IC +
+  passes.opt("function(sccp," + IC +
              ",jump-threading,correlated-propagation,"
              "dse,adce,simplifycfg," +
              IC + "),strip-dead-prototypes" + (optimize ? ",globaldce,constmerge" : ""));
