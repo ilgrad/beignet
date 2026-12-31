@@ -128,11 +128,17 @@ static void choose_local_size(cl_kernel kernel, cl_uint work_dim, const size_t *
   max_group = MIN(max_group, cl_get_kernel_max_wg_sz(kernel));
   max_dim = MIN(max_dim, max_group);
   const uint32_t *order = gbe_kernel_get_lane_order(kernel->opaque);
+  const size_t simd = gbe_kernel_get_simd_width(kernel->opaque);
+  const bool allows_rest = cl_kernel_allows_rest(kernel);
+  size_t items = 1;
+  for (cl_uint i = 0; i < work_dim; i++) items *= global_sz[i];
   for (int n = 0; n < 3; n++) {
     const cl_uint i = order[n];
     if (i >= work_dim) continue;
+    /* The lanes of a thread should be neighbours, not the end of one row and the start of the next one */
+    const bool whole_threads = n == 0 && work_dim > 1 && allows_rest && items >= 16384 && global_sz[i] > max_dim;
     for (size_t j = max_dim; j > 1; j--) {
-      if (global_sz[i] % j == 0) {
+      if (whole_threads ? j % simd == 0 : global_sz[i] % j == 0) {
         local_sz[i] = j;
         max_group /= j;
         max_dim = MIN(max_dim, max_group);
@@ -141,8 +147,7 @@ static void choose_local_size(cl_kernel kernel, cl_uint work_dim, const size_t *
     }
     group *= local_sz[i];
   }
-  cl_improve_local_size(work_dim, global_sz, local_sz, group, gbe_kernel_get_simd_width(kernel->opaque),
-                        cl_get_kernel_max_wg_sz(kernel), cl_kernel_allows_rest(kernel));
+  cl_improve_local_size(work_dim, global_sz, local_sz, group, simd, cl_get_kernel_max_wg_sz(kernel), allows_rest);
 }
 
 /* The checks of clEnqueueNDRangeKernel() and clGetKernelSuggestedLocalWorkSize() */
