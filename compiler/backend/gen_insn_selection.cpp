@@ -429,6 +429,8 @@ public:
   void matchBasicBlock(const ir::BasicBlock &bb, uint32_t insnNum);
   /*! A root instruction needs to be generated */
   bool isRoot(const ir::Instruction &insn) const;
+  /*! Is one of the results alive outside the block? */
+  bool isLiveOut(const ir::Instruction &insn) const;
   /*! Set debug infomation to Selection */
   void setDBGInfo_SEL(DebugInfo in) { DBGInfo = in; }
 
@@ -1878,7 +1880,11 @@ bool Selection::Opaque::isRoot(const ir::Instruction &insn) const {
   // No side effect, not a branch and no destination? Impossible
   GBE_ASSERT(insn.getDstNum() >= 1);
 
-  // Root if alive outside the block.
+  // Root if alive outside the block, else only used in the current one
+  return this->isLiveOut(insn);
+}
+
+bool Selection::Opaque::isLiveOut(const ir::Instruction &insn) const {
   // XXX we should use Value and not registers in liveness info
   const ir::BasicBlock *insnBlock = insn.getParent();
   const ir::Liveness &liveness = this->ctx.getLiveness();
@@ -1887,8 +1893,6 @@ bool Selection::Opaque::isRoot(const ir::Instruction &insn) const {
     const ir::Register reg = insn.getDst(i);
     if (liveOut.contains(reg)) return true;
   }
-
-  // The instruction is only used in the current basic block
   return false;
 }
 
@@ -4432,7 +4436,9 @@ public:
     }
 
     Type type = getType(sel.getRegisterFamily(insn.getDst(0)));
-    GenRegister dst = sel.selReg(insn.getDst(0), type);
+    // Without a reply the data port is done sooner
+    const bool needReply = dag.isUsed || sel.isLiveOut(insn);
+    GenRegister dst = needReply ? sel.selReg(insn.getDst(0), type) : GenRegister::nullud();
     GenRegister src0 = sel.selReg(insn.getAddressRegister(), type);
     GenRegister src1 = src0, src2 = src0;
     if (msgPayload > 1) src1 = sel.selReg(insn.getSrc(1), type);

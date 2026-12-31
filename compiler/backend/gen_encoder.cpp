@@ -490,23 +490,23 @@ void GenEncoder::DWORD_GATHER(GenRegister dst, GenRegister src, uint32_t bti) {
   setDWordScatterMessgae(this, insn, bti, block_size, GEN7_DWORD_GATHER, msg_length, response_length);
 }
 
-unsigned GenEncoder::generateAtomicMessageDesc(unsigned function, unsigned bti, unsigned srcNum) {
+unsigned GenEncoder::generateAtomicMessageDesc(unsigned function, unsigned bti, unsigned srcNum, bool reply) {
   GenNativeInstruction insn;
   memset(&insn, 0, sizeof(GenNativeInstruction));
-  return setAtomicMessageDesc(&insn, function, bti, srcNum);
+  return setAtomicMessageDesc(&insn, function, bti, srcNum, reply);
 }
 
-unsigned GenEncoder::setAtomicMessageDesc(GenNativeInstruction *insn, unsigned function, unsigned bti,
-                                          unsigned srcNum) {
+unsigned GenEncoder::setAtomicMessageDesc(GenNativeInstruction *insn, unsigned function, unsigned bti, unsigned srcNum,
+                                          bool reply) {
   uint32_t msg_length = 0;
   uint32_t response_length = 0;
 
   if (this->curr.execWidth == 8) {
     msg_length = srcNum;
-    response_length = 1;
+    response_length = reply ? 1 : 0;
   } else if (this->curr.execWidth == 16) {
     msg_length = 2 * srcNum;
-    response_length = 2;
+    response_length = reply ? 2 : 0;
   } else
     NOT_IMPLEMENTED;
 
@@ -514,7 +514,7 @@ unsigned GenEncoder::setAtomicMessageDesc(GenNativeInstruction *insn, unsigned f
   setMessageDescriptor(insn, sfid, msg_length, response_length);
   insn->bits3.gen7_atomic_op.msg_type = GEN7_UNTYPED_ATOMIC_READ;
   insn->bits3.gen7_atomic_op.bti = bti;
-  insn->bits3.gen7_atomic_op.return_data = 1;
+  insn->bits3.gen7_atomic_op.return_data = reply;
   insn->bits3.gen7_atomic_op.aop_type = function;
 
   if (this->curr.execWidth == 8)
@@ -532,11 +532,12 @@ void GenEncoder::ATOMIC(GenRegister dst, uint32_t function, GenRegister addr, Ge
   this->setHeader(insn);
   insn->header.destreg_or_condmod = GEN_SFID_DATAPORT_DATA;
 
-  this->setDst(insn, GenRegister::uw16grf(dst.nr, 0));
+  const bool reply = !GenRegister::isNull(dst);
+  this->setDst(insn, reply ? GenRegister::uw16grf(dst.nr, 0) : GenRegister::retype(dst, GEN_TYPE_UW));
   this->setSrc0(insn, GenRegister::ud8grf(addr.nr, 0));
   if (bti.file == GEN_IMMEDIATE_VALUE) {
     this->setSrc1(insn, GenRegister::immud(0));
-    setAtomicMessageDesc(insn, function, bti.value.ud, srcNum);
+    setAtomicMessageDesc(insn, function, bti.value.ud, srcNum, reply);
   } else {
     this->setSrc1(insn, bti);
   }

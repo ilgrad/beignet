@@ -55,6 +55,7 @@ The checks in `tests/python` need `pyopencl` and `numpy`, the random programs al
 | `check-single-ops`, `check-integer-*`, `check-int64-div` | every integer operation with every type and difficult numbers |
 | `check-byte-writes` | `char` and `short` arrays written in order, with gaps, backwards and at odd addresses |
 | `check-vstore` | the same for vectors, in global, local and private memory |
+| `check-atomics` | every atomic operation with and without a use of its result |
 | `check-math` | accuracy of all math functions and conversions (`check-math.py -s 1`: every float) |
 | `check-pown` | powers with constant exponents, which have short forms |
 | `check-double` | operators, conversions and functions of `double`: exact, or within the limits of the specification |

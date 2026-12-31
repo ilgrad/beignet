@@ -91,17 +91,17 @@ void Gen75Encoder::setTypedWriteMessage(GenNativeInstruction *insn, unsigned cha
 }
 
 unsigned Gen75Encoder::setAtomicMessageDesc(GenNativeInstruction *insn, unsigned function, unsigned bti,
-                                            unsigned srcNum) {
+                                            unsigned srcNum, bool reply) {
   Gen7NativeInstruction *gen7_insn = &insn->gen7_insn;
   uint32_t msg_length = 0;
   uint32_t response_length = 0;
 
   if (this->curr.execWidth == 8) {
     msg_length = srcNum;
-    response_length = 1;
+    response_length = reply ? 1 : 0;
   } else if (this->curr.execWidth == 16) {
     msg_length = 2 * srcNum;
-    response_length = 2;
+    response_length = reply ? 2 : 0;
   } else
     NOT_IMPLEMENTED;
 
@@ -109,7 +109,7 @@ unsigned Gen75Encoder::setAtomicMessageDesc(GenNativeInstruction *insn, unsigned
   setMessageDescriptor(insn, sfid, msg_length, response_length);
   gen7_insn->bits3.gen7_atomic_op.msg_type = GEN75_P1_UNTYPED_ATOMIC_OP;
   gen7_insn->bits3.gen7_atomic_op.bti = bti;
-  gen7_insn->bits3.gen7_atomic_op.return_data = 1;
+  gen7_insn->bits3.gen7_atomic_op.return_data = reply;
   gen7_insn->bits3.gen7_atomic_op.aop_type = function;
 
   if (this->curr.execWidth == 8)
@@ -127,11 +127,12 @@ void Gen75Encoder::ATOMIC(GenRegister dst, uint32_t function, GenRegister src, G
   this->setHeader(insn);
   insn->header.destreg_or_condmod = GEN_SFID_DATAPORT1_DATA;
 
-  this->setDst(insn, GenRegister::uw16grf(dst.nr, 0));
+  const bool reply = !GenRegister::isNull(dst);
+  this->setDst(insn, reply ? GenRegister::uw16grf(dst.nr, 0) : GenRegister::retype(dst, GEN_TYPE_UW));
   this->setSrc0(insn, GenRegister::ud8grf(src.nr, 0));
   if (bti.file == GEN_IMMEDIATE_VALUE) {
     this->setSrc1(insn, GenRegister::immud(0));
-    setAtomicMessageDesc(insn, function, bti.value.ud, srcNum);
+    setAtomicMessageDesc(insn, function, bti.value.ud, srcNum, reply);
   } else {
     this->setSrc1(insn, bti);
   }

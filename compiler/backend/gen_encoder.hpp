@@ -204,13 +204,14 @@ public:
                                     uint32_t msg_length, bool header_present);
   void setMessageDescriptor(GenNativeInstruction *inst, enum GenMessageTarget sfid, unsigned msg_length,
                             unsigned response_length, bool header_present = false, bool end_of_thread = false);
-  virtual unsigned setAtomicMessageDesc(GenNativeInstruction *insn, unsigned function, unsigned bti, unsigned srcNum);
+  virtual unsigned setAtomicMessageDesc(GenNativeInstruction *insn, unsigned function, unsigned bti, unsigned srcNum,
+                                        bool reply);
   virtual unsigned setUntypedReadMessageDesc(GenNativeInstruction *insn, unsigned bti, unsigned elemNum);
   virtual unsigned setUntypedWriteMessageDesc(GenNativeInstruction *insn, unsigned bti, unsigned elemNum);
   unsigned setByteGatherMessageDesc(GenNativeInstruction *insn, unsigned bti, unsigned elemSize);
   unsigned setByteScatterMessageDesc(GenNativeInstruction *insn, unsigned bti, unsigned elemSize);
 
-  unsigned generateAtomicMessageDesc(unsigned function, unsigned bti, unsigned srcNum);
+  unsigned generateAtomicMessageDesc(unsigned function, unsigned bti, unsigned srcNum, bool reply);
   unsigned generateUntypedReadMessageDesc(unsigned bti, unsigned elemNum);
   unsigned generateUntypedWriteMessageDesc(unsigned bti, unsigned elemNum);
   unsigned generateByteGatherMessageDesc(unsigned bti, unsigned elemSize);

@@ -1939,7 +1939,7 @@ void GenContext::emitAtomicInstruction(const SelectionInstruction &insn) {
     GenRegister flagTemp = ra->genReg(insn.dst(1));
     GenRegister btiTmp = ra->genReg(insn.dst(2));
 
-    unsigned desc = p->generateAtomicMessageDesc(function, 0, srcNum);
+    unsigned desc = p->generateAtomicMessageDesc(function, 0, srcNum, !GenRegister::isNull(dst));
 
     unsigned jip0 = beforeMessage(insn, bti, flagTemp, btiTmp, desc);
     p->push();
