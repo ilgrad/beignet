@@ -257,17 +257,15 @@ public:
     GBE_ASSERT(count == 4 || count == 2);
     GBE_ASSERT(reg.type == GEN_TYPE_UD || reg.type == GEN_TYPE_D);
 
-    if (reg.hstride != GEN_HORIZONTAL_STRIDE_0) {
+    if (reg.hstride != GEN_HORIZONTAL_STRIDE_0) { // a scalar has no strides
       GBE_ASSERT(reg.hstride == GEN_HORIZONTAL_STRIDE_1);
       r.hstride = count == 4 ? GEN_HORIZONTAL_STRIDE_4 : GEN_HORIZONTAL_STRIDE_2;
+      r.vstride = count == 4 ? GEN_VERTICAL_STRIDE_32 : GEN_VERTICAL_STRIDE_16;
     }
-    if (count == 4) {
+    if (count == 4)
       r.type = reg.type == GEN_TYPE_UD ? GEN_TYPE_UB : GEN_TYPE_B;
-      r.vstride = GEN_VERTICAL_STRIDE_32;
-    } else {
+    else
       r.type = reg.type == GEN_TYPE_UD ? GEN_TYPE_UW : GEN_TYPE_W;
-      r.vstride = GEN_VERTICAL_STRIDE_16;
-    }
 
     r.subnr += sub_part * typeSize(r.type);
     r.nr += r.subnr / 32;

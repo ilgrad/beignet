@@ -3034,49 +3034,17 @@ public:
       sel.curr.noMask = 1;
     }
 
-    const int simdWidth = sel.curr.execWidth;
-
-    // Either left part of the 16-wide register or just a simd 8 register
-    dst = GenRegister::retype(dst, GEN_TYPE_D);
-    src0 = GenRegister::retype(src0, GEN_TYPE_D);
-    src1 = GenRegister::retype(src1, GEN_TYPE_D);
-    sel.curr.execWidth = 8;
-    sel.curr.quarterControl = GEN_COMPRESSION_Q1;
-    sel.MUL(GenRegister::retype(GenRegister::acc(), GEN_TYPE_D), src0, src1);
-    sel.curr.accWrEnable = 1;
-    sel.MACH(GenRegister::retype(GenRegister::null(), GEN_TYPE_D), src0, src1);
-    sel.curr.accWrEnable = 0;
-    if (simdWidth == 1) {
-      sel.curr.execWidth = 1;
-      sel.MOV(GenRegister::retype(dst, GEN_TYPE_F), GenRegister::vec1(GenRegister::acc()));
-    } else {
-      sel.curr.execWidth = 8;
-      sel.MOV(GenRegister::retype(dst, GEN_TYPE_F), GenRegister::acc());
-    }
-
-    // Right part of the 16-wide register now
-    if (simdWidth == 16) {
-      int predicate = sel.curr.predicate;
-      int noMask = sel.curr.noMask;
-      sel.curr.noMask = 1;
-      sel.curr.predicate = GEN_PREDICATE_NONE;
-      const GenRegister nextSrc0 = sel.selRegQn(insn.getSrc(0), 1, TYPE_S32);
-      const GenRegister nextSrc1 = sel.selRegQn(insn.getSrc(1), 1, TYPE_S32);
-      sel.MUL(GenRegister::retype(GenRegister::acc(), GEN_TYPE_D), nextSrc0, nextSrc1);
-      sel.curr.accWrEnable = 1;
-      sel.MACH(GenRegister::retype(GenRegister::null(), GEN_TYPE_D), nextSrc0, nextSrc1);
-      sel.curr.accWrEnable = 0;
-      sel.curr.quarterControl = GEN_COMPRESSION_Q2;
-      if (predicate != GEN_PREDICATE_NONE || noMask != 1) {
-        const ir::Register reg = sel.reg(FAMILY_DWORD);
-        sel.MOV(GenRegister::f8grf(reg), GenRegister::acc());
-        sel.curr.noMask = noMask;
-        ;
-        sel.curr.predicate = predicate;
-        sel.MOV(GenRegister::retype(GenRegister::next(dst), GEN_TYPE_F), GenRegister::f8grf(reg));
-      } else
-        sel.MOV(GenRegister::retype(GenRegister::next(dst), GEN_TYPE_F), GenRegister::acc());
-    }
+    // MUL takes 16 bits of its second source. Only the lower half of the product with the upper 16 bits counts, it is
+    // added to the upper half of the other product. Unlike MUL and MACH this needs no accumulator.
+    const auto half = [](const GenRegister &reg, uint32_t part) {
+      GenRegister word = GenRegister::splitReg(GenRegister::retype(reg, GEN_TYPE_UD), 2, part);
+      word.subphysical = 1;
+      return word;
+    };
+    const GenRegister high = sel.selReg(sel.reg(FAMILY_DWORD, sel.isScalarReg(insn.getDst(0))), type);
+    sel.MUL(high, src0, half(src1, 1));
+    sel.MUL(dst, src0, half(src1, 0));
+    sel.ADD(half(dst, 1), half(dst, 1), half(high, 0));
     sel.pop();
 
     // All children are marked as root
