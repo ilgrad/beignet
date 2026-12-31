@@ -59,6 +59,7 @@ int main(int argc, char **argv) {
   }
   const std::string source(std::istreambuf_iterator<char>(file), {});
 
+  setenv("OCL_CACHE_DIR", "", 1); // always compile
   char *log = nullptr, *binary = nullptr;
   gbe_program program = device ? gbe_program_new_from_source(device, source.c_str(), options, &log)
                                : gbe_program_compile_from_source(device, source.c_str(), nullptr, options, &log);

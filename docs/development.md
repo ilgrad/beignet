@@ -6,7 +6,7 @@
 
 | Folder | Content |
 |---|---|
-| `compiler/llvm` | Clang call, LLVM passes, LLVM IR to Gen IR. **Only this folder, `gbe.cpp` and `backend/program.cpp` use LLVM** |
+| `compiler/llvm` | Clang call, LLVM passes, LLVM IR to Gen IR. **Only this folder, `gbe.cpp`, `program_cache.cpp` and `backend/program.cpp` use LLVM** |
 | `compiler/ir` | Gen IR: a small language between LLVM and the hardware |
 | `compiler/backend` | Instruction selection, scheduling, registers, machine code |
 | `compiler/libocl` | The OpenCL C functions, `beignet.a` in the package |
@@ -48,7 +48,7 @@ The checks in `tests/python` need `pyopencl` and `numpy`, the random programs al
 
 | Check | What it does |
 |---|---|
-| `utest` | 698 tests of the API and of single features |
+| `utest` | 702 tests of the API and of single features |
 | `kernels-*` | compiles all test kernels for Ivy Bridge, Bay Trail and Haswell, twice, the code must be the same |
 | `check-api` | buffers, queues, events, threads, binaries, error codes |
 | `check-images` | 25 formats, 6 image types, all samplers, copies, fills, maps |
@@ -82,7 +82,7 @@ its release. To try it in a container, without installing anything:
 
 ## Look inside
 
-Environment variables, `1` or `0`:
+Environment variables, `1` or `0` if the table has no value:
 
 | Variable | Effect |
 |---|---|
@@ -90,6 +90,7 @@ Environment variables, `1` or `0`:
 | `OCL_OUTPUT_LLVM_BEFORE_LINK`, `…_AFTER_LINK`, `…_AFTER_GEN` | print the LLVM IR |
 | `OCL_OUTPUT_GEN_IR`, `OCL_OUTPUT_SEL_IR`, `OCL_OUTPUT_ASM` | print the Gen IR, the selected instructions, the machine code |
 | `OCL_OUTPUT_REG_ALLOC` | print the registers |
+| `OCL_CACHE_DIR=` | compile every time, do not take programs from `~/.cache/beignet`. The tests do so, and `OCL_OUTPUT_…` too |
 | `OCL_SIMD_WIDTH=8` or `16` | work items per thread |
 | `OCL_STRICT_CONFORMANCE=0` | short math functions, like `-cl-fast-relaxed-math` |
 

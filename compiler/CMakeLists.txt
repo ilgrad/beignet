@@ -79,6 +79,7 @@ add_library(beignet_compiler STATIC
   llvm/clang_frontend.cpp
   llvm/spirv_reader.cpp
   gbe.cpp
+  program_cache.cpp
   backend/context.cpp
   backend/gen/gen_mesa_disasm.c
   backend/gen7_encoder.cpp

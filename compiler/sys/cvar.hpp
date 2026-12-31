@@ -25,9 +25,14 @@
 #ifndef __GBE_CVAR_HPP__
 #define __GBE_CVAR_HPP__
 
+#include <string>
+
 namespace gbe {
 /*! The value of an environment variable within limits */
 int readSetting(const char *name, int min, int value, int max);
+
+/*! "NAME=value" of every variable that readSetting() found */
+std::string &foundSettings();
 
 /*! Put line numbers into the assembly output */
 extern const bool OCL_DEBUGINFO;

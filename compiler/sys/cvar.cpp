@@ -23,8 +23,14 @@
 #include <cstdlib>
 
 namespace gbe {
+std::string &foundSettings() {
+  static std::string settings;
+  return settings;
+}
+
 int readSetting(const char *name, int min, int value, int max) {
   const char *text = getenv(name);
+  if (text) foundSettings() += std::string(name) + "=" + text + "\n";
   return std::clamp(text ? atoi(text) : value, min, max);
 }
 

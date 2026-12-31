@@ -204,6 +204,7 @@ int main(int argc, char **argv) {
       return 2;
     }
 
+  setenv("OCL_CACHE_DIR", "", 0); /* always compile */
   if (!init()) {
     printf("There is no device to test\n");
     return 77; /* CTest: skipped */

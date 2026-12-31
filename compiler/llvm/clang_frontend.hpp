@@ -33,6 +33,7 @@
 namespace llvm {
 class LLVMContext;
 class Module;
+class SHA256;
 } // namespace llvm
 
 namespace gbe {
@@ -57,6 +58,9 @@ bool checkClangOptions(const BuildOptions &options, std::string &log);
 std::unique_ptr<llvm::Module> compileSource(llvm::LLVMContext &context, const char *source,
                                             const std::string &headerDir, const BuildOptions &options,
                                             std::string &log);
+
+/*! Add all that clang reads for this source, except the precompiled header. Not for sources with errors: false */
+bool hashSource(const char *source, const BuildOptions &options, llvm::SHA256 &hash);
 } /* namespace gbe */
 
 #endif /* __GBE_CLANG_FRONTEND_HPP__ */

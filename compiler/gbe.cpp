@@ -26,6 +26,7 @@
 #include "backend/program.hpp"
 #include "llvm/clang_frontend.hpp"
 #include "llvm/spirv_reader.hpp"
+#include "program_cache.hpp"
 #include "sys/cvar.hpp"
 
 #include <cstring>
@@ -107,9 +108,13 @@ gbe_program gbe_program_new_from_source(uint32_t device_id, const char *source, 
   Log log(out);
   BuildOptions parsed;
   if (!parseBuildOptions(options ? options : "", parsed, log.text)) return nullptr;
-  std::unique_ptr<Program> program = compile(device_id, source, nullptr, parsed, log.text);
+  const ProgramCache cache(device_id, source, parsed);
+  std::unique_ptr<Program> program = cache.read(log.text);
+  if (program) return wrap(std::move(program));
+  program = compile(device_id, source, nullptr, parsed, log.text);
   if (!program || !build(*program, parsed, log.text)) return nullptr;
   program->releaseModule();
+  cache.write(*program, log.text);
   return wrap(std::move(program));
 }
 

@@ -24,20 +24,25 @@
 #include <algorithm>
 #include <filesystem>
 #include <iostream>
+#include <map>
 #include <mutex>
 
+#include <clang/AST/ASTConsumer.h>
 #include <clang/Basic/Diagnostic.h>
 #include <clang/Basic/Version.h>
 #include <clang/CodeGen/CodeGenAction.h>
 #include <clang/Frontend/CompilerInstance.h>
 #include <clang/Frontend/CompilerInvocation.h>
 #include <clang/Frontend/TextDiagnosticPrinter.h>
+#include <clang/Lex/PPCallbacks.h>
+#include <clang/Lex/Preprocessor.h>
 #include <clang/Lex/PreprocessorOptions.h>
 #include <llvm/Bitcode/BitcodeWriter.h>
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Module.h>
 #include <llvm/Support/CommandLine.h>
 #include <llvm/Support/MemoryBuffer.h>
+#include <llvm/Support/SHA256.h>
 #include <llvm/Support/raw_ostream.h>
 
 namespace gbe {
@@ -171,14 +176,9 @@ template <typename F> static void dump(const std::string &file, F write) {
   if (!error) write(out);
 }
 
-std::unique_ptr<llvm::Module> compileSource(llvm::LLVMContext &context, const char *source,
-                                            const std::string &headerDir, const BuildOptions &options,
-                                            std::string &log) {
-  static std::once_flag once;
-  std::call_once(once, setBlockScanLimit);
-  if (OCL_OUTPUT_KERNEL_SOURCE) std::cout << source << std::endl;
+static const char *const sourceName = "stringInput.cl";
 
-  const char *fileName = "stringInput.cl";
+static std::vector<std::string> clangArguments(const std::string &headerDir, const BuildOptions &options) {
   std::vector<std::string> args;
   if (!headerDir.empty()) args = {"-I", headerDir};
   args.insert(args.end(), options.clang.begin(), options.clang.end());
@@ -198,24 +198,99 @@ std::unique_ptr<llvm::Module> compileSource(llvm::LLVMContext &context, const ch
                               "-cl-ext=" BEIGNET_CL_EXTENSIONS,
                           });
   if (OCL_DEBUGINFO) args.push_back("-debug-info-kind=limited");
-  args.push_back(fileName);
+  args.push_back(sourceName);
+  return args;
+}
 
+static bool runClang(clang::FrontendAction &action, const char *source, const std::vector<std::string> &args,
+                     std::string &log) {
   Messages messages(log);
   std::shared_ptr<clang::CompilerInvocation> invocation = makeInvocation(args, messages);
   if (!invocation) {
     log += "Invalid build option\n";
-    return nullptr;
+    return false;
   }
-  invocation->getPreprocessorOpts().addRemappedFile(fileName, llvm::MemoryBuffer::getMemBuffer(source).release());
+  invocation->getPreprocessorOpts().addRemappedFile(sourceName, llvm::MemoryBuffer::getMemBuffer(source).release());
 
   clang::CompilerInstance compiler(invocation);
   compiler.setVerboseOutputStream(std::make_unique<llvm::raw_null_ostream>()); // "1 error generated."
   compiler.createDiagnostics(messages.printer, /*ShouldOwnClient=*/false);
+  return compiler.ExecuteAction(action);
+}
+
+std::unique_ptr<llvm::Module> compileSource(llvm::LLVMContext &context, const char *source,
+                                            const std::string &headerDir, const BuildOptions &options,
+                                            std::string &log) {
+  static std::once_flag once;
+  std::call_once(once, setBlockScanLimit);
+  if (OCL_OUTPUT_KERNEL_SOURCE) std::cout << source << std::endl;
+
   clang::EmitLLVMOnlyAction action(&context);
-  if (!compiler.ExecuteAction(action)) return nullptr;
+  if (!runClang(action, source, clangArguments(headerDir, options), log)) return nullptr;
   std::unique_ptr<llvm::Module> module = action.takeModule();
   dump(options.llvmFile, [&](llvm::raw_ostream &out) { module->print(out, nullptr); });
   dump(options.bitcodeFile, [&](llvm::raw_ostream &out) { llvm::WriteBitcodeToFile(*module, out); });
   return module;
+}
+
+static void hashText(llvm::SHA256 &hash, llvm::StringRef text) {
+  hash.update(std::to_string(text.size()) + ":");
+  hash.update(text);
+}
+
+/*! Only the preprocessor runs. Its result shows the time, macros and files that are missing */
+class HashAction : public clang::ASTFrontendAction {
+public:
+  explicit HashAction(llvm::SHA256 &hash) : hash(hash) {}
+
+private:
+  /*! Pragmas are for the parser, there are no tokens of them */
+  class Pragmas : public clang::PPCallbacks {
+  public:
+    Pragmas(clang::SourceManager &sources, llvm::SHA256 &hash) : sources(sources), hash(hash) {}
+    void PragmaDirective(clang::SourceLocation place, clang::PragmaIntroducerKind) override {
+      hashText(hash, "#pragma " + std::to_string(sources.getFileOffset(sources.getFileLoc(place))));
+    }
+
+  private:
+    clang::SourceManager &sources;
+    llvm::SHA256 &hash;
+  };
+
+  std::unique_ptr<clang::ASTConsumer> CreateASTConsumer(clang::CompilerInstance &, llvm::StringRef) override {
+    return std::make_unique<clang::ASTConsumer>();
+  }
+
+  void ExecuteAction() override {
+    clang::Preprocessor &preprocessor = getCompilerInstance().getPreprocessor();
+    clang::SourceManager &sources = preprocessor.getSourceManager();
+    preprocessor.addPPCallbacks(std::make_unique<Pragmas>(sources, hash));
+    preprocessor.EnterMainSourceFile();
+    for (clang::Token token;;) {
+      preprocessor.Lex(token);
+      if (token.is(clang::tok::eof)) break;
+      hashText(hash, token.isAnnotation() ? token.getName() : preprocessor.getSpelling(token));
+    }
+
+    std::map<std::string, llvm::StringRef> files;
+    for (auto file = sources.fileinfo_begin(); file != sources.fileinfo_end(); ++file)
+      if (const auto buffer = sources.getMemoryBufferForFileOrNone(file->first))
+        files.emplace(file->first.getName(), buffer->getBuffer());
+    for (const auto &[name, text] : files) {
+      hashText(hash, name);
+      hashText(hash, text);
+    }
+  }
+
+  llvm::SHA256 &hash;
+};
+
+bool hashSource(const char *source, const BuildOptions &options, llvm::SHA256 &hash) {
+  const std::vector<std::string> args = clangArguments("", options);
+  for (const std::string &arg : args) hashText(hash, arg);
+  hashText(hash, source);
+  HashAction action(hash);
+  std::string log;
+  return runClang(action, source, args, log);
 }
 } /* namespace gbe */
