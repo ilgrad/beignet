@@ -169,8 +169,10 @@ cl_mem cl_mem_new_buffer(cl_context ctx, cl_mem_flags flags, size_t sz, void *da
 
   if (flags & CL_MEM_COPY_HOST_PTR && mem->is_userptr)
     memcpy(mem->host_ptr, data, data_size);
-  else if (data && !mem->is_userptr)
-    drm_intel_bo_subdata(mem->bo, 0, data_size, data);
+  else if (data && !mem->is_userptr) {
+    memcpy(cl_mem_map(mem, 1), data, data_size);
+    cl_mem_unmap(mem);
+  }
   if (flags & CL_MEM_USE_HOST_PTR) mem->host_ptr = data;
 
 exit:
@@ -902,9 +904,11 @@ void cl_mem_add_ref(cl_mem mem) {
  * Copy and fill with kernels, see kernels/
  **************************************************************************/
 
-/* Run a kernel for all points of the region. The kernels ignore the work items behind it */
+/* Run a kernel for all points of the region. The kernels ignore the work items behind it.
+ * Smaller groups would take longer to start than to run */
 static cl_int run_kernel(cl_command_queue queue, cl_event event, cl_kernel ker, size_t w, size_t h, size_t d) {
-  cl_ndrange range = {.work_dim = 3, .local_sz = {16, h == 1 ? 1 : 4, d == 1 ? 1 : 4}, .global_sz = {w, h, d}};
+  cl_ndrange range = {
+      .work_dim = 3, .local_sz = {h == 1 ? 64 : 16, h == 1 ? 1 : 4, d == 1 ? 1 : 4}, .global_sz = {w, h, d}};
   cl_int err;
 
   for (int i = 0; i < 3; i++) {
@@ -940,12 +944,12 @@ cl_int cl_mem_copy(cl_command_queue queue, cl_event event, cl_mem src_buf, cl_me
     ker = cl_context_get_internal_kernel(queue->ctx, by_16 ? CL_INTERNAL_COPY_BUF_ALIGN16 : CL_INTERNAL_COPY_BUF_ALIGN4,
                                          NULL);
     if (ker == NULL) return CL_OUT_OF_RESOURCES;
-    cb /= by_16 ? 16 : 4;
+    const int unit = by_16 ? 16 : 4;
     cl_kernel_set_arg(ker, 0, sizeof(cl_mem), &src_buf);
     cl_kernel_set_arg(ker, 2, sizeof(cl_mem), &dst_buf);
-    set_int_args(ker, 1, src_offset / 4);
-    set_int_args(ker, 3, dst_offset / 4, cb);
-    return run_kernel(queue, event, ker, cb, 1, 1);
+    set_int_args(ker, 1, src_offset / unit);
+    set_int_args(ker, 3, dst_offset / unit, cb / unit);
+    return run_kernel(queue, event, ker, cb / unit, 1, 1);
   }
 
   /* Write whole numbers of 4 bytes. The masks are for the first and the last one */
@@ -1020,16 +1024,18 @@ cl_int cl_mem_fill(cl_command_queue queue, cl_event event, const void *pattern, 
                    size_t offset, size_t size) {
   enum cl_internal_kernel index;
   const char *second_half = NULL, *name = NULL;
-  char repeated[4];
+  char repeated[16];
   cl_kernel ker;
 
   assert(offset % pattern_size == 0 && size % pattern_size == 0);
   if (size == 0) return CL_SUCCESS;
 
-  if (pattern_size < 4 && size % 4 == 0 && offset % 4 == 0) {
-    for (size_t i = 0; i < 4; i++) repeated[i] = ((const char *)pattern)[i % pattern_size];
+  /* 16 bytes at once are the fastest */
+  const size_t wide = size % 16 == 0 && offset % 16 == 0 ? 16 : size % 4 == 0 && offset % 4 == 0 ? 4 : 1;
+  if (pattern_size < wide) {
+    for (size_t i = 0; i < wide; i++) repeated[i] = ((const char *)pattern)[i % pattern_size];
     pattern = repeated;
-    pattern_size = 4;
+    pattern_size = wide;
   }
   switch (pattern_size) {
   case 1: index = CL_INTERNAL_FILL_BUF_UNALIGN; break;
@@ -1097,86 +1103,98 @@ static cl_mem_object_type get_image_type_for_copy_kernel(const struct _cl_mem_im
   }
 }
 
+/* For a copy an image looks like one with other pixels, of 1, 2, 4, 8 or 16 bytes */
+struct pixel_view {
+  cl_mem_object_type type;
+  uint32_t intel_fmt, bpp;
+  size_t w;
+};
+
+static struct pixel_view get_view(const struct _cl_mem_image *image) {
+  return (struct pixel_view){image->image_type, image->intel_fmt, image->bpp, image->w};
+}
+
+static void set_view(struct _cl_mem_image *image, struct pixel_view view) {
+  image->image_type = view.type;
+  image->intel_fmt = view.intel_fmt;
+  image->bpp = view.bpp;
+  image->w = view.w;
+}
+
+static struct pixel_view view_as_pixels(const struct _cl_mem_image *image, size_t size, size_t *channels) {
+  *channels = size > 4 ? 4 : 1;
+  const size_t channel_size = size / *channels;
+  const cl_image_format format = {*channels == 4 ? CL_RGBA : CL_R, channel_size == 4   ? CL_UNSIGNED_INT32
+                                                                   : channel_size == 2 ? CL_UNSIGNED_INT16
+                                                                                       : CL_UNSIGNED_INT8};
+  return (struct pixel_view){get_image_type_for_copy_kernel(image), cl_image_get_intel_format(&format), size,
+                             image->w * image->bpp / size};
+}
+
+/* The sampler of Gen7 reads wrong pixels beyond this */
+#define MAX_SAMPLED_WIDTH 8192
+
+/* The largest pixels that all these numbers of bytes are multiples of. "width" is the widest image */
+static size_t get_copied_size(size_t bytes, size_t width, size_t bpp) {
+  return bytes % 16 == 0 ? 16 : bytes % 4 == 0 && width <= MAX_SAMPLED_WIDTH * 4 ? 4 : bpp;
+}
+
 cl_int cl_mem_kernel_copy_image(cl_command_queue queue, cl_event event, struct _cl_mem_image *src_image,
                                 struct _cl_mem_image *dst_image, const size_t *src_origin, const size_t *dst_origin,
                                 const size_t *region) {
   static const enum cl_internal_kernel kernels[2][2] = {
       {CL_INTERNAL_COPY_IMAGE_2D_TO_2D, CL_INTERNAL_COPY_IMAGE_2D_TO_3D},
       {CL_INTERNAL_COPY_IMAGE_3D_TO_2D, CL_INTERNAL_COPY_IMAGE_3D_TO_3D}};
-  const cl_mem_object_type src_type = src_image->image_type, dst_type = dst_image->image_type;
-  if (src_type == CL_MEM_OBJECT_IMAGE1D_BUFFER)
+  if (src_image->image_type == CL_MEM_OBJECT_IMAGE1D_BUFFER)
     return cl_mem_copy_buffer_to_image(queue, event, src_image->buffer_1d, dst_image, src_origin[0] * src_image->bpp,
                                        dst_origin, region);
-  if (dst_type == CL_MEM_OBJECT_IMAGE1D_BUFFER)
+  if (dst_image->image_type == CL_MEM_OBJECT_IMAGE1D_BUFFER)
     return cl_mem_copy_image_to_buffer(queue, event, src_image, dst_image->buffer_1d, src_origin,
                                        dst_origin[0] * dst_image->bpp, region);
 
-  const uint32_t src_format = src_image->intel_fmt, dst_format = dst_image->intel_fmt;
-  cl_image_format fmt = src_image->fmt;
+  const size_t bpp = src_image->bpp, src_width = src_image->w * bpp, dst_width = dst_image->w * bpp;
+  const size_t size =
+      get_copied_size(src_width | dst_width | src_origin[0] * bpp | dst_origin[0] * bpp | region[0] * bpp,
+                      MAX(src_width, dst_width), bpp);
+  const struct pixel_view src_view = get_view(src_image), dst_view = get_view(dst_image);
+  size_t channels;
+  const struct pixel_view src_pixels = view_as_pixels(src_image, size, &channels);
+  const struct pixel_view dst_pixels = view_as_pixels(dst_image, size, &channels);
   cl_kernel ker;
   cl_int err = CL_OUT_OF_RESOURCES;
 
-  /* Copy numbers of the same size, a conversion could change them */
-  switch (fmt.image_channel_data_type) {
-  case CL_SNORM_INT8:
-  case CL_UNORM_INT8: fmt.image_channel_data_type = CL_UNSIGNED_INT8; break;
-  case CL_HALF_FLOAT:
-  case CL_SNORM_INT16:
-  case CL_UNORM_INT16: fmt.image_channel_data_type = CL_UNSIGNED_INT16; break;
-  case CL_FLOAT: fmt.image_channel_data_type = CL_UNSIGNED_INT32; break;
-  }
-  if (fmt.image_channel_data_type != src_image->fmt.image_channel_data_type) {
-    if (fmt.image_channel_order == CL_BGRA || fmt.image_channel_order == CL_sBGRA ||
-        fmt.image_channel_order == CL_sRGBA)
-      fmt.image_channel_order = CL_RGBA;
-    src_image->intel_fmt = dst_image->intel_fmt = cl_image_get_intel_format(&fmt);
-  }
-
-  src_image->image_type = get_image_type_for_copy_kernel(src_image);
-  dst_image->image_type = get_image_type_for_copy_kernel(dst_image);
+  set_view(src_image, src_pixels);
+  set_view(dst_image, dst_pixels);
   ker = cl_context_get_internal_kernel(
-      queue->ctx,
-      kernels[src_image->image_type == CL_MEM_OBJECT_IMAGE3D][dst_image->image_type == CL_MEM_OBJECT_IMAGE3D], NULL);
+      queue->ctx, kernels[src_pixels.type == CL_MEM_OBJECT_IMAGE3D][dst_pixels.type == CL_MEM_OBJECT_IMAGE3D], NULL);
   if (ker) {
     cl_kernel_set_arg(ker, 0, sizeof(cl_mem), &src_image);
     cl_kernel_set_arg(ker, 1, sizeof(cl_mem), &dst_image);
-    set_int_args(ker, 2, region[0], region[1], region[2], src_origin[0], src_origin[1], src_origin[2], dst_origin[0],
-                 dst_origin[1], dst_origin[2]);
-    err = run_kernel(queue, event, ker, region[0], region[1], region[2]);
+    set_int_args(ker, 2, region[0] * bpp / size, region[1], region[2], src_origin[0] * bpp / size, src_origin[1],
+                 src_origin[2], dst_origin[0] * bpp / size, dst_origin[1], dst_origin[2]);
+    err = run_kernel(queue, event, ker, region[0] * bpp / size, region[1], region[2]);
   }
-
-  src_image->image_type = src_type;
-  dst_image->image_type = dst_type;
-  src_image->intel_fmt = src_format;
-  dst_image->intel_fmt = dst_format;
+  set_view(src_image, src_view);
+  set_view(dst_image, dst_view);
   return err;
 }
 
-/* Copy between an image and a buffer: "kernels" for whole pixels at any offset,
- * for 4 and for 16 bytes at once. The image looks like one with 4 or 16 bytes per
- * pixel meanwhile, if it is not too wide then: the sampler of Gen7 reads wrong
- * pixels beyond 8192 */
-#define MAX_SAMPLED_WIDTH 8192
+/* Copy between an image and a buffer: "kernels" for whole pixels at any offset, for 4 and for 16 bytes at once */
 static cl_int copy_image_and_buffer(cl_command_queue queue, cl_event event, struct _cl_mem_image *image, cl_mem buffer,
                                     const size_t *origin, size_t offset, const size_t *region,
                                     const enum cl_internal_kernel kernels[2][3]) {
-  const cl_mem_object_type image_type = image->image_type;
-  const uint32_t intel_fmt = image->intel_fmt;
-  const size_t bpp = image->bpp, w = image->w;
-  const size_t all = w * bpp | origin[0] * bpp | region[0] * bpp | offset;
-  const int i = all % 16 == 0 ? 2 : all % 4 == 0 && w * bpp / 4 <= MAX_SAMPLED_WIDTH ? 1 : 0;
-  const size_t size = i == 2 ? 16 : i == 1 ? 4 : bpp, channels = size > 4 ? 4 : 1;
-  const cl_image_format format = {channels == 4 ? CL_RGBA : CL_R, size / channels == 4   ? CL_UNSIGNED_INT32
-                                                                  : size / channels == 2 ? CL_UNSIGNED_INT16
-                                                                                         : CL_UNSIGNED_INT8};
+  const struct pixel_view view = get_view(image);
+  const size_t bpp = image->bpp, width = image->w * bpp;
+  const size_t all = width | origin[0] * bpp | region[0] * bpp | offset;
+  const size_t size = get_copied_size(all, width, bpp);
+  const int i = all % 16 == 0 ? 2 : all % 4 == 0 && size == 4 ? 1 : 0;
+  size_t channels;
+  const struct pixel_view pixels = view_as_pixels(image, size, &channels);
   cl_kernel ker;
   cl_int err = CL_OUT_OF_RESOURCES;
 
-  image->image_type = get_image_type_for_copy_kernel(image);
-  image->intel_fmt = cl_image_get_intel_format(&format);
-  image->w = w * bpp / size;
-  image->bpp = size;
-  ker = cl_context_get_internal_kernel(queue->ctx, kernels[image->image_type == CL_MEM_OBJECT_IMAGE3D][i], NULL);
+  set_view(image, pixels);
+  ker = cl_context_get_internal_kernel(queue->ctx, kernels[pixels.type == CL_MEM_OBJECT_IMAGE3D][i], NULL);
   if (ker) {
     cl_kernel_set_arg(ker, 0, sizeof(cl_mem), &image);
     cl_kernel_set_arg(ker, 1, sizeof(cl_mem), &buffer);
@@ -1185,10 +1203,7 @@ static cl_int copy_image_and_buffer(cl_command_queue queue, cl_event event, stru
     if (i == 0) set_int_args(ker, 9, channels, size / channels);
     err = run_kernel(queue, event, ker, region[0] * bpp / size, region[1], region[2]);
   }
-  image->image_type = image_type;
-  image->intel_fmt = intel_fmt;
-  image->bpp = bpp;
-  image->w = w;
+  set_view(image, view);
   return err;
 }
 

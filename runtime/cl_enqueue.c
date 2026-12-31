@@ -120,17 +120,13 @@ static cl_int cl_enqueue_write_buffer(enqueue_data *data, cl_int status) {
 
   if (status != CL_COMPLETE) return err;
 
-  if (mem->is_userptr) {
-    void *dst_ptr = cl_mem_map_auto(mem, 1);
-    if (dst_ptr == NULL)
-      err = CL_MAP_FAILURE;
-    else {
-      memcpy((char *)dst_ptr + data->offset + buffer->sub_offset, data->const_ptr, data->size);
-      cl_mem_unmap_auto(mem);
-    }
-  } else {
-    if (drm_intel_bo_subdata(mem->bo, data->offset + buffer->sub_offset, data->size, data->const_ptr) != 0)
-      err = CL_MAP_FAILURE;
+  /* drm_intel_bo_subdata() is slower, up to 3 times with a new buffer */
+  void *dst_ptr = cl_mem_map_auto(mem, 1);
+  if (dst_ptr == NULL)
+    err = CL_MAP_FAILURE;
+  else {
+    memcpy((char *)dst_ptr + data->offset + buffer->sub_offset, data->const_ptr, data->size);
+    cl_mem_unmap_auto(mem);
   }
 
   return err;
