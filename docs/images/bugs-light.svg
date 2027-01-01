@@ -1,67 +1,71 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="820" height="362" viewBox="0 0 820 362" role="img" font-family="system-ui, -apple-system, 'Segoe UI', 'Liberation Sans', sans-serif" font-size="13">
-<title>Fixed bugs by part: 126</title><desc>Rows of the table of fixed bugs</desc>
+<title>Fixed bugs by part: 130</title><desc>Rows of the table of fixed bugs</desc>
 <rect x=".5" y=".5" width="819" height="361" rx="8" fill="#ffffff" stroke="#e1e1e1"/>
-<text x="24.0" y="34.0" fill="#191919" font-size="17" font-weight="600">Fixed bugs by part: 126</text>
+<text x="24.0" y="34.0" fill="#191919" font-size="17" font-weight="600">Fixed bugs by part: 130</text>
 <text x="24.0" y="56.0" fill="#666666" >Rows of the table of fixed bugs</text>
 <path d="M250.0 84V322" stroke="#c2c2c2"/>
 <text x="250.0" y="342.0" fill="#666666" text-anchor="middle">0</text>
-<path d="M276.3 84V322" stroke="#e7e7e7"/>
-<text x="276.3" y="342.0" fill="#666666" text-anchor="middle">2</text>
-<path d="M302.6 84V322" stroke="#e7e7e7"/>
-<text x="302.6" y="342.0" fill="#666666" text-anchor="middle">4</text>
-<path d="M328.9 84V322" stroke="#e7e7e7"/>
-<text x="328.9" y="342.0" fill="#666666" text-anchor="middle">6</text>
-<path d="M355.3 84V322" stroke="#e7e7e7"/>
-<text x="355.3" y="342.0" fill="#666666" text-anchor="middle">8</text>
-<path d="M381.6 84V322" stroke="#e7e7e7"/>
-<text x="381.6" y="342.0" fill="#666666" text-anchor="middle">10</text>
-<path d="M407.9 84V322" stroke="#e7e7e7"/>
-<text x="407.9" y="342.0" fill="#666666" text-anchor="middle">12</text>
-<path d="M434.2 84V322" stroke="#e7e7e7"/>
-<text x="434.2" y="342.0" fill="#666666" text-anchor="middle">14</text>
-<path d="M460.5 84V322" stroke="#e7e7e7"/>
-<text x="460.5" y="342.0" fill="#666666" text-anchor="middle">16</text>
-<path d="M486.8 84V322" stroke="#e7e7e7"/>
-<text x="486.8" y="342.0" fill="#666666" text-anchor="middle">18</text>
-<path d="M513.2 84V322" stroke="#e7e7e7"/>
-<text x="513.2" y="342.0" fill="#666666" text-anchor="middle">20</text>
-<path d="M539.5 84V322" stroke="#e7e7e7"/>
-<text x="539.5" y="342.0" fill="#666666" text-anchor="middle">22</text>
-<path d="M565.8 84V322" stroke="#e7e7e7"/>
-<text x="565.8" y="342.0" fill="#666666" text-anchor="middle">24</text>
-<path d="M592.1 84V322" stroke="#e7e7e7"/>
-<text x="592.1" y="342.0" fill="#666666" text-anchor="middle">26</text>
-<path d="M618.4 84V322" stroke="#e7e7e7"/>
-<text x="618.4" y="342.0" fill="#666666" text-anchor="middle">28</text>
-<path d="M644.7 84V322" stroke="#e7e7e7"/>
-<text x="644.7" y="342.0" fill="#666666" text-anchor="middle">30</text>
-<path d="M671.1 84V322" stroke="#e7e7e7"/>
-<text x="671.1" y="342.0" fill="#666666" text-anchor="middle">32</text>
-<path d="M697.4 84V322" stroke="#e7e7e7"/>
-<text x="697.4" y="342.0" fill="#666666" text-anchor="middle">34</text>
-<path d="M723.7 84V322" stroke="#e7e7e7"/>
-<text x="723.7" y="342.0" fill="#666666" text-anchor="middle">36</text>
+<path d="M273.8 84V322" stroke="#e7e7e7"/>
+<text x="273.8" y="342.0" fill="#666666" text-anchor="middle">2</text>
+<path d="M297.6 84V322" stroke="#e7e7e7"/>
+<text x="297.6" y="342.0" fill="#666666" text-anchor="middle">4</text>
+<path d="M321.4 84V322" stroke="#e7e7e7"/>
+<text x="321.4" y="342.0" fill="#666666" text-anchor="middle">6</text>
+<path d="M345.2 84V322" stroke="#e7e7e7"/>
+<text x="345.2" y="342.0" fill="#666666" text-anchor="middle">8</text>
+<path d="M369.0 84V322" stroke="#e7e7e7"/>
+<text x="369.0" y="342.0" fill="#666666" text-anchor="middle">10</text>
+<path d="M392.9 84V322" stroke="#e7e7e7"/>
+<text x="392.9" y="342.0" fill="#666666" text-anchor="middle">12</text>
+<path d="M416.7 84V322" stroke="#e7e7e7"/>
+<text x="416.7" y="342.0" fill="#666666" text-anchor="middle">14</text>
+<path d="M440.5 84V322" stroke="#e7e7e7"/>
+<text x="440.5" y="342.0" fill="#666666" text-anchor="middle">16</text>
+<path d="M464.3 84V322" stroke="#e7e7e7"/>
+<text x="464.3" y="342.0" fill="#666666" text-anchor="middle">18</text>
+<path d="M488.1 84V322" stroke="#e7e7e7"/>
+<text x="488.1" y="342.0" fill="#666666" text-anchor="middle">20</text>
+<path d="M511.9 84V322" stroke="#e7e7e7"/>
+<text x="511.9" y="342.0" fill="#666666" text-anchor="middle">22</text>
+<path d="M535.7 84V322" stroke="#e7e7e7"/>
+<text x="535.7" y="342.0" fill="#666666" text-anchor="middle">24</text>
+<path d="M559.5 84V322" stroke="#e7e7e7"/>
+<text x="559.5" y="342.0" fill="#666666" text-anchor="middle">26</text>
+<path d="M583.3 84V322" stroke="#e7e7e7"/>
+<text x="583.3" y="342.0" fill="#666666" text-anchor="middle">28</text>
+<path d="M607.1 84V322" stroke="#e7e7e7"/>
+<text x="607.1" y="342.0" fill="#666666" text-anchor="middle">30</text>
+<path d="M631.0 84V322" stroke="#e7e7e7"/>
+<text x="631.0" y="342.0" fill="#666666" text-anchor="middle">32</text>
+<path d="M654.8 84V322" stroke="#e7e7e7"/>
+<text x="654.8" y="342.0" fill="#666666" text-anchor="middle">34</text>
+<path d="M678.6 84V322" stroke="#e7e7e7"/>
+<text x="678.6" y="342.0" fill="#666666" text-anchor="middle">36</text>
+<path d="M702.4 84V322" stroke="#e7e7e7"/>
+<text x="702.4" y="342.0" fill="#666666" text-anchor="middle">38</text>
+<path d="M726.2 84V322" stroke="#e7e7e7"/>
+<text x="726.2" y="342.0" fill="#666666" text-anchor="middle">40</text>
 <path d="M750.0 84V322" stroke="#e7e7e7"/>
-<text x="750.0" y="342.0" fill="#666666" text-anchor="middle">38</text>
+<text x="750.0" y="342.0" fill="#666666" text-anchor="middle">42</text>
 <text x="238.0" y="105.5" fill="#191919" text-anchor="end">Runtime</text>
-<path d="M250 92.0h482.8a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-482.8z" fill="#257de0"/>
-<text x="743.8" y="105.5" fill="#191919" >37</text>
+<path d="M250 92.0h484.1a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-484.1z" fill="#257de0"/>
+<text x="745.1" y="105.5" fill="#191919" >41</text>
 <text x="238.0" y="139.5" fill="#191919" text-anchor="end">Vectors and compiler</text>
-<path d="M250 126.0h364.4a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-364.4z" fill="#257de0"/>
-<text x="625.4" y="139.5" fill="#191919" >28</text>
+<path d="M250 126.0h329.3a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-329.3z" fill="#257de0"/>
+<text x="590.3" y="139.5" fill="#191919" >28</text>
 <text x="238.0" y="173.5" fill="#191919" text-anchor="end">Memory and work-groups</text>
-<path d="M250 160.0h206.5a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-206.5z" fill="#257de0"/>
-<text x="467.5" y="173.5" fill="#191919" >16</text>
+<path d="M250 160.0h186.5a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-186.5z" fill="#257de0"/>
+<text x="447.5" y="173.5" fill="#191919" >16</text>
 <text x="238.0" y="207.5" fill="#191919" text-anchor="end">Images</text>
-<path d="M250 194.0h167.1a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-167.1z" fill="#257de0"/>
-<text x="428.1" y="207.5" fill="#191919" >13</text>
+<path d="M250 194.0h150.8a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-150.8z" fill="#257de0"/>
+<text x="411.8" y="207.5" fill="#191919" >13</text>
 <text x="238.0" y="241.5" fill="#191919" text-anchor="end">Math</text>
-<path d="M250 228.0h153.9a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-153.9z" fill="#257de0"/>
-<text x="414.9" y="241.5" fill="#191919" >12</text>
+<path d="M250 228.0h138.9a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-138.9z" fill="#257de0"/>
+<text x="399.9" y="241.5" fill="#191919" >12</text>
 <text x="238.0" y="275.5" fill="#191919" text-anchor="end">Registers and branches</text>
-<path d="M250 262.0h140.7a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-140.7z" fill="#257de0"/>
-<text x="401.7" y="275.5" fill="#191919" >11</text>
+<path d="M250 262.0h127.0a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-127.0z" fill="#257de0"/>
+<text x="388.0" y="275.5" fill="#191919" >11</text>
 <text x="238.0" y="309.5" fill="#191919" text-anchor="end">Integers</text>
-<path d="M250 296.0h114.4a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-114.4z" fill="#257de0"/>
-<text x="375.4" y="309.5" fill="#191919" >9</text>
+<path d="M250 296.0h103.1a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-103.1z" fill="#257de0"/>
+<text x="364.1" y="309.5" fill="#191919" >9</text>
 </svg>

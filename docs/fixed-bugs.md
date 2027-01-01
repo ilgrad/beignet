@@ -159,6 +159,10 @@ rows compare the LLVM 14 version. Its image checks are fewer because a failed co
 | Runtime | Releasing a queue could block forever if another thread completed a user event | The queue ignored the message as soon as it had no references |
 | Runtime | `CL_CONTEXT_REFERENCE_COUNT` was too large, and with several threads a context could stay in memory | The kernels that the driver uses itself were counted as references |
 | Runtime | Kernels with a buffer over constant data of the program (`CL_MEM_USE_HOST_PTR`) did nothing, without an error | The graphics unit can only use pages that may be written. Linux refused the launch, now the data is copied |
+| Runtime | Kernels could overtake earlier commands of an ordered queue and read old data | After `clEnqueueMigrateMemObjects` the queue counted one command too few among those that had not reached the graphics unit |
+| Runtime | A program with `clRetainProgram` could not be built | Every reference counted as a kernel of the program |
+| Runtime | A program of OpenCL C 1.2 that was loaded from its binary ran work-groups of different sizes | The binary did not say that they must be equal |
+| Runtime | A range of 2⁶⁴ work-groups never returned from `clEnqueueNDRangeKernel` | The product of the three numbers wrapped to 0, and the search for groups had no end |
 | Vectors and compiler | A pointer to a vector as an argument for a pointer to its elements was an error | New versions of Clang reject it, older ones and other drivers only warn. Programs such as ffmpeg rely on it |
 
 <!-- /bugs -->

@@ -15,7 +15,7 @@ maintained any more. Intel stopped [beignet](https://gitlab.freedesktop.org/beig
 | | LLVM 14 version | this version |
 |---|---|---|
 | `double` | wrong results | **works**, all functions, 51 GFLOPS |
-| Fixed bugs | | **126**, most of them gave wrong results without a message |
+| Fixed bugs | | **130**, most of them gave wrong results without a message |
 | 64-bit division, `rotate` | 1x | **7 to 11 times faster** |
 | Matrices 2048 x 2048 | 69 GFLOPS | **148 GFLOPS** |
 | 100,003 work items without a group size | 1x | **46 times faster** |
@@ -95,9 +95,10 @@ graphics unit share the same memory. All numbers: [docs/performance.md](docs/per
 - OpenCL 3.1 without the optional shared virtual memory and queues on the device. A program is OpenCL C 1.2
   unless it is built with `-cl-std=CL3.0` or `CL3.1`. The [conformance tests](https://github.com/KhronosGroup/OpenCL-CTS)
   of Khronos are used to find errors, but the driver is not certified.
-- `double` (`cl_khr_fp64`) is correctly rounded, 4 to 5 times slower than `float`.
-- `half` (`cl_khr_fp16`) is correctly rounded too. The hardware calculates with `float` and rounds after every operation,
-  so `half` saves memory, not time.
+- `double` (`cl_khr_fp64`) is 4 to 5 times slower than `float`. `+`, `-`, `*`, `/`, `fma` and `sqrt` are correctly
+  rounded, functions such as `sin` are within the limits of OpenCL ([measured errors](docs/performance.md#accuracy)).
+- `half` (`cl_khr_fp16`): the same operations are correctly rounded. The hardware calculates with `float` and rounds after
+  every operation, so `half` saves memory, not time.
 - Write `0.5f`, not `0.5`: without the `f` it is a `double`, as in C, and so is everything calculated with it. If you can
   not change a program, build it with `-cl-single-precision-constant`. That also helps if a call like `max(x, 0.0)`
   is "ambiguous".
