@@ -79,6 +79,11 @@ static bool readValue(const std::string &word, std::string_view name, std::strin
   return true;
 }
 
+/*! The precompiled header has the value without -cl-fast-relaxed-math. The file is only in memory: with a full name clang
+   * does not look for it in the include folders */
+static const char *const relaxedName = "/beignet-relaxed-math.h";
+static const char *const relaxedSource = "#undef __FINITE_MATH_ONLY__\n#define __FINITE_MATH_ONLY__ 1\n";
+
 bool parseBuildOptions(std::string_view text, BuildOptions &options, std::string &log) {
   std::vector<std::string> words;
   if (!splitOptions(text, words)) {
@@ -87,7 +92,6 @@ bool parseBuildOptions(std::string_view text, BuildOptions &options, std::string
   }
 
   std::string standard = "CL1.2";
-  bool precompiledHeader = true; // it was made for the usual options
   std::vector<std::string> &out = options.clang;
   for (const std::string &word : words) {
     if (!out.empty() && out.back() == "-I")
@@ -104,7 +108,7 @@ bool parseBuildOptions(std::string_view text, BuildOptions &options, std::string
       return false;
     } else if (word == "-cl-fast-relaxed-math") {
       options.fastMath = true;
-      out.insert(out.end(), {word, "-D", "__FAST_RELAXED_MATH__=1"});
+      out.insert(out.end(), {word, "-D", "__FAST_RELAXED_MATH__=1", "-include", relaxedName});
     } else if (readValue(word, "-dump-opt-llvm=", options.llvmFile) ||
                readValue(word, "-dump-opt-asm=", options.asmFile) ||
                readValue(word, "-dump-spir-binary=", options.bitcodeFile))
@@ -114,8 +118,6 @@ bool parseBuildOptions(std::string_view text, BuildOptions &options, std::string
                         "-cl-uniform-work-group-size", "-cl-no-subgroup-ifp", "-emit-llvm", "-g"},
                        word))
       out.push_back(word);
-    if (contains({"-cl-fast-relaxed-math", "-cl-finite-math-only", "-cl-unsafe-math-optimizations"}, word))
-      precompiledHeader = false;
   }
   out.push_back("-cl-std=" + standard);
   // Many programs read the same memory with different types
@@ -124,7 +126,7 @@ bool parseBuildOptions(std::string_view text, BuildOptions &options, std::string
   out.push_back("-I" + dataFile("OCL_HEADER_FILE_DIR", "include"));
   const std::string header = dataFile("OCL_PCH_PATH", ("beignet-" + standard + ".pch").c_str());
   // Clang does not check the file (-fno-validate-pch), its options differ. Another version of Clang cannot read it
-  if (precompiledHeader && clang::getClangFullVersion() == BEIGNET_PCH_CLANG && std::filesystem::exists(header))
+  if (clang::getClangFullVersion() == BEIGNET_PCH_CLANG && std::filesystem::exists(header))
     out.insert(out.end(), {"-fno-validate-pch", "-include-pch", header, "-isysroot",
                            std::filesystem::path(header).parent_path().string()});
   else
@@ -218,7 +220,8 @@ static bool runClang(clang::FrontendAction &action, const char *source, const st
     log += "Invalid build option\n";
     return false;
   }
-  invocation->getPreprocessorOpts().addRemappedFile(sourceName, llvm::MemoryBuffer::getMemBuffer(source).release());
+  for (const auto &[name, text] : {std::pair(sourceName, source), std::pair(relaxedName, relaxedSource)})
+    invocation->getPreprocessorOpts().addRemappedFile(name, llvm::MemoryBuffer::getMemBuffer(text).release());
 
   clang::CompilerInstance compiler(invocation);
   compiler.setVerboseOutputStream(std::make_unique<llvm::raw_null_ostream>()); // "1 error generated."
