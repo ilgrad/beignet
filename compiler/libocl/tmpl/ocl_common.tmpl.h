@@ -20,6 +20,7 @@
 
 #include "ocl_types.h"
 #include "ocl_math_double.h"
+#include "ocl_math_half.h"
 
 /////////////////////////////////////////////////////////////////////////////
 // Common Functions
@@ -35,4 +36,3 @@ OVERLOADABLE float radians(float degrees);
 OVERLOADABLE float smoothstep(float e0, float e1, float x);
 
 OVERLOADABLE float sign(float x);
-

@@ -61,6 +61,7 @@ DEF(long)
 DEF(ulong)
 DEF(float)
 DEF(double)
+DEF(half)
 #undef BODY
 #undef DEFN
 #undef DEF
@@ -83,5 +84,6 @@ DEF(long);
 DEF(ulong);
 DEF(float);
 DEF(double);
+DEF(half);
 #undef DEFN
 #undef DEF

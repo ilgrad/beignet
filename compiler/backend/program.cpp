@@ -102,42 +102,6 @@ bool Program::link(const Program &other, std::string &log) {
   return true;
 }
 
-/*! Clang accepts calculations with half, but this device has no code for them */
-static bool usesHalf(const ir::Function &fn) {
-  bool result = false;
-  const auto check = [&result](ir::Type type) { result |= type == ir::TYPE_HALF; };
-  fn.foreachInstruction([&](const ir::Instruction &insn) {
-    if (insn.isMemberOf<ir::UnaryInstruction>())
-      check(ir::cast<ir::UnaryInstruction>(insn).getType());
-    else if (insn.isMemberOf<ir::BinaryInstruction>())
-      check(ir::cast<ir::BinaryInstruction>(insn).getType());
-    else if (insn.isMemberOf<ir::TernaryInstruction>())
-      check(ir::cast<ir::TernaryInstruction>(insn).getType());
-    else if (insn.isMemberOf<ir::SelectInstruction>())
-      check(ir::cast<ir::SelectInstruction>(insn).getType());
-    else if (insn.isMemberOf<ir::CompareInstruction>())
-      check(ir::cast<ir::CompareInstruction>(insn).getType());
-    else if (insn.isMemberOf<ir::LoadImmInstruction>())
-      check(ir::cast<ir::LoadImmInstruction>(insn).getType());
-    else if (insn.isMemberOf<ir::LoadInstruction>())
-      check(ir::cast<ir::LoadInstruction>(insn).getValueType());
-    else if (insn.isMemberOf<ir::StoreInstruction>())
-      check(ir::cast<ir::StoreInstruction>(insn).getValueType());
-    else if (insn.isMemberOf<ir::SubGroupInstruction>())
-      check(ir::cast<ir::SubGroupInstruction>(insn).getType());
-    else if (insn.isMemberOf<ir::SimdShuffleInstruction>())
-      check(ir::cast<ir::SimdShuffleInstruction>(insn).getType());
-    else if (insn.isMemberOf<ir::ConvertInstruction>()) {
-      check(ir::cast<ir::ConvertInstruction>(insn).getSrcType());
-      check(ir::cast<ir::ConvertInstruction>(insn).getDstType());
-    } else if (insn.isMemberOf<ir::BitCastInstruction>()) {
-      check(ir::cast<ir::BitCastInstruction>(insn).getSrcType());
-      check(ir::cast<ir::BitCastInstruction>(insn).getDstType());
-    }
-  });
-  return result;
-}
-
 bool Program::build(bool fastMath, const std::string &asmFileName, std::string &log) {
   clear();
   if (!module) return false;
@@ -170,10 +134,6 @@ bool Program::compile(bool optimize, bool structurize, bool relaxMath, const std
   variableSet = unit.getVariableSet();
   if (OCL_OUTPUT_GEN_IR) std::cout << unit;
   for (const auto &[name, function] : unit.getFunctionSet()) {
-    if (usesHalf(*function)) {
-      log += name + ": error: this device does not support calculations with half (cl_khr_fp16)\n";
-      return false;
-    }
     std::unique_ptr<Kernel> kernel = compileKernel(unit, *function, relaxMath, asmFileName);
     if (!kernel) {
       log += name + ": error: the kernel is too large for this device\n";

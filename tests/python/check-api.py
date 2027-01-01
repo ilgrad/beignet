@@ -220,7 +220,7 @@ def test_groups():
         for level, size in ("work", 64), ("sub", 16):
             g = x.reshape(-1, size); names = [a + b for a in ("reduce_", "scan_inclusive_") for b in ("add", "min", "max")]; p = build("".join(f"kernel void {f}(global const {t} *x, global {t} *y) {{ size_t i = get_global_id(0); y[i] = {level}_group_{f}(x[i]); }}\n" for f in names))
             for f in names: y = new(x.nbytes); getattr(p, f)(q, (256,), (64,), X, y); w = dict(add=np.add, min=np.minimum, max=np.maximum)[f[-3:]].accumulate(g, 1); check(f"groups: {level}_group_{f} {t}", read(y, 256, dt), (np.repeat(w[:, -1], size) if "reduce" in f else w.ravel()))
-    for name, src in dict(half="kernel void f(global half *x) { x[0] = x[1] * x[2]; }", int128="kernel void f(global ulong *x) { x[0] = ((unsigned __int128)x[1] * x[2]) >> 64; }").items():
+    for name, src in dict(int128="kernel void f(global ulong *x) { x[0] = ((unsigned __int128)x[1] * x[2]) >> 64; }").items():
         raises(f"groups: {name} is a build error", "BUILD_PROGRAM_FAILURE", lambda: cl.Program(ctx, src).build(cache_dir=False))
 
 def test_errors():

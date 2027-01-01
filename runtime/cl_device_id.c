@@ -267,12 +267,12 @@ cl_int cl_get_device_info(cl_device_id device, cl_device_info param_name, size_t
          "SPV_KHR_integer_dot_product", "SPV_KHR_linkonce_odr", "SPV_KHR_no_integer_wrap_decoration",
          "SPV_KHR_subgroup_rotate")
     LIST(CL_DEVICE_SPIRV_CAPABILITIES, cl_uint, 4 /* Addresses */, 5 /* Linkage */, 6 /* Kernel */, 7 /* Vector16 */,
-         8 /* Float16Buffer */, 10 /* Float64 */, 11 /* Int64 */, 13 /* ImageBasic */, 14 /* ImageReadWrite */,
-         17 /* Pipes */, 18 /* Groups */, 20 /* LiteralSampler */, 22 /* Int16 */, 38 /* GenericPointer */,
-         39 /* Int8 */, 43 /* Sampled1D */, 44 /* Image1D */, 46 /* SampledBuffer */, 58 /* SubgroupDispatch */,
-         65 /* GroupNonUniformShuffle */, 66 /* GroupNonUniformShuffleRelative */, 5629 /* ExpectAssumeKHR */,
-         6017 /* DotProductInput4x8Bit */, 6018 /* DotProductInput4x8BitPacked */, 6019 /* DotProduct */,
-         6025 /* BitInstructions */, 6026 /* GroupNonUniformRotateKHR */)
+         8 /* Float16Buffer */, 9 /* Float16 */, 10 /* Float64 */, 11 /* Int64 */, 13 /* ImageBasic */,
+         14 /* ImageReadWrite */, 17 /* Pipes */, 18 /* Groups */, 20 /* LiteralSampler */, 22 /* Int16 */,
+         38 /* GenericPointer */, 39 /* Int8 */, 43 /* Sampled1D */, 44 /* Image1D */, 46 /* SampledBuffer */,
+         58 /* SubgroupDispatch */, 65 /* GroupNonUniformShuffle */, 66 /* GroupNonUniformShuffleRelative */,
+         5629 /* ExpectAssumeKHR */, 6017 /* DotProductInput4x8Bit */, 6018 /* DotProductInput4x8BitPacked */,
+         6019 /* DotProduct */, 6025 /* BitInstructions */, 6026 /* GroupNonUniformRotateKHR */)
 
     /* Execution */
     VALUE(CL_DEVICE_MAX_COMPUTE_UNITS, cl_uint, gpu.max_compute_unit)
@@ -296,18 +296,18 @@ cl_int cl_get_device_info(cl_device_id device, cl_device_info param_name, size_t
     VALUE(CL_DEVICE_PREFERRED_VECTOR_WIDTH_LONG, cl_uint, 2)
     VALUE(CL_DEVICE_PREFERRED_VECTOR_WIDTH_FLOAT, cl_uint, 4)
     VALUE(CL_DEVICE_PREFERRED_VECTOR_WIDTH_DOUBLE, cl_uint, 2)
-    VALUE(CL_DEVICE_PREFERRED_VECTOR_WIDTH_HALF, cl_uint, 0)
+    VALUE(CL_DEVICE_PREFERRED_VECTOR_WIDTH_HALF, cl_uint, 8)
     VALUE(CL_DEVICE_NATIVE_VECTOR_WIDTH_CHAR, cl_uint, 8)
     VALUE(CL_DEVICE_NATIVE_VECTOR_WIDTH_SHORT, cl_uint, 8)
     VALUE(CL_DEVICE_NATIVE_VECTOR_WIDTH_INT, cl_uint, 4)
     VALUE(CL_DEVICE_NATIVE_VECTOR_WIDTH_LONG, cl_uint, 2)
     VALUE(CL_DEVICE_NATIVE_VECTOR_WIDTH_FLOAT, cl_uint, 4)
     VALUE(CL_DEVICE_NATIVE_VECTOR_WIDTH_DOUBLE, cl_uint, 2)
-    VALUE(CL_DEVICE_NATIVE_VECTOR_WIDTH_HALF, cl_uint, 0)
+    VALUE(CL_DEVICE_NATIVE_VECTOR_WIDTH_HALF, cl_uint, 8)
     VALUE(CL_DEVICE_SINGLE_FP_CONFIG, cl_device_fp_config, CL_FP_INF_NAN | CL_FP_ROUND_TO_NEAREST)
     VALUE(CL_DEVICE_DOUBLE_FP_CONFIG, cl_device_fp_config,
           CL_FP_DENORM | CL_FP_INF_NAN | CL_FP_ROUND_TO_NEAREST | CL_FP_ROUND_TO_ZERO | CL_FP_ROUND_TO_INF | CL_FP_FMA)
-    VALUE(CL_DEVICE_HALF_FP_CONFIG, cl_device_fp_config, 0)
+    VALUE(CL_DEVICE_HALF_FP_CONFIG, cl_device_fp_config, CL_FP_DENORM | CL_FP_INF_NAN | CL_FP_ROUND_TO_NEAREST)
     VALUE(CL_DEVICE_ENDIAN_LITTLE, cl_bool, CL_TRUE)
     VALUE(CL_DEVICE_INTEGER_DOT_PRODUCT_CAPABILITIES, cl_device_integer_dot_product_capabilities,
           CL_DEVICE_INTEGER_DOT_PRODUCT_INPUT_4x8BIT_PACKED | CL_DEVICE_INTEGER_DOT_PRODUCT_INPUT_4x8BIT)

@@ -79,7 +79,7 @@ rows compare the LLVM 14 version. Its image checks are fewer because a failed co
 | Vectors and compiler | Vectors of `char` and `short` were stored wrongly at such an address, `long16` crashed the compiler | The message needs a multiple of 4, one instruction can not take 128 values |
 | Vectors and compiler | On Haswell, such vectors had only their last 4 bytes, at the wrong place | Each message wrote to the first elements of the result |
 | Vectors and compiler | Partly filled vectors could lose elements | The test for an empty element looked at the wrong one |
-| Vectors and compiler | Programs with `double`, `half` or 64-bit group functions gave garbage | They were not supported. Now all but `half` work, for this type the build log says so |
+| Vectors and compiler | Programs with `double`, `half` or 64-bit group functions gave garbage | They were not supported, and nobody was told. Now they work |
 | Vectors and compiler | Members of packed structs were read from the wrong place | Their distances were computed instead of taken from LLVM |
 | Vectors and compiler | Kernels with 50 or more `volatile` arguments did not compile | Each argument went through private memory twice, with all of the values in registers at the same time |
 | Vectors and compiler | `any()` and `all()` of vectors and `dot()` of integer vectors did not compile or crashed the compiler | Clang makes `llvm.vector.reduce` out of them in our library, nothing lowered it |

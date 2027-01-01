@@ -53,7 +53,7 @@ all_itype = "char","short","int","long"
 all_utype = "uchar","ushort","uint","ulong"
 all_int_type = all_itype + all_utype
 
-all_float_type = "float", "double"
+all_float_type = "float", "double", "half"
 all_type = all_int_type + all_float_type
 
 # all vector/scalar types
@@ -65,6 +65,7 @@ for t in all_type:
 math_gentype = ["math_gentype", gen_vector_type(all_float_type)]
 math_gentypef = ["math_gentypef", gen_vector_type(["float"])]
 math_gentyped = ["math_gentyped", gen_vector_type(["double"])]
+math_gentypeh = ["math_gentypeh", gen_vector_type(["half"])]
 
 half_native_math_gentype = ["half_native_math_gentype", gen_vector_type(["float"])]
 
@@ -77,6 +78,7 @@ fast_integer_gentype = ["fast_integer_gentype", gen_vector_type(["uint", "int"])
 common_gentype = ["common_gentype", gen_vector_type(all_float_type)]
 common_gentypef = ["common_gentypef", gen_vector_type(["float"])]
 common_gentyped = ["common_gentyped", gen_vector_type(["double"])]
+common_gentypeh = ["common_gentypeh", gen_vector_type(["half"])]
 
 relational_gentype = ["relational_gentype", gen_vector_type(all_type)]
 relational_igentype = ["relational_igentype", gen_vector_type(all_itype)]
@@ -87,12 +89,12 @@ misc_gentypen = ["misc_gentypen", gen_vector_type(all_type, [2, 4, 8, 16])]
 misc_ugentypem = ["misc_ugentypem", gen_vector_type(all_utype, [2, 4, 8, 16])]
 misc_ugentypen = ["misc_ugentypen", gen_vector_type(all_utype, [2, 4, 8, 16])]
 
-all_predefined_type = math_gentype, math_gentypef, math_gentyped, half_native_math_gentype, \
+all_predefined_type = math_gentype, math_gentypef, math_gentyped, math_gentypeh, half_native_math_gentype, \
                       integer_gentype, integer_sgentype, integer_ugentype, \
-                      charn, ucharn, shortn, ushortn, intn, uintn, longn, ulongn, floatn, doublen, \
-                      fast_integer_gentype, common_gentype, common_gentypef, common_gentyped, \
+                      charn, ucharn, shortn, ushortn, intn, uintn, longn, ulongn, floatn, doublen, halfn, \
+                      fast_integer_gentype, common_gentype, common_gentypef, common_gentyped, common_gentypeh, \
                       relational_gentype, relational_igentype, relational_ugentype, \
-                      schar, suchar, sshort, sushort, sint, suint, slong, sulong, sfloat, sdouble, \
+                      schar, suchar, sshort, sushort, sint, suint, slong, sulong, sfloat, sdouble, shalf, \
                       misc_gentypem, misc_ugentypem, misc_gentypen, misc_ugentypen
 
 # type dictionary contains all the predefined type sets.
@@ -123,7 +125,7 @@ def check_type(types):
             raise TypeError("found invalid type.")
 
 # The integer type of the same size
-FLOAT_BITS = {"float": "int", "double": "long"}
+FLOAT_BITS = {"float": "int", "double": "long", "half": "short"}
 
 def match_unsigned(dtype):
     if dtype[0] in FLOAT_BITS:
@@ -344,13 +346,14 @@ isJustProto = "1" if isHeader else "0"
 sys.stdout.write(open(sys.argv[1]).read())
 specFile = open(sys.argv[2])
 
-def double_version(line, section):
-    """The same line for double if it names float, otherwise None"""
+def other_version(line, section, to):
+    """The same line for double or half if it names float, otherwise None"""
     if section not in ("math", "common", "relational") or not re.search("float|gentypef", line):
         return None
-    line = line.replace("float", "double").replace("gentypef", "gentyped").replace("uintn nancode", "ulongn nancode")
+    bits = FLOAT_BITS[to]
+    line = line.replace("float", to).replace("gentypef", "gentype" + to[0]).replace("uintn nancode", f"u{bits}n nancode")
     # The comparisons give a mask of the same size
-    return line.replace("intn is", "longn is").replace("intn signbit", "longn signbit")
+    return line.replace("intn is", f"{bits}n is").replace("intn signbit", f"{bits}n signbit")
 
 def lines(file):
     section = ""
@@ -358,9 +361,10 @@ def lines(file):
         if line.startswith("##"):
             section = line[2:].split()[0]
         yield line
-        double = double_version(line, section)
-        if double and not line.startswith("#"):
-            yield double
+        for to in "double", "half":
+            other = other_version(line, section, to)
+            if other and not line.startswith("#"):
+                yield other
 
 functionProto = builtinProto()
 for line in lines(specFile):

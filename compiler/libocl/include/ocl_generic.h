@@ -23,11 +23,11 @@ OVERLOADABLE cl_mem_fence_flags get_fence(const __generic void *p);
 OVERLOADABLE void wait_group_events(int num_events, __generic event_t *event_list);
 #endif
 
-#define VECTORS(TYPE) \
-  GENERIC_LOAD(TYPE##2, vload2, TYPE) \
-  GENERIC_LOAD(TYPE##3, vload3, TYPE) \
-  GENERIC_LOAD(TYPE##4, vload4, TYPE) \
-  GENERIC_LOAD(TYPE##8, vload8, TYPE) \
+#define VECTORS(TYPE)                   \
+  GENERIC_LOAD(TYPE##2, vload2, TYPE)   \
+  GENERIC_LOAD(TYPE##3, vload3, TYPE)   \
+  GENERIC_LOAD(TYPE##4, vload4, TYPE)   \
+  GENERIC_LOAD(TYPE##8, vload8, TYPE)   \
   GENERIC_LOAD(TYPE##16, vload16, TYPE) \
   GENERIC_STORE(TYPE##2, vstore2, TYPE) \
   GENERIC_STORE(TYPE##3, vstore3, TYPE) \
@@ -44,13 +44,14 @@ VECTORS(long)
 VECTORS(ulong)
 VECTORS(float)
 VECTORS(double)
+VECTORS(half)
 #undef VECTORS
 
 #define HALF_LOAD(N) GENERIC_LOAD(float##N, vload_half##N, half) GENERIC_LOAD(float##N, vloada_half##N, half)
 #define HALF_STORE(TYPE, N, ROUND) \
   GENERIC_STORE(TYPE##N, vstore_half##N##ROUND, half) GENERIC_STORE(TYPE##N, vstorea_half##N##ROUND, half)
 #define HALF_ROUND(TYPE, N) \
-  HALF_STORE(TYPE, N, ) \
+  HALF_STORE(TYPE, N, )     \
   HALF_STORE(TYPE, N, _rte) \
   HALF_STORE(TYPE, N, _rtz) \
   HALF_STORE(TYPE, N, _rtp) \
@@ -67,16 +68,17 @@ HALF(16)
 #undef HALF_STORE
 #undef HALF_LOAD
 
-#define MATH(TYPE, N) \
-  GENERIC_RESULT(TYPE##N, fract, TYPE##N) \
-  GENERIC_RESULT(TYPE##N, modf, TYPE##N) \
-  GENERIC_RESULT(TYPE##N, sincos, TYPE##N) \
-  GENERIC_RESULT(TYPE##N, frexp, int##N) \
+#define MATH(TYPE, N)                       \
+  GENERIC_RESULT(TYPE##N, fract, TYPE##N)   \
+  GENERIC_RESULT(TYPE##N, modf, TYPE##N)    \
+  GENERIC_RESULT(TYPE##N, sincos, TYPE##N)  \
+  GENERIC_RESULT(TYPE##N, frexp, int##N)    \
   GENERIC_RESULT(TYPE##N, lgamma_r, int##N) \
   GENERIC_RESULT2(TYPE##N, remquo, int##N)
 #define MATH_ALL(TYPE) MATH(TYPE, ) MATH(TYPE, 2) MATH(TYPE, 3) MATH(TYPE, 4) MATH(TYPE, 8) MATH(TYPE, 16)
 MATH_ALL(float)
 MATH_ALL(double)
+MATH_ALL(half)
 #undef MATH_ALL
 #undef MATH
 

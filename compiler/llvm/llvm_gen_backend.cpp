@@ -2622,18 +2622,8 @@ void GenWriter::regAllocateCallInst(CallInst &I) {
 }
 
 void GenWriter::emitRoundingCallInst(CallInst &I, ir::Opcode opcode) {
-  if (I.getType()->isHalfTy()) {
-    const ir::Register src = this->getRegister(I.getOperand(0));
-    const ir::Register srcFloat = ctx.reg(ir::FAMILY_DWORD);
-    const ir::Register dstFloat = ctx.reg(ir::FAMILY_DWORD);
-    const ir::Register dst = this->getRegister(&I);
-    ctx.F16TO32(ir::TYPE_FLOAT, ir::TYPE_U16, srcFloat, src);
-    ctx.ALU1(opcode, ir::TYPE_FLOAT, dstFloat, srcFloat);
-    ctx.F32TO16(ir::TYPE_U16, ir::TYPE_FLOAT, dst, dstFloat);
-  } else {
-    GBE_ASSERT(I.getType()->isFloatTy());
-    this->emitUnaryCallInst(I, opcode);
-  }
+  GBE_ASSERT(I.getType()->isFloatTy());
+  this->emitUnaryCallInst(I, opcode);
 }
 
 void GenWriter::emitUnaryCallInst(CallInst &I, ir::Opcode opcode, ir::Type type) {

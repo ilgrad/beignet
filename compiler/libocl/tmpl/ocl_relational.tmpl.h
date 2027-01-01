@@ -40,9 +40,16 @@ OVERLOADABLE int signbit(float x);
 
 #define DEF1(NAME) OVERLOADABLE int NAME(double x);
 #define DEF2(NAME) OVERLOADABLE int NAME(double x, double y);
-DEF2(isequal) DEF2(isnotequal) DEF2(isgreater) DEF2(isgreaterequal) DEF2(isless) DEF2(islessequal)
-DEF2(islessgreater) DEF2(isordered) DEF2(isunordered)
-DEF1(isfinite) DEF1(isinf) DEF1(isnan) DEF1(isnormal) DEF1(signbit)
+DEF2(isequal)
+DEF2(isnotequal) DEF2(isgreater) DEF2(isgreaterequal) DEF2(isless) DEF2(islessequal) DEF2(islessgreater) DEF2(isordered)
+    DEF2(isunordered) DEF1(isfinite) DEF1(isinf) DEF1(isnan) DEF1(isnormal) DEF1(signbit)
+#undef DEF1
+#undef DEF2
+#define DEF1(NAME) OVERLOADABLE int NAME(half x);
+#define DEF2(NAME) OVERLOADABLE int NAME(half x, half y);
+        DEF2(isequal) DEF2(isnotequal) DEF2(isgreater) DEF2(isgreaterequal) DEF2(isless) DEF2(islessequal)
+            DEF2(islessgreater) DEF2(isordered) DEF2(isunordered) DEF1(isfinite) DEF1(isinf) DEF1(isnan) DEF1(isnormal)
+                DEF1(signbit)
 #undef DEF1
 #undef DEF2
 
@@ -53,11 +60,15 @@ DEF1(isfinite) DEF1(isinf) DEF1(isnan) DEF1(isnormal) DEF1(signbit)
 #define DEC4(type) OVERLOADABLE int any(type a);
 #define DEC8(type) OVERLOADABLE int any(type a);
 #define DEC16(type) OVERLOADABLE int any(type a);
-DEC1(char);
+                    DEC1(char);
 DEC1(short);
 DEC1(int);
 DEC1(long);
-#define DEC(n) DEC##n(char##n); DEC##n(short##n); DEC##n(int##n); DEC##n(long##n);
+#define DEC(n)      \
+  DEC##n(char##n);  \
+  DEC##n(short##n); \
+  DEC##n(int##n);   \
+  DEC##n(long##n);
 DEC(2);
 DEC(3);
 DEC(4);
@@ -97,14 +108,14 @@ DEC(16)
 #undef DEC16
 
 #define DEF(type) OVERLOADABLE type bitselect(type a, type b, type c);
-DEF(char) DEF(uchar) DEF(short) DEF(ushort) DEF(int) DEF(uint)
-DEF(long) DEF(ulong)
+DEF(char)
+DEF(uchar) DEF(short) DEF(ushort) DEF(int) DEF(uint) DEF(long) DEF(ulong)
 #undef DEF
-OVERLOADABLE float bitselect(float a, float b, float c);
+    OVERLOADABLE float bitselect(float a, float b, float c);
 OVERLOADABLE double bitselect(double a, double b, double c);
+OVERLOADABLE half bitselect(half a, half b, half c);
 
-#define DEF(TYPE1, TYPE2) \
-OVERLOADABLE TYPE1 select(TYPE1 src0, TYPE1 src1, TYPE2 cond);
+#define DEF(TYPE1, TYPE2) OVERLOADABLE TYPE1 select(TYPE1 src0, TYPE1 src1, TYPE2 cond);
 DEF(char, char)
 DEF(char, uchar)
 DEF(uchar, char)
@@ -125,4 +136,6 @@ DEF(float, int)
 DEF(float, uint)
 DEF(double, long)
 DEF(double, ulong)
+DEF(half, short)
+DEF(half, ushort)
 #undef DEF

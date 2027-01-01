@@ -321,6 +321,7 @@ bool llvmToGen(ir::Unit &unit, Module &module, bool optimize, bool strictMath, s
   passes.legacy({createPrintfParserPass(unit),
                  createExpandConstantExprPass(),  // expand ConstantExpr
                  createLowerUnaryOpsPass(),       // fneg/freeze -> forms the backend knows
+                 createLowerHalfPass(),           // half -> float
                  createSplitVectorCastsPass(),    // no vectors of integers over 64 bits
                  createScalarizePass(),           // Expand all vector ops
                  createExpandLargeIntegersPass(), // legalize large integer operation
@@ -340,6 +341,7 @@ bool llvmToGen(ir::Unit &unit, Module &module, bool optimize, bool strictMath, s
   for (Function &function : mod) joinChoices(function);
   passes.legacy({createExpandConstantExprPass(), // early-cse folds addresses of constants
                  createLowerUnaryOpsPass(),      // fneg/freeze -> forms the backend knows
+                 createLowerHalfPass(),          // instcombine makes operations with half again
                  createSplitVectorCastsPass(),
                  createScalarizePass(), // Expand all vector ops
                  createLowerDoubleCastsPass(), createNarrowInt64MulPass()});

@@ -5,7 +5,7 @@
 import sys
 
 BITS = {"long": 64, "ulong": 64, "int": 32, "uint": 32, "short": 16, "ushort": 16, "char": 8, "uchar": 8}
-FLOATS = ("float", "double")
+FLOATS = ("half", "float", "double")
 TYPES = [*BITS, *FLOATS]
 ROUND = {"_rte": "__gen_ocl_rnde", "_rtz": "__gen_ocl_rndz", "_rtp": "__gen_ocl_rndu", "_rtn": "__gen_ocl_rndd"}
 
@@ -45,6 +45,8 @@ def saturate(to, source):
 
 def scalar(to, source, mode):
     """The code of convert_TO MODE (SOURCE x)"""
+    if source == "half":
+        return f"return {f'({to})x' if to in FLOATS else f'convert_{to}{mode}((float)x)'};"
     if mode == "_sat":
         return saturate(to, source)
     saturated = mode.startswith("_sat")
@@ -52,6 +54,9 @@ def scalar(to, source, mode):
     function = f"convert_{to}_sat" if saturated else f"({to})"
     if rounding and source in FLOATS and to not in FLOATS:
         return f"return {function}({ROUND[rounding]}{'_f64' if source == 'double' else ''}(x));"
+    if to == "half" and mode in ("_rtz", "_rtp", "_rtn"):
+        # Integers that a float cannot hold are too large for half in any case
+        return f"return __convert_half{mode}({'' if source in FLOATS else '(float)'}x);"
     # Not every number fits into the mantissa
     inexact = to == "float" and (source == "double" or BITS.get(source, 0) >= 32) or to == "double" and BITS.get(source) == 64
     if rounding in ("_rtz", "_rtp", "_rtn") and inexact:
@@ -74,10 +79,10 @@ for mode in ["", "_sat", *ROUND, *("_sat" + rounding for rounding in ROUND)]:
                 prototype = f"OVERLOADABLE {to}{size} convert_{to}{size}{mode}({source}{size} x)"
                 if header:
                     code = None
-                elif not size:
-                    code = scalar(to, source, mode)
                 elif to == source:
                     code = "return x;"
+                elif not size:
+                    code = scalar(to, source, mode)
                 else:
                     parts = ", ".join(f"convert_{to}{mode}(x.s{i:X})" for i in range(size))
                     code = f"return ({to}{size})({parts});"

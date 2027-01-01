@@ -93,6 +93,7 @@ DEF(float)
 DEF(long)
 DEF(ulong)
 DEF(double)
+DEF(half)
 #undef DEF
 #undef DEFMASK
 #undef DEC2
@@ -208,6 +209,7 @@ DEF(float)
 DEF(long)
 DEF(ulong)
 DEF(double)
+DEF(half)
 #undef DEF
 #undef DEFMASK
 #undef DEC2

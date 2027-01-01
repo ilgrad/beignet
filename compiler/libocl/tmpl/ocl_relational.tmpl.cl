@@ -98,6 +98,18 @@ OVERLOADABLE int isinf(double x) { return as_ulong(x) << 1 == 0xffe0000000000000
 OVERLOADABLE int isnormal(double x) { return EXPONENT(x) - 1 < 0x7fe; }
 #undef EXPONENT
 
+#define DEF(NAME) OVERLOADABLE int NAME(half x, half y) { return NAME((float)x, (float)y); }
+DEF(isequal) DEF(isnotequal) DEF(isgreater) DEF(isgreaterequal) DEF(isless) DEF(islessequal)
+DEF(islessgreater) DEF(isordered) DEF(isunordered)
+#undef DEF
+#define MAGNITUDE(x) ((uint)as_ushort(x) & 0x7fff)
+OVERLOADABLE int isfinite(half x) { return MAGNITUDE(x) < 0x7c00; }
+OVERLOADABLE int isinf(half x) { return MAGNITUDE(x) == 0x7c00; }
+OVERLOADABLE int isnan(half x) { return MAGNITUDE(x) > 0x7c00; }
+OVERLOADABLE int isnormal(half x) { return MAGNITUDE(x) - 0x400 < 0x7800; }
+OVERLOADABLE int signbit(half x) { return as_ushort(x) >> 15; }
+#undef MAGNITUDE
+
 // any
 #define DEC1(type) OVERLOADABLE int any(type a) { return a<0; }
 #define DEC2(type) OVERLOADABLE int any(type a) { return a.s0<0 || a.s1<0; }
@@ -158,6 +170,9 @@ OVERLOADABLE float bitselect(float a, float b, float c) {
 OVERLOADABLE double bitselect(double a, double b, double c) {
   return as_double(bitselect(as_long(a), as_long(b), as_long(c)));
 }
+OVERLOADABLE half bitselect(half a, half b, half c) {
+  return as_half(bitselect(as_short(a), as_short(b), as_short(c)));
+}
 
 // select
 #define DEF(TYPE1, TYPE2) \
@@ -184,4 +199,6 @@ DEF(float, int)
 DEF(float, uint)
 DEF(double, long)
 DEF(double, ulong)
+DEF(half, short)
+DEF(half, ushort)
 #undef DEF

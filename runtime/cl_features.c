@@ -33,6 +33,7 @@ static const cl_name_version extensions[] = {
     {V(1, 0, 0), "cl_khr_expect_assume"},
     {V(1, 0, 0), "cl_khr_extended_bit_ops"},
     {V(1, 0, 0), "cl_khr_extended_versioning"},
+    {V(1, 0, 0), "cl_khr_fp16"},
     {V(1, 0, 0), "cl_khr_fp64"},
     {V(1, 0, 0), "cl_khr_global_int32_base_atomics"},
     {V(1, 0, 0), "cl_khr_global_int32_extended_atomics"},

@@ -58,6 +58,7 @@ BROADCAST(long)
 BROADCAST(ulong)
 BROADCAST(float)
 BROADCAST(double)
+BROADCAST(half)
 #undef BROADCAST
 
 /* combine_ puts the results of the first count threads together. Every lane reads another one */
@@ -105,6 +106,15 @@ GROUP_OP(double, min, fmin, as_double(0x7ff0000000000000UL))
 GROUP_OP(double, max, fmax, as_double(0xfff0000000000000UL))
 #undef SUM
 #undef GROUP_OP
+
+#define DEF(NAME) \
+  OVERLOADABLE half NAME(half x) { return (half)NAME((float)x); }
+#define OP_HALF(OP) DEF(work_group_reduce_##OP) DEF(work_group_scan_inclusive_##OP) DEF(work_group_scan_exclusive_##OP)
+OP_HALF(add)
+OP_HALF(min)
+OP_HALF(max)
+#undef OP_HALF
+#undef DEF
 
 int work_group_all(int predicate) { return combine_min(sub_group_all(predicate), get_num_sub_groups()); }
 int work_group_any(int predicate) { return combine_max(sub_group_any(predicate), get_num_sub_groups()); }

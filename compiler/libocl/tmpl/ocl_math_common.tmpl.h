@@ -20,6 +20,7 @@
 
 #include "ocl_types.h"
 #include "ocl_math_double.h"
+#include "ocl_math_half.h"
 
 OVERLOADABLE float cospi(float x);
 OVERLOADABLE float cosh(float x);
@@ -43,7 +44,7 @@ OVERLOADABLE float rint(float x);
 OVERLOADABLE float copysign(float x, float y);
 OVERLOADABLE float erf(float x);
 OVERLOADABLE float erfc(float x);
-OVERLOADABLE float fmod (float x, float y);
+OVERLOADABLE float fmod(float x, float y);
 OVERLOADABLE float remainder(float x, float p);
 OVERLOADABLE float ldexp(float x, int n);
 OVERLOADABLE float powr(float x, float y);
@@ -116,4 +117,3 @@ OVERLOADABLE float half_rsqrt(float x);
 OVERLOADABLE float half_sin(float x);
 OVERLOADABLE float half_sqrt(float x);
 OVERLOADABLE float half_tan(float x);
-

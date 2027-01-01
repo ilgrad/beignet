@@ -94,8 +94,9 @@ graphics unit share the same memory. All numbers: [docs/performance.md](docs/per
 - OpenCL 3.1 without the optional shared virtual memory and queues on the device. A program is OpenCL C 1.2
   unless it is built with `-cl-std=CL3.0` or `CL3.1`. The [conformance tests](https://github.com/KhronosGroup/OpenCL-CTS)
   of Khronos are used to find errors, but the driver is not certified.
-- `double` (`cl_khr_fp64`) is correctly rounded, 4 to 5 times slower than `float`. Calculations with `half` are not
-  possible.
+- `double` (`cl_khr_fp64`) is correctly rounded, 4 to 5 times slower than `float`.
+- `half` (`cl_khr_fp16`) is correctly rounded too. The hardware calculates with `float` and rounds after every operation,
+  so `half` saves memory, not time.
 - Write `0.5f`, not `0.5`: without the `f` it is a `double`, as in C, and so is everything calculated with it. If you can
   not change a program, build it with `-cl-single-precision-constant`. That also helps if a call like `max(x, 0.0)`
   is "ambiguous".

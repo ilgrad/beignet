@@ -18,6 +18,7 @@
 #include "ocl_as.h"
 #include "ocl_convert.h"
 #include "ocl_float.h"
+#include "ocl_half.h"
 #include "ocl_integer.h"
 
 CONST float __gen_ocl_rndz(float x) __asm("llvm.trunc" ".f32");
@@ -74,3 +75,11 @@ OVERLOADABLE float __convert_float_rtz(double x) {
   const float f = x;
   return __builtin_fabs((double)f) > __builtin_fabs(x) ? as_float(as_uint(f) - 1) : f;
 }
+
+#define DEF(ROUND) \
+  OVERLOADABLE half __convert_half_##ROUND(float x) { return as_half(half_##ROUND(x)); } \
+  OVERLOADABLE half __convert_half_##ROUND(double x) { return as_half(half_##ROUND(x)); }
+DEF(rtz)
+DEF(rtp)
+DEF(rtn)
+#undef DEF

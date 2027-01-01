@@ -36,26 +36,26 @@ OVERLOADABLE int sub_group_any(int predicate);
 OVERLOADABLE int sub_group_all(int predicate);
 OVERLOADABLE void sub_group_barrier(cl_mem_fence_flags flags);
 
-#define DEC_OP(TYPE, NAME) \
-  OVERLOADABLE TYPE sub_group_reduce_##NAME(TYPE x); \
+#define DEC_OP(TYPE, NAME)                                   \
+  OVERLOADABLE TYPE sub_group_reduce_##NAME(TYPE x);         \
   OVERLOADABLE TYPE sub_group_scan_inclusive_##NAME(TYPE x); \
   OVERLOADABLE TYPE sub_group_scan_exclusive_##NAME(TYPE x);
 #define DEC_VECTOR(TYPE, N) OVERLOADABLE TYPE##N sub_group_broadcast(TYPE##N x, uint local_id);
-#define DEC(TYPE) \
-  DEC_OP(TYPE, add) \
-  DEC_OP(TYPE, min) \
-  DEC_OP(TYPE, max) \
+#define DEC(TYPE)                                               \
+  DEC_OP(TYPE, add)                                             \
+  DEC_OP(TYPE, min)                                             \
+  DEC_OP(TYPE, max)                                             \
   OVERLOADABLE TYPE sub_group_broadcast(TYPE x, uint local_id); \
-  DEC_VECTOR(TYPE, 2) \
-  DEC_VECTOR(TYPE, 3) \
-  DEC_VECTOR(TYPE, 4) \
-  DEC_VECTOR(TYPE, 8) \
-  DEC_VECTOR(TYPE, 16) \
-  OVERLOADABLE TYPE sub_group_shuffle(TYPE x, uint index); \
-  OVERLOADABLE TYPE sub_group_shuffle_xor(TYPE x, uint mask); \
-  OVERLOADABLE TYPE sub_group_shuffle_up(TYPE x, uint delta); \
+  DEC_VECTOR(TYPE, 2)                                           \
+  DEC_VECTOR(TYPE, 3)                                           \
+  DEC_VECTOR(TYPE, 4)                                           \
+  DEC_VECTOR(TYPE, 8)                                           \
+  DEC_VECTOR(TYPE, 16)                                          \
+  OVERLOADABLE TYPE sub_group_shuffle(TYPE x, uint index);      \
+  OVERLOADABLE TYPE sub_group_shuffle_xor(TYPE x, uint mask);   \
+  OVERLOADABLE TYPE sub_group_shuffle_up(TYPE x, uint delta);   \
   OVERLOADABLE TYPE sub_group_shuffle_down(TYPE x, uint delta); \
-  OVERLOADABLE TYPE sub_group_rotate(TYPE x, int delta); \
+  OVERLOADABLE TYPE sub_group_rotate(TYPE x, int delta);        \
   OVERLOADABLE TYPE sub_group_clustered_rotate(TYPE x, int delta, uint clustersize);
 DEC(char)
 DEC(uchar)
@@ -67,18 +67,19 @@ DEC(long)
 DEC(ulong)
 DEC(float)
 DEC(double)
+DEC(half)
 #undef DEC
 #undef DEC_VECTOR
 #undef DEC_OP
 
-#define DEC_OP(TYPE, NAME) \
-  OVERLOADABLE TYPE intel_sub_group_reduce_##NAME(TYPE x); \
+#define DEC_OP(TYPE, NAME)                                         \
+  OVERLOADABLE TYPE intel_sub_group_reduce_##NAME(TYPE x);         \
   OVERLOADABLE TYPE intel_sub_group_scan_inclusive_##NAME(TYPE x); \
   OVERLOADABLE TYPE intel_sub_group_scan_exclusive_##NAME(TYPE x);
-#define DEC(TYPE) \
+#define DEC(TYPE)                                                     \
   OVERLOADABLE TYPE intel_sub_group_broadcast(TYPE x, uint local_id); \
-  DEC_OP(TYPE, add) \
-  DEC_OP(TYPE, min) \
+  DEC_OP(TYPE, add)                                                   \
+  DEC_OP(TYPE, min)                                                   \
   DEC_OP(TYPE, max)
 DEC(short)
 DEC(ushort)
@@ -110,24 +111,24 @@ OVERLOADABLE short intel_sub_group_shuffle_xor(short x, uint c);
 OVERLOADABLE ushort intel_sub_group_shuffle_xor(ushort x, uint c);
 
 /* Blocks of a buffer or an image. Programs pass images to write with and without "write_only" */
-#define BLOCK_MEM(TYPE, SUFFIX, N) \
+#define BLOCK_MEM(TYPE, SUFFIX, N)                                                  \
   OVERLOADABLE TYPE##N intel_sub_group_block_read##SUFFIX##N(const global TYPE *p); \
   OVERLOADABLE void intel_sub_group_block_write##SUFFIX##N(global TYPE *p, TYPE##N data);
-#define BLOCK_IMAGE_ROW(TYPE, SUFFIX, N) \
-  OVERLOADABLE TYPE##N intel_sub_group_block_read##SUFFIX##N(image2d_t image, int2 byte_coord); \
+#define BLOCK_IMAGE_ROW(TYPE, SUFFIX, N)                                                                              \
+  OVERLOADABLE TYPE##N intel_sub_group_block_read##SUFFIX##N(image2d_t image, int2 byte_coord);                       \
   OVERLOADABLE void intel_sub_group_block_write##SUFFIX##N(read_only image2d_t image, int2 byte_coord, TYPE##N data); \
   OVERLOADABLE void intel_sub_group_block_write##SUFFIX##N(write_only image2d_t image, int2 byte_coord, TYPE##N data);
-#define BLOCK_IMAGE(TYPE, SUFFIX, N) \
+#define BLOCK_IMAGE(TYPE, SUFFIX, N)                                                                            \
   OVERLOADABLE TYPE##N intel_sub_group_media_block_read##SUFFIX##N(int2 src_byte_offset, int width, int height, \
-                                                                   read_only image2d_t image); \
-  OVERLOADABLE void intel_sub_group_media_block_write##SUFFIX##N(int2 src_byte_offset, int width, int height, \
-                                                                 TYPE##N texels, read_only image2d_t image); \
-  OVERLOADABLE void intel_sub_group_media_block_write##SUFFIX##N(int2 src_byte_offset, int width, int height, \
+                                                                   read_only image2d_t image);                  \
+  OVERLOADABLE void intel_sub_group_media_block_write##SUFFIX##N(int2 src_byte_offset, int width, int height,   \
+                                                                 TYPE##N texels, read_only image2d_t image);    \
+  OVERLOADABLE void intel_sub_group_media_block_write##SUFFIX##N(int2 src_byte_offset, int width, int height,   \
                                                                  TYPE##N texels, write_only image2d_t image);
 #define BLOCK_SIZES(BLOCK, ...) \
-  BLOCK(__VA_ARGS__, ) \
-  BLOCK(__VA_ARGS__, 2) \
-  BLOCK(__VA_ARGS__, 4) \
+  BLOCK(__VA_ARGS__, )          \
+  BLOCK(__VA_ARGS__, 2)         \
+  BLOCK(__VA_ARGS__, 4)         \
   BLOCK(__VA_ARGS__, 8)
 
 BLOCK_SIZES(BLOCK_MEM, uint, )

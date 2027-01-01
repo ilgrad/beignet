@@ -1,6 +1,6 @@
 # What the device has, for clang. runtime/cl_features.c tells it to the programs
 set(extensions
-  cl_khr_fp64 cl_khr_3d_image_writes cl_khr_byte_addressable_store cl_khr_depth_images
+  cl_khr_fp16 cl_khr_fp64 cl_khr_3d_image_writes cl_khr_byte_addressable_store cl_khr_depth_images
   cl_khr_global_int32_base_atomics cl_khr_global_int32_extended_atomics cl_khr_local_int32_base_atomics
   cl_khr_local_int32_extended_atomics cl_khr_extended_bit_ops cl_khr_integer_dot_product cl_khr_subgroups cl_khr_subgroup_extended_types
   cl_khr_subgroup_rotate cl_khr_subgroup_shuffle cl_khr_subgroup_shuffle_relative
@@ -65,6 +65,7 @@ add_library(beignet_llvm OBJECT
   llvm/llvm_gen_backend.cpp
   llvm/llvm_generic.cpp
   llvm/llvm_double.cpp
+  llvm/llvm_half.cpp
   llvm/llvm_int64_div.cpp
   llvm/llvm_intrinsic_lowering.cpp
   llvm/llvm_lane_order.cpp

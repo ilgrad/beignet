@@ -39,6 +39,7 @@ DEC(long)
 DEC(ulong)
 DEC(float)
 DEC(double)
+DEC(half)
 #undef DEC
 #undef DEC_OP
 

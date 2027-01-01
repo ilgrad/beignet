@@ -120,6 +120,8 @@ llvm::FunctionPass *createLowerUnaryOpsPass();
 llvm::FunctionPass *createLowerInt64DivPass();
 /*! Conversions of double that take more than one instruction */
 llvm::FunctionPass *createLowerDoubleCastsPass();
+/*! Calculate with float instead of half */
+llvm::FunctionPass *createLowerHalfPass();
 /*! Calls library functions for the operations with double that the hardware does not have */
 void callDoubleLibrary(llvm::Function &F);
 

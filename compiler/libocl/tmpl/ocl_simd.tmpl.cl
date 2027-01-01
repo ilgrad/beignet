@@ -83,6 +83,7 @@ SHUFFLE_64(long)
 SHUFFLE_64(ulong)
 SHUFFLE_64(double)
 #undef SHUFFLE_64
+OVERLOADABLE half sub_group_shuffle(half x, uint index) { return as_half(sub_group_shuffle(as_ushort(x), index)); }
 
 #define SHUFFLES(TYPE) \
   OVERLOADABLE TYPE sub_group_shuffle_xor(TYPE x, uint mask) { \
@@ -112,6 +113,7 @@ SHUFFLES(long)
 SHUFFLES(ulong)
 SHUFFLES(float)
 SHUFFLES(double)
+SHUFFLES(half)
 #undef SHUFFLES
 
 /* The value of one work-item for all of them */
@@ -134,6 +136,9 @@ BROADCAST_64(long)
 BROADCAST_64(ulong)
 BROADCAST_64(double)
 #undef BROADCAST_64
+OVERLOADABLE half sub_group_broadcast(half x, uint local_id) {
+  return as_half(sub_group_broadcast(as_ushort(x), local_id));
+}
 
 #define BROADCAST_VECTORS(TYPE) \
   OVERLOADABLE TYPE##2 sub_group_broadcast(TYPE##2 x, uint local_id) { \
@@ -161,6 +166,7 @@ BROADCAST_VECTORS(long)
 BROADCAST_VECTORS(ulong)
 BROADCAST_VECTORS(float)
 BROADCAST_VECTORS(double)
+BROADCAST_VECTORS(half)
 #undef BROADCAST_VECTORS
 
 /* The hardware can add and compare across the work-items with 16 and 32 bits */
@@ -202,6 +208,15 @@ NATIVE(float, true)
 SMALL(char, int, CHAR_MIN, CHAR_MAX)
 SMALL(uchar, uint, 0, UCHAR_MAX)
 #undef SMALL
+
+#define OP_HALF(RANGE, OP) \
+  OVERLOADABLE half sub_group_##RANGE##_##OP(half x) { return (half)sub_group_##RANGE##_##OP((float)x); }
+#define OPS_HALF(OP) OP_HALF(reduce, OP) OP_HALF(scan_inclusive, OP) OP_HALF(scan_exclusive, OP)
+OPS_HALF(add)
+OPS_HALF(min)
+OPS_HALF(max)
+#undef OPS_HALF
+#undef OP_HALF
 
 /* A sum of 64 bits is the sum of the sums of three parts, which have 16, 16 and 32 bits */
 #define SUM_64(TYPE, RANGE) \

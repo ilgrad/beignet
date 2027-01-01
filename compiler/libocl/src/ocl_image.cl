@@ -768,3 +768,34 @@ DECL_IMAGE_1DArray(0, float4, f)
 DECL_IMAGE_INFO(read_only)
 DECL_IMAGE_INFO(write_only)
 FOR_READ_WRITE(DECL_IMAGE_INFO(read_write))
+
+// half: the same with the functions for float
+#define DECL_READ_HALF(image_type, coord_type) \
+  OVERLOADABLE half4 read_imageh(image_type image, coord_type coord) { \
+    return convert_half4(read_imagef(image, coord)); \
+  }
+#define DECL_WRITE_HALF(image_type, coord_type) \
+  OVERLOADABLE void write_imageh(image_type image, coord_type coord, half4 color) { \
+    write_imagef(image, coord, convert_float4(color)); \
+  }
+#define DECL_SAMPLE_HALF(image_type, coord_type) \
+  OVERLOADABLE half4 read_imageh(image_type image, const sampler_t sampler, coord_type coord) { \
+    return convert_half4(read_imagef(image, sampler, coord)); \
+  }
+#define DECL_PIXEL_HALF(image_type, n) \
+  DECL_READ_HALF(read_only image_type, int##n) \
+  DECL_WRITE_HALF(write_only image_type, int##n) \
+  FOR_READ_WRITE(DECL_READ_HALF(read_write image_type, int##n)) \
+  FOR_READ_WRITE(DECL_WRITE_HALF(read_write image_type, int##n))
+#define DECL_IMAGE_HALF(image_type, n) \
+  DECL_PIXEL_HALF(image_type, n) \
+  DECL_SAMPLE_HALF(read_only image_type, int##n) \
+  DECL_SAMPLE_HALF(read_only image_type, float##n)
+DECL_PIXEL_HALF(image1d_buffer_t, )
+DECL_IMAGE_HALF(image1d_t, )
+DECL_IMAGE_HALF(image1d_array_t, 2)
+DECL_IMAGE_HALF(image2d_t, 2)
+DECL_IMAGE_HALF(image2d_array_t, 3)
+DECL_IMAGE_HALF(image2d_array_t, 4)
+DECL_IMAGE_HALF(image3d_t, 3)
+DECL_IMAGE_HALF(image3d_t, 4)
