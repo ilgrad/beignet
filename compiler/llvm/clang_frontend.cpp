@@ -202,6 +202,8 @@ static std::vector<std::string> clangArguments(const std::string &headerDir, con
                               "-fno-builtin",
                               "-cl-kernel-arg-info",
                               "-ffp-contract=on",
+                              // Older versions of clang only warned, and programs such as ffmpeg rely on it
+                              "-Wno-error=incompatible-pointer-types",
                               // The hardware takes subnormal floats for 0
                               "-fdenormal-fp-math-f32=preserve-sign,preserve-sign",
                               "-DGEN7_SAMPLER_CLAMP_BORDER_WORKAROUND",

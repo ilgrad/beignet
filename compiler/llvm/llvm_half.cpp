@@ -48,7 +48,7 @@ public:
       if (auto *phi = dyn_cast<PHINode>(I)) {
         PHINode *bits = B.CreatePHI(integers(I->getType()), phi->getNumIncomingValues());
         phis.push_back({phi, bits});
-        B.SetInsertPoint(I->getParent(), I->getParent()->getFirstInsertionPt());
+        B.SetInsertPoint(I->getParent()->getFirstInsertionPt());
         I->replaceAllUsesWith(B.CreateBitCast(bits, I->getType()));
         continue;
       }

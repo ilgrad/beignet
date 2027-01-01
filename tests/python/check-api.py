@@ -145,6 +145,7 @@ def test_programs():
     k = p.f; check("programs: number of arguments", k.num_args, 2); u = cl.Program(ctx, "kernel void f() {}")
     for what in "NUM_KERNELS", "KERNEL_NAMES": raises("programs: kernels before the build", "INVALID_PROGRAM_EXECUTABLE", lambda: u._get_prg().get_info(getattr(cl.program_info, what)))
     build("#ifndef cl_khr_subgroups\n#error\n#endif\nkernel void f(global int *o) { o[0] = 1; }").f(q, (1,), None, o); check("programs: extensions have macros", read(o, 1, "i4"), [1])
+    build("kernel void f(global uint *o) { uint4 v = (uint4)(1, 2, 3, 4); uint *p = &v; o[0] = p[2]; }").f(q, (1,), None, o); check("programs: a pointer to a vector as one to its elements", read(o, 1, "u4"), [3])
     for opt, want in ("", [0, 0]), ("-cl-fast-relaxed-math", [1, 1]):
         p = cl.Program(ctx, "#ifndef __FAST_RELAXED_MATH__\n#define __FAST_RELAXED_MATH__ 0\n#endif\nkernel void f(global int *o) { o[0] = __FAST_RELAXED_MATH__; o[1] = __FINITE_MATH_ONLY__; }").build(opt, cache_dir=False)
         p.f(q, (1,), None, o); check(f"programs: macros of relaxed math, '{opt}'", read(o, 2, "i4"), want); check(f"programs: no messages, '{opt}'", p.get_build_info(dev, cl.program_build_info.LOG), "")
