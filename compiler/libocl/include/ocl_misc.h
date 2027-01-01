@@ -24,36 +24,28 @@
 #include "ocl_printf.h"
 #include "ocl_as.h"
 
-#define DEC2(TYPE, XTYPE, MASKTYPE) OVERLOADABLE TYPE##2 shuffle(XTYPE x, MASKTYPE##2 mask);
+#define DEC2(TYPE, XTYPE, MASKTYPE) \
+  OVERLOADABLE TYPE##2 shuffle(XTYPE x, MASKTYPE##2 mask);
 
-#define DEC4(TYPE, XTYPE, MASKTYPE) OVERLOADABLE TYPE##4 shuffle(XTYPE x, MASKTYPE##4 mask);
+#define DEC4(TYPE, XTYPE, MASKTYPE) \
+  OVERLOADABLE TYPE##4 shuffle(XTYPE x, MASKTYPE##4 mask);
 
-#define DEC8(TYPE, XTYPE, MASKTYPE) OVERLOADABLE TYPE##8 shuffle(XTYPE x, MASKTYPE##8 mask);
+#define DEC8(TYPE, XTYPE, MASKTYPE) \
+  OVERLOADABLE TYPE##8 shuffle(XTYPE x, MASKTYPE##8 mask);
 
-#define DEC16(TYPE, XTYPE, MASKTYPE) OVERLOADABLE TYPE##16 shuffle(XTYPE x, MASKTYPE##16 mask);
+#define DEC16(TYPE, XTYPE, MASKTYPE) \
+  OVERLOADABLE TYPE##16 shuffle(XTYPE x, MASKTYPE##16 mask);
 
-#define DEFMASK(TYPE, MASKTYPE)   \
-  DEC2(TYPE, TYPE##2, MASKTYPE);  \
-  DEC2(TYPE, TYPE##4, MASKTYPE);  \
-  DEC2(TYPE, TYPE##8, MASKTYPE);  \
-  DEC2(TYPE, TYPE##16, MASKTYPE)  \
-  DEC4(TYPE, TYPE##2, MASKTYPE);  \
-  DEC4(TYPE, TYPE##4, MASKTYPE);  \
-  DEC4(TYPE, TYPE##8, MASKTYPE);  \
-  DEC4(TYPE, TYPE##16, MASKTYPE)  \
-  DEC8(TYPE, TYPE##2, MASKTYPE);  \
-  DEC8(TYPE, TYPE##4, MASKTYPE);  \
-  DEC8(TYPE, TYPE##8, MASKTYPE);  \
-  DEC8(TYPE, TYPE##16, MASKTYPE)  \
-  DEC16(TYPE, TYPE##2, MASKTYPE); \
-  DEC16(TYPE, TYPE##4, MASKTYPE); \
-  DEC16(TYPE, TYPE##8, MASKTYPE); \
-  DEC16(TYPE, TYPE##16, MASKTYPE)
+#define DEFMASK(TYPE, MASKTYPE) \
+  DEC2(TYPE, TYPE##2, MASKTYPE); DEC2(TYPE, TYPE##4, MASKTYPE); DEC2(TYPE, TYPE##8, MASKTYPE); DEC2(TYPE, TYPE##16, MASKTYPE) \
+  DEC4(TYPE, TYPE##2, MASKTYPE); DEC4(TYPE, TYPE##4, MASKTYPE); DEC4(TYPE, TYPE##8, MASKTYPE); DEC4(TYPE, TYPE##16, MASKTYPE) \
+  DEC8(TYPE, TYPE##2, MASKTYPE); DEC8(TYPE, TYPE##4, MASKTYPE); DEC8(TYPE, TYPE##8, MASKTYPE); DEC8(TYPE, TYPE##16, MASKTYPE) \
+  DEC16(TYPE, TYPE##2, MASKTYPE); DEC16(TYPE, TYPE##4, MASKTYPE); DEC16(TYPE, TYPE##8, MASKTYPE); DEC16(TYPE, TYPE##16, MASKTYPE)
 
-#define DEF(TYPE)       \
-  DEFMASK(TYPE, uchar)  \
+#define DEF(TYPE) \
+  DEFMASK(TYPE, uchar) \
   DEFMASK(TYPE, ushort) \
-  DEFMASK(TYPE, uint)   \
+  DEFMASK(TYPE, uint) \
   DEFMASK(TYPE, ulong)
 
 DEF(char)
@@ -74,45 +66,52 @@ DEF(half)
 #undef DEC8
 #undef DEC16
 
-#define DEC2(TYPE, ARGTYPE, TEMPTYPE, MASKTYPE) OVERLOADABLE TYPE##2 shuffle2(ARGTYPE x, ARGTYPE y, MASKTYPE##2 mask);
+#define DEC2(TYPE, ARGTYPE, TEMPTYPE, MASKTYPE) \
+  OVERLOADABLE TYPE##2 shuffle2(ARGTYPE x, ARGTYPE y, MASKTYPE##2 mask);
 
-#define DEC2X(TYPE, MASKTYPE) OVERLOADABLE TYPE##2 shuffle2(TYPE##16 x, TYPE##16 y, MASKTYPE##2 mask);
+#define DEC2X(TYPE, MASKTYPE) \
+  OVERLOADABLE TYPE##2 shuffle2(TYPE##16 x, TYPE##16 y, MASKTYPE##2 mask);
 
-#define DEC4(TYPE, ARGTYPE, TEMPTYPE, MASKTYPE) OVERLOADABLE TYPE##4 shuffle2(ARGTYPE x, ARGTYPE y, MASKTYPE##4 mask);
+#define DEC4(TYPE, ARGTYPE, TEMPTYPE, MASKTYPE) \
+  OVERLOADABLE TYPE##4 shuffle2(ARGTYPE x, ARGTYPE y, MASKTYPE##4 mask);
 
-#define DEC4X(TYPE, MASKTYPE) OVERLOADABLE TYPE##4 shuffle2(TYPE##16 x, TYPE##16 y, MASKTYPE##4 mask);
+#define DEC4X(TYPE, MASKTYPE) \
+  OVERLOADABLE TYPE##4 shuffle2(TYPE##16 x, TYPE##16 y, MASKTYPE##4 mask);
 
-#define DEC8(TYPE, ARGTYPE, TEMPTYPE, MASKTYPE) OVERLOADABLE TYPE##8 shuffle2(ARGTYPE x, ARGTYPE y, MASKTYPE##8 mask);
+#define DEC8(TYPE, ARGTYPE, TEMPTYPE, MASKTYPE) \
+  OVERLOADABLE TYPE##8 shuffle2(ARGTYPE x, ARGTYPE y, MASKTYPE##8 mask);
 
-#define DEC8X(TYPE, MASKTYPE) OVERLOADABLE TYPE##8 shuffle2(TYPE##16 x, TYPE##16 y, MASKTYPE##8 mask);
+#define DEC8X(TYPE, MASKTYPE) \
+  OVERLOADABLE TYPE##8 shuffle2(TYPE##16 x, TYPE##16 y, MASKTYPE##8 mask);
 
 #define DEC16(TYPE, ARGTYPE, TEMPTYPE, MASKTYPE) \
   OVERLOADABLE TYPE##16 shuffle2(ARGTYPE x, ARGTYPE y, MASKTYPE##16 mask);
 
-#define DEC16X(TYPE, MASKTYPE) OVERLOADABLE TYPE##16 shuffle2(TYPE##16 x, TYPE##16 y, MASKTYPE##16 mask);
+#define DEC16X(TYPE, MASKTYPE) \
+  OVERLOADABLE TYPE##16 shuffle2(TYPE##16 x, TYPE##16 y, MASKTYPE##16 mask);
 
-#define DEFMASK(TYPE, MASKTYPE)            \
-  DEC2(TYPE, TYPE##2, TYPE##4, MASKTYPE)   \
-  DEC2(TYPE, TYPE##4, TYPE##8, MASKTYPE)   \
-  DEC2(TYPE, TYPE##8, TYPE##16, MASKTYPE)  \
-  DEC2X(TYPE, MASKTYPE)                    \
-  DEC4(TYPE, TYPE##2, TYPE##4, MASKTYPE)   \
-  DEC4(TYPE, TYPE##4, TYPE##8, MASKTYPE)   \
-  DEC4(TYPE, TYPE##8, TYPE##16, MASKTYPE)  \
-  DEC4X(TYPE, MASKTYPE)                    \
-  DEC8(TYPE, TYPE##2, TYPE##4, MASKTYPE)   \
-  DEC8(TYPE, TYPE##4, TYPE##8, MASKTYPE)   \
-  DEC8(TYPE, TYPE##8, TYPE##16, MASKTYPE)  \
-  DEC8X(TYPE, MASKTYPE)                    \
-  DEC16(TYPE, TYPE##2, TYPE##4, MASKTYPE)  \
-  DEC16(TYPE, TYPE##4, TYPE##8, MASKTYPE)  \
+#define DEFMASK(TYPE, MASKTYPE) \
+  DEC2(TYPE, TYPE##2, TYPE##4, MASKTYPE) \
+  DEC2(TYPE, TYPE##4, TYPE##8, MASKTYPE) \
+  DEC2(TYPE, TYPE##8, TYPE##16, MASKTYPE) \
+  DEC2X(TYPE, MASKTYPE) \
+  DEC4(TYPE, TYPE##2, TYPE##4, MASKTYPE) \
+  DEC4(TYPE, TYPE##4, TYPE##8, MASKTYPE) \
+  DEC4(TYPE, TYPE##8, TYPE##16, MASKTYPE) \
+  DEC4X(TYPE, MASKTYPE) \
+  DEC8(TYPE, TYPE##2, TYPE##4, MASKTYPE) \
+  DEC8(TYPE, TYPE##4, TYPE##8, MASKTYPE) \
+  DEC8(TYPE, TYPE##8, TYPE##16, MASKTYPE) \
+  DEC8X(TYPE, MASKTYPE) \
+  DEC16(TYPE, TYPE##2, TYPE##4, MASKTYPE) \
+  DEC16(TYPE, TYPE##4, TYPE##8, MASKTYPE) \
   DEC16(TYPE, TYPE##8, TYPE##16, MASKTYPE) \
   DEC16X(TYPE, MASKTYPE)
 
-#define DEF(TYPE)       \
-  DEFMASK(TYPE, uchar)  \
+#define DEF(TYPE) \
+  DEFMASK(TYPE, uchar) \
   DEFMASK(TYPE, ushort) \
-  DEFMASK(TYPE, uint)   \
+  DEFMASK(TYPE, uint) \
   DEFMASK(TYPE, ulong)
 
 DEF(char)
@@ -149,8 +148,17 @@ uint __gen_ocl_region(ushort offset, uint data);
 
 struct time_stamp __gen_ocl_get_timestamp(void);
 
-uint8 __gen_ocl_vme(image2d_t, image2d_t, uint, uint, uint, uint, uint, uint, uint, uint, uint, uint, uint, uint, uint,
-                    uint, uint, uint, uint, uint, uint, uint, uint, uint, uint, uint, uint, uint, uint, uint, uint,
-                    uint, uint, uint, uint, uint, uint, uint, uint, uint, uint, uint, int, int, int);
+uint8 __gen_ocl_vme(image2d_t, image2d_t,
+                   uint, uint, uint, uint,
+                   uint, uint, uint, uint,
+                   uint, uint, uint, uint,
+                   uint, uint, uint, uint,
+                   uint, uint, uint, uint,
+                   uint, uint, uint, uint,
+                   uint, uint, uint, uint,
+                   uint, uint, uint, uint,
+                   uint, uint, uint, uint,
+                   uint, uint, uint, uint,
+                   int, int, int);
 
 #endif

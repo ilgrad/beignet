@@ -20,21 +20,18 @@
 
 #include "ocl_types.h"
 
-#define DEFN(TYPE)                                                                                                \
-  OVERLOADABLE event_t async_work_group_copy(local TYPE *dst, const global TYPE *src, size_t num, event_t event); \
-  OVERLOADABLE event_t async_work_group_copy(global TYPE *dst, const local TYPE *src, size_t num, event_t event); \
-  OVERLOADABLE event_t async_work_group_strided_copy(local TYPE *dst, const global TYPE *src, size_t num,         \
-                                                     size_t src_stride, event_t event);                           \
-  OVERLOADABLE event_t async_work_group_strided_copy(global TYPE *dst, const local TYPE *src, size_t num,         \
-                                                     size_t dst_stride, event_t event);
+#define DEFN(TYPE) \
+OVERLOADABLE event_t async_work_group_copy (local TYPE *dst,  const global TYPE *src, \
+							 size_t num, event_t event); \
+OVERLOADABLE event_t async_work_group_copy (global TYPE *dst,  const local TYPE *src, \
+							  size_t num, event_t event); \
+OVERLOADABLE event_t async_work_group_strided_copy (local TYPE *dst,  const global TYPE *src, \
+								 size_t num, size_t src_stride, event_t event); \
+OVERLOADABLE event_t async_work_group_strided_copy (global TYPE *dst,  const local TYPE *src, \
+								  size_t num, size_t dst_stride, event_t event); \
 
 #define DEF(TYPE) \
-  DEFN(TYPE);     \
-  DEFN(TYPE##2);  \
-  DEFN(TYPE##3);  \
-  DEFN(TYPE##4);  \
-  DEFN(TYPE##8);  \
-  DEFN(TYPE##16);
+  DEFN(TYPE); DEFN(TYPE##2); DEFN(TYPE##3); DEFN(TYPE##4); DEFN(TYPE##8); DEFN(TYPE##16);
 DEF(char)
 DEF(uchar)
 DEF(short)
@@ -49,16 +46,12 @@ DEF(half)
 #undef DEFN
 #undef DEF
 
-OVERLOADABLE void wait_group_events(int num_events, __private event_t *event_list);
+OVERLOADABLE void wait_group_events (int num_events, __private event_t *event_list);
 
-#define DEFN(TYPE) OVERLOADABLE void prefetch(const global TYPE *p, size_t num);
+#define DEFN(TYPE) \
+OVERLOADABLE void prefetch(const global TYPE *p, size_t num);
 #define DEF(TYPE) \
-  DEFN(TYPE);     \
-  DEFN(TYPE##2);  \
-  DEFN(TYPE##3);  \
-  DEFN(TYPE##4);  \
-  DEFN(TYPE##8);  \
-  DEFN(TYPE##16)
+DEFN(TYPE); DEFN(TYPE##2); DEFN(TYPE##3); DEFN(TYPE##4); DEFN(TYPE##8); DEFN(TYPE##16)
 DEF(char);
 DEF(uchar);
 DEF(short);
