@@ -146,7 +146,7 @@ void runtime_program_cache_damaged() {
   Cache cache;
   const std::string options = "-cl-std=CL3.0 -cl-kernel-arg-info -D SCALE=10";
   const Result first = build_and_run(options);
-  const auto [file, inode] = *cache.files().begin();
+  const auto [file, _] = *cache.files().begin();
   const size_t size = fs::file_size(file);
 
   for (size_t position : {size_t(0), size / 2, size - 1}) {

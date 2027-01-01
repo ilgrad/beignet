@@ -4,7 +4,7 @@
   <a href="https://github.com/ilgrad/beignet/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/ilgrad/beignet/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://github.com/ilgrad/beignet/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/ilgrad/beignet"></a>
   <img alt="LLVM 23" src="https://img.shields.io/badge/LLVM-23-257de0">
-  <img alt="C++23" src="https://img.shields.io/badge/C%2B%2B-23-257de0">
+  <img alt="C++26" src="https://img.shields.io/badge/C%2B%2B-26-257de0">
   <a href="COPYING"><img alt="License: LGPL 2.1 or later" src="https://img.shields.io/badge/license-LGPL--2.1--or--later-257de0"></a>
 </p>
 
@@ -19,7 +19,7 @@ maintained any more. Intel stopped [beignet](https://gitlab.freedesktop.org/beig
 | 64-bit division, `rotate` | 1x | **7 to 11 times faster** |
 | Matrices 2048 x 2048 | 69 GFLOPS | **148 GFLOPS** |
 | 100,003 work items without a group size | 1x | **46 times faster** |
-| Source code | 155,000 lines | **88,000 lines**, C++23 |
+| Source code | 155,000 lines | **88,000 lines**, C++26 |
 | Installation | build it with LLVM 14 | **unpack one folder**, LLVM is inside |
 | Next LLVM | | **already works with LLVM 24**, built again every week |
 | Checks after every change | | build, 642 kernels, memory errors, format |

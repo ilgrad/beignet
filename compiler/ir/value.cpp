@@ -417,12 +417,12 @@ FunctionDAG::~FunctionDAG(void) {
   // Several values can share a chain
   set<DefSet *> defs = {udEmpty};
   set<UseSet *> uses = {duEmpty};
-  for (const auto &[use, chain] : udGraph) defs.insert(chain);
-  for (const auto &[def, chain] : duGraph) uses.insert(chain);
+  for (const auto &[_, chain] : udGraph) defs.insert(chain);
+  for (const auto &[_, chain] : duGraph) uses.insert(chain);
   for (DefSet *chain : defs) udChainPool.destroy(chain);
   for (UseSet *chain : uses) duChainPool.destroy(chain);
-  for (const auto &[reg, all] : regUse) delete all;
-  for (const auto &[reg, all] : regDef) delete all;
+  for (const auto &[_, all] : regUse) delete all;
+  for (const auto &[_, all] : regDef) delete all;
 }
 
 const UseSet &FunctionDAG::getUse(const ValueDef &def) const {

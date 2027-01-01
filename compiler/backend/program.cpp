@@ -288,7 +288,7 @@ std::string Program::write() const {
   constantSet.write(out);
   variableSet.write(out);
   out.write(uint32_t(kernels.size()));
-  for (const auto &[name, kernel] : kernels) kernel->write(out);
+  for (const auto &[_, kernel] : kernels) kernel->write(out);
   return binaryHeader(deviceID) + out.str();
 }
 
