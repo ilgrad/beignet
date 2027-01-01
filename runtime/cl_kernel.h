@@ -25,6 +25,7 @@
 #include "gbe.h"
 #include "CL/cl.h"
 #include "CL/cl_ext.h"
+#include <stdatomic.h>
 
 /* What clSetKernelArg() got. Values are in the curbe already */
 typedef struct cl_argument {
@@ -32,6 +33,13 @@ typedef struct cl_argument {
   uint32_t local_sz; /* size of a __local buffer */
   bool is_set;       /* the kernel cannot run before */
 } cl_argument;
+
+/* What the finished launches of a kernel have shown. It belongs to certain values of the arguments, a new value gets a
+ * new one: it may be the number of loops. The running launches hold it too. */
+typedef struct cl_speed {
+  atomic_int ref_n;
+  _Atomic float thread_ns; /* nanoseconds per thread, 0 if nobody knows */
+} cl_speed;
 
 struct _cl_kernel {
   _cl_base_object base;
@@ -50,6 +58,7 @@ struct _cl_kernel {
   bool ref_its_program;       /* a kernel of the user, it holds a reference */
   bool vme;                   /* the built-in kernel for motion estimation */
   cl_accelerator_intel accel; /* its first argument */
+  cl_speed *speed;
 };
 
 #define CL_OBJECT_KERNEL_MAGIC 0x1234567890abedefLL
@@ -72,6 +81,8 @@ extern cl_int cl_get_kernel_arg_info(cl_kernel, cl_uint index, cl_kernel_arg_inf
                                      void *param_value, size_t *param_value_size_ret);
 /* May the last work group be smaller than the others? */
 extern bool cl_kernel_allows_rest(cl_kernel);
+extern cl_speed *cl_speed_add_ref(cl_speed *);
+extern void cl_speed_delete(cl_speed *);
 /* Memory for the __local buffers among the arguments */
 extern size_t cl_kernel_get_local_arg_size(cl_kernel);
 

@@ -212,11 +212,6 @@ cl_int clEnqueueNDRangeKernel(cl_command_queue command_queue, cl_kernel kernel, 
   cl_int err = CL_SUCCESS;
   cl_uint i;
   cl_event e = NULL;
-  cl_event *wait_list = NULL;
-  cl_int event_status;
-  cl_ndrange *parts = NULL;
-  cl_event *launched = NULL;
-  size_t part_n, launched_n = 0;
 
   do {
     err = check_range(command_queue, kernel, work_dim, global_work_offset, global_work_size);
@@ -260,81 +255,15 @@ cl_int clEnqueueNDRangeKernel(cl_command_queue command_queue, cl_kernel kernel, 
       if (err != CL_SUCCESS) break;
     }
 
-    err = cl_event_check_waitlist(num_events_in_wait_list, event_wait_list, event, command_queue->ctx);
-    if (err != CL_SUCCESS) {
-      break;
-    }
-
+    err = cl_enqueue_new_event(command_queue, CL_COMMAND_NDRANGE_KERNEL, false, num_events_in_wait_list,
+                               event_wait_list, event, &e);
+    if (err != CL_SUCCESS) break;
     cl_ndrange range = {.work_dim = work_dim};
     memcpy(range.global_off, fixed_global_off, sizeof(range.global_off));
     memcpy(range.global_sz, fixed_global_sz, sizeof(range.global_sz));
     memcpy(range.local_sz, fixed_local_sz, sizeof(range.local_sz));
-    part_n = cl_ndrange_cut(command_queue, kernel, &range, &parts);
-    if (part_n == 0) {
-      err = CL_OUT_OF_HOST_MEMORY;
-      break;
-    }
-
-    const cl_bool allow_immediate_submit = cl_command_queue_allow_bypass_submit(command_queue);
-    /* The event for the user is the one of the last part. It knows the others for its result and its times.
-       Without an order in the queue it also has to wait for them. */
-    const bool gather = part_n > 1 && (command_queue->props & CL_QUEUE_OUT_OF_ORDER_EXEC_MODE_ENABLE);
-    launched = calloc(part_n, sizeof(cl_event));
-    if (gather) wait_list = calloc(num_events_in_wait_list + part_n, sizeof(cl_event));
-    if (launched == NULL || (gather && wait_list == NULL)) {
-      err = CL_OUT_OF_HOST_MEMORY;
-      break;
-    }
-    while (launched_n < part_n) {
-      const bool is_last = launched_n == part_n - 1;
-      cl_uint wait_n = num_events_in_wait_list;
-      if (is_last && gather) {
-        if (wait_n) memcpy(wait_list, event_wait_list, wait_n * sizeof(cl_event));
-        memcpy(wait_list + wait_n, launched, launched_n * sizeof(cl_event));
-        wait_n += launched_n;
-      }
-      e = cl_event_create(command_queue->ctx, command_queue, wait_n, is_last && gather ? wait_list : event_wait_list,
-                          CL_COMMAND_NDRANGE_KERNEL, &err);
-      if (err != CL_SUCCESS) break;
-      err = cl_enqueue_set_kernel(&e->exec_data, command_queue, kernel, &parts[launched_n]);
-      if (err != CL_SUCCESS) break;
-
-      /* We will flush the ndrange if no event depend. Else we will add it to queue list.
-         The finish or Complete status will always be done in queue list. */
-      event_status = cl_event_is_ready(e);
-      if (event_status < CL_COMPLETE) { // Error happend, cancel.
-        err = CL_EXEC_STATUS_ERROR_FOR_EVENTS_IN_WAIT_LIST;
-        break;
-      }
-      if (is_last) {
-        e->parts = launched;
-        e->part_n = launched_n;
-        launched = NULL;
-        launched_n = 0;
-      }
-      /* Only a large range has more than 8 parts. To submit all of them here would mean to wait for most of them, so
-         the thread of the queue does it. */
-      const bool submit = allow_immediate_submit && event_status == CL_COMPLETE && (part_n <= 8 || launched_n == 0);
-      err = cl_event_exec(e, submit ? CL_SUBMITTED : CL_QUEUED, CL_FALSE);
-      if (err != CL_SUCCESS) break;
-
-      cl_command_queue_enqueue_event(command_queue, e);
-      if (is_last) break;
-      launched[launched_n++] = e;
-      e = NULL;
-    }
-    for (size_t p = 0; p < launched_n; p++) cl_event_delete(launched[p]);
+    return cl_enqueue_on_gpu(e, cl_enqueue_set_kernel(&e->exec_data, command_queue, kernel, &range), event);
   } while (0);
-
-  free(wait_list);
-  free(launched);
-  free(parts);
-
-  if (err == CL_SUCCESS && event) {
-    *event = e;
-  } else {
-    cl_event_delete(e);
-  }
 
   return err;
 }

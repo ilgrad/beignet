@@ -35,14 +35,8 @@ static void record_timestamp(cl_event event, cl_int status) {
     return;
   }
   if (status == CL_RUNNING) return; /* the GPU writes the start and the end, read both when it is done */
-  event->timestamp[2] = valid_timestamp(cl_gpgpu_get_timestamp(gpgpu, 0));
+  event->timestamp[2] = valid_timestamp(event->exec_data.start);
   event->timestamp[3] = valid_timestamp(cl_gpgpu_get_timestamp(gpgpu, 1));
-  /* The parts are complete: from the first one to the last one */
-  for (size_t i = 0; i < event->part_n; i++) {
-    const cl_ulong *part = event->parts[i]->timestamp;
-    for (int j = 0; j < 3; j++) event->timestamp[j] = MIN(event->timestamp[j], part[j]);
-    event->timestamp[3] = MAX(event->timestamp[3], part[3]);
-  }
   /* The kernel may start before the time of its submission is taken */
   if (event->timestamp[1] > event->timestamp[2]) event->timestamp[1] = event->timestamp[2];
   if (event->timestamp[0] > event->timestamp[1]) event->timestamp[0] = event->timestamp[1];
@@ -135,13 +129,6 @@ void cl_event_delete_depslist(cl_event event) {
   }
 }
 
-static void delete_parts(cl_event event) {
-  for (size_t i = 0; i < event->part_n; i++) cl_event_delete(event->parts[i]);
-  free(event->parts);
-  event->parts = NULL;
-  event->part_n = 0;
-}
-
 void cl_event_delete(cl_event event) {
   cl_event_user_callback cb;
 
@@ -150,7 +137,6 @@ void cl_event_delete(cl_event event) {
   if (CL_OBJECT_DEC_REF(event) > 1) return;
 
   cl_enqueue_delete(&event->exec_data);
-  delete_parts(event);
 
   assert(list_node_out_of_list(&event->enqueue_node));
 
@@ -467,8 +453,6 @@ cl_uint cl_event_exec(cl_event event, cl_int exec_to_status, cl_bool ignore_depe
   for (s = cur_status - 1; s >= exec_to_status; s--) {
     assert(s >= CL_COMPLETE);
     ret = cl_enqueue_handle(&event->exec_data, s);
-    if (s == CL_COMPLETE)
-      for (size_t i = 0; i < event->part_n && ret == CL_SUCCESS; i++) ret = cl_event_get_status(event->parts[i]);
 
     if (ret != CL_SUCCESS) {
       cl_enqueue_release_mem(&event->exec_data);
@@ -483,11 +467,8 @@ cl_uint cl_event_exec(cl_event event, cl_int exec_to_status, cl_bool ignore_depe
         /* record the timestamp before actually doing something. */
         cl_event_update_timestamp(event, s);
       }
-      if (s == CL_COMPLETE) {
-        delete_parts(event);
-        /* The program may keep the event for a long time, and the commands hold all buffers of the kernel */
-        cl_enqueue_release_mem(&event->exec_data);
-      }
+      /* The program may keep the event for a long time, and the commands hold all buffers of the kernel */
+      if (s == CL_COMPLETE) cl_enqueue_release_mem(&event->exec_data);
 
       ret = cl_event_set_status(event, s);
       assert(ret == CL_SUCCESS);

@@ -20,6 +20,7 @@
 #define __CL_ENQUEUE_H__
 
 #include "cl_driver.h"
+#include "cl_kernel.h"
 #include "cl_ndrange.h"
 #include "CL/cl.h"
 
@@ -68,7 +69,18 @@ typedef struct _enqueue_data {
   cl_bool discard;           /* The program does not need the old pixels */
   cl_bool write_map;         /* The program may change the mapped memory */
   void (*user_func)(void *); /* pointer to a host-callable user function */
-  cl_gpgpu gpgpu;
+  /* A kernel, in one or several launches */
+  cl_gpgpu gpgpu;    /* the last launch that is prepared */
+  size_t threads;    /* of it */
+  cl_gpgpu previous; /* the launch before it */
+  size_t previous_threads;
+  cl_kernel kernel;   /* a copy for the launches that are not prepared yet */
+  cl_ndrange range;   /* what the last launch runs and where the next one begins */
+  double all_threads; /* of all launches */
+  cl_speed *speed;    /* of this kernel, learned from its earlier launches */
+  bool is_large;      /* the time of the finished launches decides about the size of the next one */
+  size_t max_threads; /* this size */
+  uint64_t start;     /* of the first launch that has finished, in nanoseconds */
 } enqueue_data;
 
 /* Do real enqueue commands */
@@ -78,7 +90,7 @@ extern void cl_enqueue_release_mem(enqueue_data *data);
 extern void cl_enqueue_delete(enqueue_data *data);
 /* Keep the object until the command is done, the program may release it before */
 extern void cl_enqueue_set_mem(enqueue_data *data, enqueue_type type, cl_mem mem);
-/* Prepare the launch of a kernel. It keeps the arguments as well */
+/* Prepare the launch of a kernel. It keeps the arguments as well. "range" only needs its first members */
 extern cl_int cl_enqueue_set_kernel(enqueue_data *data, cl_command_queue queue, cl_kernel kernel,
                                     const cl_ndrange *range);
 

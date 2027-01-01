@@ -51,8 +51,6 @@ typedef struct _cl_event {
   list_node enqueue_node;   /* The node in the enqueue list. */
   cl_ulong timestamp[5];    /* The time stamps for profiling. */
   enqueue_data exec_data;   /* Context for execute this event. */
-  cl_event *parts;          /* The other launches of the same command, see clEnqueueNDRangeKernel() */
-  size_t part_n;
 } _cl_event;
 
 #define CL_OBJECT_EVENT_MAGIC 0x8324a9f810ebf90fLL

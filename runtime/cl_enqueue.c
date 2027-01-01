@@ -145,15 +145,76 @@ static cl_int cl_enqueue_native_kernel(enqueue_data *data, cl_int status) {
   return err;
 }
 
+/* Nothing else can use the GPU until a launch ends, not even the desktop, and Linux resets the GPU if it lasts for
+ * seconds. So a large range of an unknown kernel starts with a small launch, and then each one shows how many threads the
+ * next one may have. */
+#define LARGE_THREADS (1 << 15) /* below this a range is one launch */
+#define FIRST_THREADS (1 << 12)
+#define MAX_GROWTH 32
+#define LAUNCH_NS 50e6
+#define KNOWN_LAUNCH_NS 20e6 /* other data may make a known kernel slower */
+#define MEASURABLE_NS 1e6    /* much more than what a launch needs without any threads */
+
+static double launch_time(cl_gpgpu gpgpu) {
+  return MAX((double)cl_gpgpu_get_timestamp(gpgpu, 1) - cl_gpgpu_get_timestamp(gpgpu, 0), 1);
+}
+
+static cl_int finish_launch(enqueue_data *data, cl_gpgpu gpgpu) {
+  if (cl_gpgpu_finish(gpgpu) != 0) return CL_OUT_OF_RESOURCES;
+  cl_gpgpu_print(gpgpu);
+  if (data->start == 0) data->start = cl_gpgpu_get_timestamp(gpgpu, 0);
+  return CL_SUCCESS;
+}
+
+static cl_int finish_previous(enqueue_data *data) {
+  if (data->previous == NULL) return CL_SUCCESS;
+  const cl_int err = finish_launch(data, data->previous);
+  if (err != CL_SUCCESS) return err;
+  if (data->is_large) {
+    const double time = launch_time(data->previous);
+    const double fits = data->previous_threads * LAUNCH_NS / time;
+    /* A launch with only a few threads, such as the end of a row, tells little about a larger one */
+    if (fits < data->max_threads ? time > MEASURABLE_NS : data->previous_threads >= data->max_threads / 4)
+      data->max_threads = MIN(fits, data->max_threads * (double)MAX_GROWTH);
+  }
+  cl_gpgpu_delete(data->previous);
+  data->previous = NULL;
+  return CL_SUCCESS;
+}
+
+static cl_int prepare_launch(enqueue_data *data, cl_kernel kernel) {
+  const cl_command_queue queue = data->queue;
+  const bool with_time = data->all_threads > LARGE_THREADS || (queue->props & CL_QUEUE_PROFILING_ENABLE);
+  cl_int err;
+  data->threads = cl_ndrange_next(&data->range, kernel, data->max_threads);
+  data->gpgpu = cl_ndrange_new(queue, kernel, &data->range, with_time, &err);
+  return err;
+}
+
+/* Returns when the last launch is in the queue of the GPU */
+static cl_int launch_all(enqueue_data *data) {
+  while (1) {
+    if (cl_gpgpu_flush(data->gpgpu) != 0) return CL_OUT_OF_RESOURCES;
+    if (cl_ndrange_at_end(&data->range)) return CL_SUCCESS;
+    cl_int err = finish_previous(data);
+    if (err != CL_SUCCESS) return err;
+    data->previous = data->gpgpu;
+    data->previous_threads = data->threads;
+    err = prepare_launch(data, data->kernel);
+    if (err != CL_SUCCESS) return err;
+  }
+}
+
 static cl_int cl_enqueue_ndrange(enqueue_data *data, cl_int status) {
   if (data->gpgpu == NULL) /* a copy of nothing */
     return CL_SUCCESS;
-  if (status == CL_SUBMITTED) return cl_gpgpu_flush(data->gpgpu) == 0 ? CL_SUCCESS : CL_OUT_OF_RESOURCES;
-  if (status == CL_COMPLETE) {
-    if (cl_gpgpu_finish(data->gpgpu) != 0) return CL_OUT_OF_RESOURCES;
-    cl_gpgpu_print(data->gpgpu);
-  }
-  return CL_SUCCESS;
+  if (status == CL_SUBMITTED) return launch_all(data);
+  if (status != CL_COMPLETE) return CL_SUCCESS;
+  cl_int err = finish_previous(data);
+  if (err == CL_SUCCESS) err = finish_launch(data, data->gpgpu);
+  if (err == CL_SUCCESS && data->all_threads > LARGE_THREADS)
+    data->speed->thread_ns = (cl_gpgpu_get_timestamp(data->gpgpu, 1) - data->start) / data->all_threads;
+  return err;
 }
 
 void cl_enqueue_set_mem(enqueue_data *data, enqueue_type type, cl_mem mem) {
@@ -163,8 +224,6 @@ void cl_enqueue_set_mem(enqueue_data *data, enqueue_type type, cl_mem mem) {
 }
 
 cl_int cl_enqueue_set_kernel(enqueue_data *data, cl_command_queue queue, cl_kernel kernel, const cl_ndrange *range) {
-  cl_int err;
-
   data->type = EnqueueNDRangeKernel;
   data->queue = queue;
   data->mem_list = calloc(kernel->arg_n + 1, sizeof(cl_mem));
@@ -176,13 +235,28 @@ cl_int cl_enqueue_set_kernel(enqueue_data *data, cl_command_queue queue, cl_kern
     cl_mem_add_ref(mem);
     data->mem_list[data->size++] = mem;
   }
-  data->gpgpu = cl_ndrange_new(queue, kernel, range, &err);
-  return err;
+  data->range = *range;
+  data->all_threads = cl_ndrange_threads(range, kernel);
+  data->speed = cl_speed_add_ref(kernel->speed);
+  const double known_ns = data->speed->thread_ns;
+  const double first = known_ns > 0 ? MAX(KNOWN_LAUNCH_NS / known_ns, 1) : FIRST_THREADS;
+  data->is_large = data->all_threads > MAX(first, LARGE_THREADS);
+  data->max_threads = data->is_large ? first : SIZE_MAX;
+  const cl_int err = prepare_launch(data, kernel);
+  if (err != CL_SUCCESS || cl_ndrange_at_end(&data->range)) return err;
+  data->kernel = cl_kernel_clone(kernel); /* the program may give new arguments to its own one */
+  return data->kernel ? CL_SUCCESS : CL_OUT_OF_HOST_MEMORY;
 }
 
 void cl_enqueue_release_mem(enqueue_data *data) {
   cl_gpgpu_delete(data->gpgpu);
   data->gpgpu = NULL;
+  cl_gpgpu_delete(data->previous);
+  data->previous = NULL;
+  cl_kernel_delete(data->kernel);
+  data->kernel = NULL;
+  cl_speed_delete(data->speed);
+  data->speed = NULL;
   cl_mem_delete(data->mem_obj);
   data->mem_obj = NULL;
   for (size_t i = 0; data->mem_list && i < data->size; i++) cl_mem_delete(data->mem_list[i]);
@@ -270,7 +344,9 @@ cl_int cl_enqueue_on_host(cl_event e, bool blocking, cl_event *event) {
 }
 
 cl_int cl_enqueue_on_gpu(cl_event e, cl_int err, cl_event *event) {
-  if (err == CL_SUCCESS) err = cl_event_exec(e, can_run_now(e) ? CL_SUBMITTED : CL_QUEUED, CL_FALSE);
+  /* The program does not wait for the launches of a large range, the thread of the queue does */
+  const bool now = err == CL_SUCCESS && !e->exec_data.is_large && can_run_now(e);
+  if (err == CL_SUCCESS) err = cl_event_exec(e, now ? CL_SUBMITTED : CL_QUEUED, CL_FALSE);
   /* The thread of the queue waits for the end */
   if (err == CL_SUCCESS) cl_command_queue_enqueue_event(e->queue, e);
   return finish_enqueue(e, err, event);

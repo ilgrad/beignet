@@ -23,22 +23,29 @@
 #include "cl_driver.h"
 #include "CL/cl.h"
 
-/* An execution of a kernel, or a part of it: a global size that is no multiple
- * of the local size is split into up to 8 parts with different work groups, and
- * a large part is cut again */
+/* An execution of a kernel. It may need several launches: a global size that is no multiple of the local size has up to 8
+ * kinds of work groups, and a launch must not take too long, see cl_enqueue_set_kernel() */
 typedef struct cl_ndrange {
   cl_uint work_dim;
-  size_t global_off[3];     /* clEnqueueNDRangeKernel(global_work_offset) */
-  size_t global_sz[3];      /* of the whole range */
-  size_t local_sz[3];       /* of most work groups */
-  size_t part_group_off[3]; /* first work group of this part */
+  size_t global_off[3]; /* clEnqueueNDRangeKernel(global_work_offset) */
+  size_t global_sz[3];  /* of the whole range */
+  size_t local_sz[3];   /* of most work groups */
+  /* The current part */
+  size_t part_group_off[3]; /* its first work group */
   size_t part_global_sz[3];
   size_t part_local_sz[3];
+  /* Where the next part begins */
+  int kind;       /* a set bit: the smaller groups at the end of this dimension. 8 after the last part */
+  size_t next[3]; /* group */
 } cl_ndrange;
 
-/* Cut a range into parts. "range" only needs the first members. Returns their number, 0 without memory */
-extern size_t cl_ndrange_cut(cl_command_queue, cl_kernel, const cl_ndrange *range, cl_ndrange **parts);
-/* Prepare the execution: the memory, the arguments and the commands */
-extern cl_gpgpu cl_ndrange_new(cl_command_queue, cl_kernel, const cl_ndrange *, cl_int *err);
+/* Hardware threads of the whole range */
+extern double cl_ndrange_threads(const cl_ndrange *, cl_kernel);
+/* Go to the next part, or to the first one. It has at most max_threads, but at least one work group. Returns the number
+ * of its threads */
+extern size_t cl_ndrange_next(cl_ndrange *, cl_kernel, size_t max_threads);
+static inline bool cl_ndrange_at_end(const cl_ndrange *range) { return range->kind == 8; }
+/* Prepare the launch of the current part: the memory, the arguments and the commands */
+extern cl_gpgpu cl_ndrange_new(cl_command_queue, cl_kernel, const cl_ndrange *, bool with_time, cl_int *err);
 
 #endif /* __CL_NDRANGE_H__ */

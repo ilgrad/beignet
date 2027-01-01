@@ -63,24 +63,27 @@ static void compiler_uneven_group_3d(void) {
 
 MAKE_UTEST_FROM_FUNCTION(compiler_uneven_group_3d)
 
-/* So many groups are launched in several parts. The event of the last one stands for all of them */
+/* So many groups are launched in several parts. The program may change the arguments of the kernel before the last one */
 static void runtime_large_range(void) {
-  const size_t global[] = {1024, 1023, 3}, local[] = {1, 1, 1}, n = 1024 * 1023 * 3;
-  const cl_queue_properties orders[] = {0, CL_QUEUE_OUT_OF_ORDER_EXEC_MODE_ENABLE};
+  const size_t global[] = {1024, 1023, 3}, n = 1024 * 1023 * 3;
+  const size_t locals[][3] = {{1, 1, 1}, {1, 1, 1}, {16, 2, 2}, {48, 5, 1}};
   std::vector<cl_uint> count(n);
   OCL_CALL(cl_kernel_from_source,
            "kernel void f(global uint *o) { atomic_inc(&o[(get_global_id(2) * get_global_size(1) + get_global_id(1)) *"
            " get_global_size(0) + get_global_id(0)]); }",
-           "f");
+           "f", "-cl-std=CL3.0");
   OCL_CREATE_BUFFER(buf[0], CL_MEM_COPY_HOST_PTR, n * sizeof(cl_uint), count.data());
-  OCL_SET_ARG(0, sizeof(cl_mem), &buf[0]);
-  for (cl_uint i = 0; i < 2; i++) {
-    const cl_queue_properties properties[] = {CL_QUEUE_PROPERTIES, orders[i] | CL_QUEUE_PROFILING_ENABLE, 0};
+  OCL_CREATE_BUFFER(buf[1], 0, n * sizeof(cl_uint), NULL);
+  for (cl_uint i = 0; i < 4; i++) {
+    const cl_queue_properties order = i % 2 ? CL_QUEUE_OUT_OF_ORDER_EXEC_MODE_ENABLE : 0;
+    const cl_queue_properties properties[] = {CL_QUEUE_PROPERTIES, order | CL_QUEUE_PROFILING_ENABLE, 0};
     cl_command_queue q = clCreateCommandQueueWithProperties(ctx, device, properties, NULL);
     cl_event start, event;
     cl_ulong times[4];
     start = clCreateUserEvent(ctx, NULL);
-    OCL_CALL(clEnqueueNDRangeKernel, q, kernel, 3, NULL, global, local, i, i ? &start : NULL, &event);
+    OCL_SET_ARG(0, sizeof(cl_mem), &buf[0]);
+    OCL_CALL(clEnqueueNDRangeKernel, q, kernel, 3, NULL, global, locals[i], i % 2, i % 2 ? &start : NULL, &event);
+    OCL_SET_ARG(0, sizeof(cl_mem), &buf[1]);
     OCL_CALL(clSetUserEventStatus, start, CL_COMPLETE);
     OCL_CALL(clEnqueueReadBuffer, q, buf[0], CL_TRUE, 0, n * sizeof(cl_uint), count.data(), 1, &event, NULL);
     for (size_t j = 0; j < n; j++) OCL_ASSERT(count[j] == i + 1);
@@ -123,3 +126,37 @@ static void runtime_time_of_parts(void) {
 }
 
 MAKE_UTEST_FROM_FUNCTION(runtime_time_of_parts)
+
+/* A kernel that runs for a long time lets others use the GPU, also when its arguments have just made it slow */
+static void runtime_long_kernel_shares_gpu(void) {
+  const size_t large = 1 << 20, small = 16;
+  const cl_int loops[] = {1, 10000};
+  cl_event event;
+  cl_int status;
+  OCL_CALL(
+      cl_kernel_from_source,
+      "kernel void f(global uint *o, int n) { uint x = get_global_id(0); for (int i = 0; i < n; i++) x = x * 5 + 1;"
+      " o[get_global_id(0) & 1023] = x; }",
+      "f");
+  OCL_CREATE_BUFFER(buf[0], 0, 4096, NULL);
+  OCL_SET_ARG(0, sizeof(cl_mem), &buf[0]);
+  cl_command_queue other = clCreateCommandQueueWithProperties(ctx, device, NULL, NULL);
+  for (cl_uint i = 0; i < 2; i++) {
+    OCL_SET_ARG(1, sizeof(cl_int), &loops[i]);
+    OCL_CALL(clEnqueueNDRangeKernel, queue, kernel, 1, NULL, &large, NULL, 0, NULL, &event);
+    if (i == 0) {
+      OCL_CALL(clWaitForEvents, 1, &event);
+      OCL_CALL(clReleaseEvent, event);
+    }
+  }
+  OCL_SET_ARG(1, sizeof(cl_int), &loops[0]);
+  OCL_CALL(clEnqueueNDRangeKernel, other, kernel, 1, NULL, &small, NULL, 0, NULL, NULL);
+  OCL_CALL(clFinish, other);
+  OCL_CALL(clGetEventInfo, event, CL_EVENT_COMMAND_EXECUTION_STATUS, sizeof(status), &status, NULL);
+  OCL_ASSERT(status > CL_COMPLETE);
+  OCL_CALL(clWaitForEvents, 1, &event);
+  OCL_CALL(clReleaseEvent, event);
+  OCL_CALL(clReleaseCommandQueue, other);
+}
+
+MAKE_UTEST_FROM_FUNCTION(runtime_long_kernel_shares_gpu)

@@ -217,68 +217,67 @@ static int set_printf(cl_kernel k, cl_gpgpu gpgpu, const size_t global_sz[3]) {
                                       gbe_kernel_get_printf_bti(k->opaque));
 }
 
-/* Nothing else can use the GPU until a launch ends, and Linux resets the GPU if it lasts for seconds, see
- * cl_gpgpu_flush(). So a launch has at most this many threads, empty ones need 12 ms. */
-#define MAX_LAUNCH_THREADS (1 << 20)
-#define MAX_LAUNCHES 64
-
-/* Every launch has its own memory for the stack and for copies of the __constant arguments */
-static size_t max_launches(cl_kernel k, const cl_device_id device, uint32_t simd) {
-  size_t size =
-      (size_t)gbe_kernel_get_stack_size(k->opaque) * simd * device->max_compute_unit * device->max_thread_per_unit;
-  if (gbe_kernel_get_printf_num(k->opaque)) return 1;
-  for (cl_uint i = 0; i < k->arg_n; ++i)
-    if (k->args[i].mem && gbe_kernel_get_arg_type(k->opaque, i) == GBE_ARG_CONSTANT_PTR) size += k->args[i].mem->size;
-  return MIN(MAX(256 * MB / MAX(size, 1), 1), MAX_LAUNCHES);
-}
-
-size_t cl_ndrange_cut(cl_command_queue queue, cl_kernel k, const cl_ndrange *range, cl_ndrange **parts) {
-  const size_t *global = range->global_sz, *local = range->local_sz;
+static size_t threads_per_group(cl_kernel k, const size_t local_sz[3]) {
   const uint32_t simd = gbe_kernel_get_simd_width(k->opaque);
-  double threads = (local[0] * local[1] * local[2] + simd - 1) / simd;
-  size_t n = 0;
-
-  for (int d = 0; d < 3; d++) threads *= (global[d] + local[d] - 1) / local[d];
-  const double max_threads = MAX(threads / max_launches(k, queue->ctx->device, simd), MAX_LAUNCH_THREADS);
-
-  *parts = NULL;
-  for (int kind = 0; kind < 8; kind++) { /* a set bit: the smaller groups at the end of this dimension */
-    size_t first[3], groups[3], size[3], step[3];
-    for (int d = 0; d < 3; d++) {
-      const bool rest = kind >> d & 1;
-      first[d] = rest ? global[d] / local[d] : 0;
-      size[d] = rest ? global[d] % local[d] : local[d];
-      step[d] = groups[d] = rest ? size[d] > 0 : global[d] / local[d];
-    }
-    const double max_groups = MAX(max_threads / ((size[0] * size[1] * size[2] + simd - 1) / simd), 1);
-    for (int d = 2; d >= 0; d--) {
-      const double pieces = (double)step[0] * step[1] * step[2] / max_groups;
-      if (pieces > 1) step[d] = MAX(step[d] / pieces, 1);
-    }
-    for (size_t z = 0; z < groups[2]; z += step[2])
-      for (size_t y = 0; y < groups[1]; y += step[1])
-        for (size_t x = 0; x < groups[0]; x += step[0]) {
-          const size_t at[3] = {x, y, z};
-          cl_ndrange *more = realloc(*parts, (n + 1) * sizeof(*more));
-          if (more == NULL) {
-            free(*parts);
-            *parts = NULL;
-            return 0;
-          }
-          *parts = more;
-          more[n] = *range;
-          for (int d = 0; d < 3; d++) {
-            more[n].part_group_off[d] = first[d] + at[d];
-            more[n].part_global_sz[d] = MIN(step[d], groups[d] - at[d]) * size[d];
-            more[n].part_local_sz[d] = size[d];
-          }
-          n++;
-        }
-  }
-  return n;
+  return (local_sz[0] * local_sz[1] * local_sz[2] + simd - 1) / simd;
 }
 
-cl_gpgpu cl_ndrange_new(cl_command_queue queue, cl_kernel k, const cl_ndrange *range, cl_int *err) {
+double cl_ndrange_threads(const cl_ndrange *range, cl_kernel k) {
+  double threads = threads_per_group(k, range->local_sz);
+  for (int d = 0; d < 3; d++) threads *= (range->global_sz[d] + range->local_sz[d] - 1) / range->local_sz[d];
+  return threads;
+}
+
+/* The work groups of the next kind: how many, their size and the number of the first one */
+static bool get_groups(const cl_ndrange *range, size_t n[3], size_t size[3], size_t first[3]) {
+  for (int d = 0; d < 3; d++) {
+    const size_t global = range->global_sz[d], local = range->local_sz[d];
+    const bool rest = range->kind >> d & 1;
+    size[d] = rest ? global % local : local;
+    n[d] = rest ? size[d] > 0 : global / local;
+    first[d] = rest ? global / local : 0;
+  }
+  return n[0] * n[1] * n[2] > 0;
+}
+
+size_t cl_ndrange_next(cl_ndrange *range, cl_kernel k, size_t max_threads) {
+  size_t n[3], size[3], first[3], part[3] = {1, 1, 1};
+  size_t *const next = range->next;
+
+  while (!get_groups(range, n, size, first)) range->kind++;
+  const size_t threads = threads_per_group(k, size);
+  const size_t max_groups = MAX(max_threads / threads, 1);
+
+  /* Whole slices, else whole rows, else a part of a row */
+  if (next[0] > 0 || max_groups < n[0])
+    part[0] = MIN(n[0] - next[0], max_groups);
+  else {
+    part[0] = n[0];
+    if (next[1] > 0 || max_groups / n[0] < n[1])
+      part[1] = MIN(n[1] - next[1], max_groups / n[0]);
+    else {
+      part[1] = n[1];
+      part[2] = MIN(n[2] - next[2], max_groups / n[0] / n[1]);
+    }
+  }
+  for (int d = 0; d < 3; d++) {
+    range->part_group_off[d] = first[d] + next[d];
+    range->part_global_sz[d] = part[d] * size[d];
+    range->part_local_sz[d] = size[d];
+  }
+
+  next[0] += part[0];
+  if (next[0] == n[0]) next[0] = 0, next[1] += part[1];
+  if (next[1] == n[1]) next[1] = 0, next[2] += part[2];
+  if (next[2] == n[2]) {
+    next[2] = 0;
+    do range->kind++;
+    while (!cl_ndrange_at_end(range) && !get_groups(range, n, size, first));
+  }
+  return threads * part[0] * part[1] * part[2];
+}
+
+cl_gpgpu cl_ndrange_new(cl_command_queue queue, cl_kernel k, const cl_ndrange *range, bool with_time, cl_int *err) {
   const cl_device_id device = queue->ctx->device;
   const size_t *const local_sz = range->part_local_sz;
   const size_t items = local_sz[0] * local_sz[1] * local_sz[2];
@@ -305,8 +304,7 @@ cl_gpgpu cl_ndrange_new(cl_command_queue queue, cl_kernel k, const cl_ndrange *r
   *err = CL_OUT_OF_RESOURCES;
   if (kernel.slm_sz > LOCAL_MEM_SIZE || scratch_size > device->scratch_mem_size) return NULL;
 
-  gpgpu = cl_gpgpu_new(queue->ctx->drv, device->max_compute_unit * device->max_thread_per_unit, &kernel,
-                       queue->props & CL_QUEUE_PROFILING_ENABLE);
+  gpgpu = cl_gpgpu_new(queue->ctx->drv, device->max_compute_unit * device->max_thread_per_unit, &kernel, with_time);
   if (gpgpu == NULL) return NULL;
   bind_buffers(k, gpgpu);
   *err = bind_images(k, gpgpu);

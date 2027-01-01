@@ -29,6 +29,21 @@
 #include <stdlib.h>
 #include <string.h>
 
+static cl_speed *new_speed(void) {
+  cl_speed *speed = CALLOC(cl_speed);
+  if (speed) speed->ref_n = 1;
+  return speed;
+}
+
+cl_speed *cl_speed_add_ref(cl_speed *speed) {
+  speed->ref_n++;
+  return speed;
+}
+
+void cl_speed_delete(cl_speed *speed) {
+  if (speed && --speed->ref_n == 0) free(speed);
+}
+
 void cl_kernel_delete(cl_kernel k) {
   if (k == NULL || CL_OBJECT_DEC_REF(k) > 1) return;
   drm_intel_bo_unreference(k->bo);
@@ -37,6 +52,7 @@ void cl_kernel_delete(cl_kernel k) {
   free(k->curbe);
   free(k->images);
   cl_accelerator_intel_delete(k->accel);
+  cl_speed_delete(k->speed);
   if (k->ref_its_program) cl_program_delete(k->program);
   CL_OBJECT_DESTROY_BASE(k);
   free(k);
@@ -61,7 +77,8 @@ static cl_kernel new_kernel(cl_program p, gbe_kernel opaque) {
   k->args = calloc(k->arg_n + 1, sizeof(k->args[0]));
   k->curbe = calloc(1, k->curbe_sz + 1);
   k->images = calloc(k->image_sz + 1, sizeof(k->images[0]));
-  if (k->args == NULL || k->curbe == NULL || k->images == NULL) {
+  k->speed = new_speed();
+  if (k->args == NULL || k->curbe == NULL || k->images == NULL || k->speed == NULL) {
     cl_kernel_delete(k);
     return NULL;
   }
@@ -120,6 +137,20 @@ static void set_value(cl_kernel k, cl_uint index, const void *value, size_t size
   }
 }
 
+/* A number: the kernel may take much longer with a new one */
+static cl_int set_number(cl_kernel k, cl_uint index, const void *value, size_t size) {
+  const int32_t offset = gbe_kernel_get_curbe_offset(k->opaque, GBE_CURBE_KERNEL_ARGUMENT, index);
+  if (offset < 0 || memcmp(k->curbe + offset, value, size) == 0) return CL_SUCCESS;
+  if (k->speed->ref_n > 1 || k->speed->thread_ns > 0) {
+    cl_speed *speed = new_speed();
+    if (speed == NULL) return CL_OUT_OF_HOST_MEMORY;
+    cl_speed_delete(k->speed);
+    k->speed = speed;
+  }
+  set_value(k, index, value, size);
+  return CL_SUCCESS;
+}
+
 cl_int cl_kernel_set_arg(cl_kernel k, cl_uint index, size_t size, const void *value) {
   if (index >= k->arg_n) return CL_INVALID_ARG_INDEX;
   cl_argument *arg = &k->args[index];
@@ -145,7 +176,7 @@ cl_int cl_kernel_set_arg(cl_kernel k, cl_uint index, size_t size, const void *va
   case GBE_ARG_VALUE:
     if (size != arg_size) return CL_INVALID_ARG_SIZE;
     if (value == NULL) return CL_INVALID_ARG_VALUE;
-    set_value(k, index, value, size);
+    if (set_number(k, index, value, size) != CL_SUCCESS) return CL_OUT_OF_HOST_MEMORY;
     break;
 
   case GBE_ARG_LOCAL_PTR:

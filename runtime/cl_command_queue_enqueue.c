@@ -97,7 +97,8 @@ static void *worker_thread_function(void *Arg) {
       exec_status = CL_SUBMITTED;
       list_for_each_safe (pos, n, &ready_list) {
         e = list_entry(pos, _cl_event, enqueue_node);
-        cl_event_exec(e, exec_status, CL_FALSE);
+        /* This would wait for most of its launches, and the events before it could not become complete */
+        if (!e->exec_data.is_large) cl_event_exec(e, exec_status, CL_FALSE);
       }
 
       /* Notify all waiting for flush. */
@@ -114,7 +115,7 @@ static void *worker_thread_function(void *Arg) {
         /* The GPU keeps the order of launches, so give it the next one before this one ends: no pause between them */
         if (n != &ready_list.head_node) {
           cl_event next = list_entry(n, _cl_event, enqueue_node);
-          if (e->exec_data.gpgpu && next->exec_data.gpgpu) submit_in_order(queue, next);
+          if (e->exec_data.gpgpu && next->exec_data.gpgpu && !next->exec_data.is_large) submit_in_order(queue, next);
         }
       }
       cl_event_exec(e, CL_COMPLETE, CL_FALSE);

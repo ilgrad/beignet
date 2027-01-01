@@ -101,8 +101,9 @@ graphics unit share the same memory. All numbers: [docs/performance.md](docs/per
   is "ambiguous".
 - Built programs are kept in `~/.cache/beignet`, at most 256 MB, so the next start of an application is faster.
   `OCL_CACHE_DIR` names another folder, an empty value switches this off.
-- The same chip draws the desktop. The driver runs large ranges in parts, but Linux resets the GPU if one part lasts
-  longer than about 2.5 seconds. Split work that is so heavy, a reset may freeze the computer.
+- The same chip draws the desktop. The driver measures the time of a large range and runs it in parts of about 0.05
+  seconds, so the desktop keeps working. But it cannot divide a range of less than 32,768 hardware threads (about
+  500,000 work items). Linux resets the GPU if one launch lasts longer than about 2.5 seconds.
 - Denormal floats are flushed to zero, as the specification allows. Denormal doubles are kept.
 
 ## More

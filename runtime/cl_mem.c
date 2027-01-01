@@ -696,11 +696,8 @@ static cl_int run_kernel(cl_command_queue queue, cl_event event, cl_kernel ker, 
   cl_ndrange range = {
       .work_dim = 3, .local_sz = {h == 1 ? 64 : 16, h == 1 ? 1 : 4, d == 1 ? 1 : 4}, .global_sz = {w, h, d}};
 
-  for (int i = 0; i < 3; i++) {
-    range.global_sz[i] = ALIGN(range.global_sz[i], range.local_sz[i]);
-    range.part_global_sz[i] = range.global_sz[i];
-    range.part_local_sz[i] = range.local_sz[i];
-  }
+  for (int i = 0; i < 3; i++) range.global_sz[i] = ALIGN(range.global_sz[i], range.local_sz[i]);
+  ker->speed->thread_ns = 20; /* or less */
   const cl_int err = cl_enqueue_set_kernel(&event->exec_data, queue, ker, &range);
   cl_kernel_delete(ker);
   return err;

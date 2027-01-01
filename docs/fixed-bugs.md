@@ -125,6 +125,7 @@ rows compare the LLVM 14 version. Its image checks are fewer because a failed co
 | Runtime | A kernel in a queue without order was complete too early | Its event covered only the last part if the size is no multiple of the group size |
 | Runtime | Overlapping copies inside a buffer were accepted | Only copies with equal offsets were compared |
 | Runtime | Ranges with a billion work items froze the desktop, their results were wrong | They ran as one launch. Linux resets the graphics unit if it does not answer for seconds |
+| Runtime | Heavy kernels, such as the blur of darktable, made Linux reset the graphics unit | Ranges were cut by their size only. Now the time of the first parts decides about the next ones |
 | Runtime | A group size of 0 crashed the application, other wrong sizes gave a wrong error code | They were not checked |
 | Runtime | A kernel that could not start returned an unknown error and lost memory | A missing pair of brackets, no cleanup |
 | Runtime | Headers with long names overwrote memory, temporary folders stayed behind | Names were copied without a limit, folders were removed only if all went well |
