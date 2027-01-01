@@ -44,6 +44,7 @@ rows compare the LLVM 14 version. Its image checks are fewer because a failed co
 | Registers and branches | Branches longer than about 256 KB did not compile | Their distances have 16 bits, now jumps are used |
 | Registers and branches | Loops with `continue` and a later `break` gave wrong results or never ended | A part of the loop was placed behind the code after it, there it destroyed the values of lanes that had left the loop |
 | Registers and branches | `isordered` of vectors gave 0 for ordinary numbers | The first of its two comparisons was read from memory before it was stored, when there were more conditions than flag registers |
+| Registers and branches | On Haswell, loops with `break` could run for ever | The jump distance of `endif` was 0, it is used when no lane is left |
 | Memory and work-groups | The last, smaller work-group overwrote group 0 | Its group number started at 0 |
 | Memory and work-groups | Work items ran twice in ranges with several rows and smaller groups at the end | The hardware uses the first group number only in the first row |
 | Memory and work-groups | A buffer was not there for the kernel | It was not bound if the kernel did not use its address directly |
@@ -76,6 +77,7 @@ rows compare the LLVM 14 version. Its image checks are fewer because a failed co
 | Vectors and compiler | Unknown instructions were ignored or stopped the application | Now they are a build error of that program |
 | Vectors and compiler | Vectors of 32 bytes and more at an address without alignment had wrong elements | The step from one message to the next was added up twice |
 | Vectors and compiler | Vectors of `char` and `short` were stored wrongly at such an address, `long16` crashed the compiler | The message needs a multiple of 4, one instruction can not take 128 values |
+| Vectors and compiler | On Haswell, such vectors had only their last 4 bytes, at the wrong place | Each message wrote to the first elements of the result |
 | Vectors and compiler | Partly filled vectors could lose elements | The test for an empty element looked at the wrong one |
 | Vectors and compiler | Programs with `double`, `half` or 64-bit group functions gave garbage | They were not supported. Now all but `half` work, for this type the build log says so |
 | Vectors and compiler | Members of packed structs were read from the wrong place | Their distances were computed instead of taken from LLVM |
@@ -137,6 +139,8 @@ rows compare the LLVM 14 version. Its image checks are fewer because a failed co
 | Runtime | A program that was not built yet had 0 kernels instead of an error | Its state was not checked |
 | Runtime | `cl_khr_subgroups` was in the list of extensions, but had no macro | It was left out |
 | Runtime | `printf` lost memory and blocked the queue | Its memory was not released, and the call waited for the end of the kernel |
+| Runtime | Released buffers stayed in memory until later kernels were launched | The commands of finished kernels were kept, and with them all their buffers |
+| Runtime | A buffer stayed in memory as long as a kernel had it as an argument | `clSetKernelArg` retained it, but the specification forbids this |
 | Runtime | Sharing with OpenGL stopped the application for buffers and 3D textures | `abort()` instead of an error code |
 | Runtime | Signals could stay blocked in an application with threads | Two threads saved and restored them at the same time |
 | Runtime | `CL_PROGRAM_NUM_KERNELS` left half of the answer unwritten | It wrote 4 bytes, the type is `size_t` |
