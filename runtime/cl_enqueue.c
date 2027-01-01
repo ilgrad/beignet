@@ -243,7 +243,7 @@ cl_int cl_enqueue_set_kernel(enqueue_data *data, cl_command_queue queue, cl_kern
   const double known_ns = data->speed->thread_ns;
   const double first = known_ns > 0 ? MAX(KNOWN_LAUNCH_NS / known_ns, 1) : FIRST_THREADS;
   data->is_large = data->all_threads > MAX(first, LARGE_THREADS);
-  data->max_threads = data->is_large ? first : SIZE_MAX;
+  data->max_threads = data->is_large ? (size_t)first : SIZE_MAX;
   const cl_int err = prepare_launch(data, kernel);
   if (err != CL_SUCCESS || cl_ndrange_at_end(&data->range)) return err;
   data->kernel = cl_kernel_clone(kernel); /* the program may give new arguments to its own one */
