@@ -1325,7 +1325,6 @@ void GenWriter::emitMovForPHI(BasicBlock *curr, BasicBlock *succ) {
       // will remove them
       Constant *CP = dyn_cast<Constant>(IV);
       if (CP) {
-        GBE_ASSERT(isa<GlobalValue>(CP) == false);
         if (CP->getType()->isVectorTy() && isa<UndefValue>(extractConstantElem(CP, 0))) continue;
         ctx.MOV(type, dst, getRegister(CP));
       } else if (regTranslator.valueExists(IV, 0) || dyn_cast<Constant>(IV)) {
