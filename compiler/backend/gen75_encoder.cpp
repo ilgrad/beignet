@@ -203,27 +203,9 @@ bool Gen75Encoder::jumpOutOfRange(uint32_t insnID, int32_t distance) {
 
 void Gen75Encoder::patchJMPI(uint32_t insnID, int32_t jip, int32_t uip) {
   GenNativeInstruction &insn = *(GenNativeInstruction *)&this->store[insnID];
-  GBE_ASSERT(insnID < this->store.size());
-  GBE_ASSERT(insn.header.opcode == GEN_OPCODE_JMPI || insn.header.opcode == GEN_OPCODE_ENDIF ||
-             insn.header.opcode == GEN_OPCODE_IF || insn.header.opcode == GEN_OPCODE_WHILE ||
-             insn.header.opcode == GEN_OPCODE_ELSE || insn.header.opcode == GEN_OPCODE_BREAK);
-
-  if (insn.header.opcode == GEN_OPCODE_WHILE) {
-    // if this WHILE instruction jump back to an ELSE instruction,
-    // need add distance to go to the next instruction.
-    GenNativeInstruction &insn_else = *(GenNativeInstruction *)&this->store[insnID + jip];
-    if (insn_else.header.opcode == GEN_OPCODE_ELSE) {
-      jip += 2;
-    }
-  }
-
-  if (insn.header.opcode != GEN_OPCODE_JMPI)
-    this->setSrc1(&insn, GenRegister::immd((jip & 0xffff) | (uip << 16)));
-  else {
-    //jumpDistance'unit is Qword, and the HSW's JMPI offset of jmpi is in byte, so multi 8
-    jip = (jip - 2) * 8;
-    this->setSrc1(&insn, GenRegister::immd(jip));
-  }
-  return;
+  if (insn.header.opcode == GEN_OPCODE_JMPI)
+    this->setSrc1(&insn, GenRegister::immd((jip - 2) * 8)); // in bytes, not in units of 8 bytes as on Ivy Bridge
+  else
+    GenEncoder::patchJMPI(insnID, jip, uip);
 }
 } // namespace gbe

@@ -12,8 +12,12 @@ void enqueue_built_in_kernels(void) {
            &ret_sz);
   OCL_ASSERT(ret_sz == built_in_kernels_size);
   cl_program built_in_prog = clCreateProgramWithBuiltInKernels(ctx, 1, &device, built_in_kernel_names, &err);
-  OCL_ASSERT(built_in_prog != NULL);
-  clReleaseProgram(built_in_prog);
+  if (built_in_kernels_size == 1) /* Haswell has none, and no name is a wrong name */
+    OCL_ASSERT(built_in_prog == NULL && err == CL_INVALID_VALUE);
+  else {
+    OCL_ASSERT(built_in_prog != NULL);
+    clReleaseProgram(built_in_prog);
+  }
   free(built_in_kernel_names);
 }
 

@@ -3534,9 +3534,7 @@ public:
 
     if (valueNum > 1) {
       GBE_ASSERT(!isUniform && "vector load should not be uniform. Something went wrong.");
-      // For the longest vectors of bytes the reads of whole dwords below are slower
-      if (sel.getSlowByteGather() || elemSize == GEN_BYTE_SCATTER_WORD ||
-          (elemSize == GEN_BYTE_SCATTER_BYTE && (valueNum == 16 || valueNum == 8))) {
+      if (sel.getSlowByteGather() || elemSize == GEN_BYTE_SCATTER_WORD || valueNum > 4) {
         vector<GenRegister> dst(valueNum);
         const uint32_t typeSize = getFamilySize(family);
 
@@ -3586,34 +3584,9 @@ public:
         for (uint32_t i = 0; i < valueNum; i++) dst[i] = sel.selReg(insn.getValue(i), getType(family));
 
         GenRegister readDst = sel.selReg(sel.reg(FAMILY_DWORD), ir::TYPE_U32);
-        uint32_t valueIndex = 0;
-        uint32_t loopCount = (valueNum + 3) / 4;
-        GenRegister addressForLoop = address;
-
-        sel.push();
-        if (loopCount > 1) {
-          addressForLoop = sel.selReg(sel.reg(FAMILY_DWORD), ir::TYPE_U32);
-          sel.MOV(addressForLoop, address);
-        }
-
-        for (uint32_t i = 0; i < loopCount; ++i) {
-          uint32_t valueLeft = valueNum - valueIndex;
-          GBE_ASSERT(valueLeft > 1);
-          uint32_t dataSize = 0;
-          if (valueLeft == 2)
-            dataSize = GEN_BYTE_SCATTER_WORD;
-          else
-            dataSize = GEN_BYTE_SCATTER_DWORD;
-          shootByteGatherMsg(sel, insn, readDst, addressForLoop, dataSize, isUniform, addrSpace);
-
-          // only 4 bytes is gathered even if valueLeft >= 4
-          sel.UNPACK_BYTE(dst.data(), readDst, getFamilySize(FAMILY_BYTE), (valueLeft < 4 ? valueLeft : 4));
-          valueIndex += 4;
-
-          //calculate the new address to read
-          if (valueIndex < valueNum) sel.ADD(addressForLoop, addressForLoop, GenRegister::immud(4));
-        }
-        sel.pop();
+        const uint32_t dataSize = valueNum == 2 ? GEN_BYTE_SCATTER_WORD : GEN_BYTE_SCATTER_DWORD;
+        shootByteGatherMsg(sel, insn, readDst, address, dataSize, isUniform, addrSpace);
+        sel.UNPACK_BYTE(dst.data(), readDst, getFamilySize(FAMILY_BYTE), valueNum);
       }
     } else {
       GBE_ASSERT(insn.getValueNum() == 1);

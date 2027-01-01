@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Compiles all test kernels, no GPU is needed. A kernel must give the same code twice.
+"""Compiles all test kernels, no GPU is needed. A kernel must give the same code twice, without a jump to itself.
 
 compile_kernels.py BEIGNET-CC DEVICE [KERNEL.cl ...]
 """
 
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -21,10 +22,16 @@ OPTIONS = {
 REJECTED = {"runtime_compile_link_b"}  # calls functions of another file
 
 
-def compile(kernel, output):
+def compile(kernel, output, **environment):
     options = " ".join([f"-I{folder}", *OPTIONS.get(kernel.stem, [])])
     command = [compiler, "-t", device, "-p", options, "-o", output, kernel]
-    result = subprocess.run(command, capture_output=True, text=True, timeout=300)
+    result = subprocess.run(
+        command,
+        capture_output=True,
+        text=True,
+        timeout=300,
+        env=os.environ | environment,
+    )
     return result.returncode, result.stdout + result.stderr
 
 
@@ -32,11 +39,13 @@ def check(kernel):
     with tempfile.TemporaryDirectory() as temp:
         outputs = [pathlib.Path(temp, name) for name in "ab"]
         for output in outputs:
-            code, log = compile(kernel, output)
+            code, log = compile(kernel, output, OCL_OUTPUT_ASM="1")
             if code != (kernel.stem in REJECTED):
                 return f"{kernel.name}: exit code {code}\n{log}"
             if code:
                 return None
+            if jump := re.search(r"\b(?:if|else|endif|break|while)\(\d+\) +0 .*", log):
+                return f"{kernel.name}: the GPU would hang here: {jump[0]}"
         if outputs[0].read_bytes() != outputs[1].read_bytes():
             return f"{kernel.name}: the code differs from one run to the next"
 
