@@ -86,7 +86,8 @@ for mode in ["", "_sat", *ROUND, *("_sat" + rounding for rounding in ROUND)]:
                 else:
                     parts = ", ".join(f"convert_{to}{mode}(x.s{i:X})" for i in range(size))
                     code = f"return ({to}{size})({parts});"
-                print(prototype + (f" {{ {code} }}" if code else ";"))
+                # Without CONST the compiler takes a call for an access to memory
+                print(prototype + (f" {{ {code} }}" if code else " CONST;"))
 
 if header:
     print("#endif")

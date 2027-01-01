@@ -53,11 +53,11 @@
   FOR_READ_WRITE(DECL_GEN_OCL_WRITE_IMAGE(read_write image_type, n))
 
 #define DECL_GEN_OCL_QUERY_IMAGE(image_type) \
-  OVERLOADABLE int __gen_ocl_get_image_width(image_type image); \
-  OVERLOADABLE int __gen_ocl_get_image_height(image_type image); \
-  OVERLOADABLE int __gen_ocl_get_image_channel_data_type(image_type image); \
-  OVERLOADABLE int __gen_ocl_get_image_channel_order(image_type image); \
-  OVERLOADABLE int __gen_ocl_get_image_depth(image_type image);
+  OVERLOADABLE int __gen_ocl_get_image_width(image_type image) CONST; \
+  OVERLOADABLE int __gen_ocl_get_image_height(image_type image) CONST; \
+  OVERLOADABLE int __gen_ocl_get_image_channel_data_type(image_type image) CONST; \
+  OVERLOADABLE int __gen_ocl_get_image_channel_order(image_type image) CONST; \
+  OVERLOADABLE int __gen_ocl_get_image_depth(image_type image) CONST;
 #define DECL_GEN_OCL_QUERY_IMAGES(access_qual) \
   DECL_GEN_OCL_QUERY_IMAGE(access_qual image1d_t) \
   DECL_GEN_OCL_QUERY_IMAGE(access_qual image1d_buffer_t) \

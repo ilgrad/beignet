@@ -51,20 +51,20 @@ DEF(ulong)
 
 // sat
 #define SDEF(TYPE)        \
-OVERLOADABLE TYPE ocl_sadd_sat(TYPE x, TYPE y);   \
-OVERLOADABLE TYPE ocl_ssub_sat(TYPE x, TYPE y);   \
+OVERLOADABLE TYPE ocl_sadd_sat(TYPE x, TYPE y) CONST; \
+OVERLOADABLE TYPE ocl_ssub_sat(TYPE x, TYPE y) CONST; \
 OVERLOADABLE TYPE add_sat(TYPE x, TYPE y) { return ocl_sadd_sat(x, y); } \
 OVERLOADABLE TYPE sub_sat(TYPE x, TYPE y) { return ocl_ssub_sat(x, y); }
 SDEF(char);
 SDEF(short);
 #undef SDEF
-OVERLOADABLE int ocl_sadd_sat(int x, int y);
+OVERLOADABLE int ocl_sadd_sat(int x, int y) CONST;
 OVERLOADABLE int add_sat(int x, int y) { return ocl_sadd_sat(x, y); }
-OVERLOADABLE int ocl_ssub_sat(int x, int y);
+OVERLOADABLE int ocl_ssub_sat(int x, int y) CONST;
 OVERLOADABLE int sub_sat(int x, int y) {
   return (y == 0x80000000u) ? (ocl_sadd_sat(ocl_sadd_sat(0x7fffffff, x), 1)) : ocl_ssub_sat(x, y);
 }
-OVERLOADABLE long ocl_sadd_sat(long x, long y);
+OVERLOADABLE long ocl_sadd_sat(long x, long y) CONST;
 OVERLOADABLE long add_sat(long x, long y) {
   union {long l; uint i[2];} ux, uy;
   ux.l = x;
@@ -73,7 +73,7 @@ OVERLOADABLE long add_sat(long x, long y) {
     return x + y;
   return ocl_sadd_sat(x, y);
 }
-OVERLOADABLE long ocl_ssub_sat(long x, long y);
+OVERLOADABLE long ocl_ssub_sat(long x, long y) CONST;
 OVERLOADABLE long sub_sat(long x, long y) {
   union {long l; uint i[2];} ux, uy;
   ux.l = x;
@@ -83,8 +83,8 @@ OVERLOADABLE long sub_sat(long x, long y) {
   return x - y;
 }
 #define UDEF(TYPE)    \
-OVERLOADABLE TYPE ocl_uadd_sat(TYPE x, TYPE y);                          \
-OVERLOADABLE TYPE ocl_usub_sat(TYPE x, TYPE y);                          \
+OVERLOADABLE TYPE ocl_uadd_sat(TYPE x, TYPE y) CONST;                    \
+OVERLOADABLE TYPE ocl_usub_sat(TYPE x, TYPE y) CONST;                    \
 OVERLOADABLE TYPE add_sat(TYPE x, TYPE y) { return ocl_uadd_sat(x, y); } \
 OVERLOADABLE TYPE sub_sat(TYPE x, TYPE y) { return ocl_usub_sat(x, y); }
 UDEF(uchar);
@@ -93,10 +93,10 @@ UDEF(uint);
 UDEF(ulong);
 #undef UDEF
 
-OVERLOADABLE int __gen_ocl_mul_hi(int x, int y);
-OVERLOADABLE uint __gen_ocl_mul_hi(uint x, uint y);
-OVERLOADABLE long __gen_ocl_mul_hi(long x, long y);
-OVERLOADABLE ulong __gen_ocl_mul_hi(ulong x, ulong y);
+OVERLOADABLE int __gen_ocl_mul_hi(int x, int y) CONST;
+OVERLOADABLE uint __gen_ocl_mul_hi(uint x, uint y) CONST;
+OVERLOADABLE long __gen_ocl_mul_hi(long x, long y) CONST;
+OVERLOADABLE ulong __gen_ocl_mul_hi(ulong x, ulong y) CONST;
 OVERLOADABLE char mul_hi(char x, char y) { return (x * y) >> 8; }
 OVERLOADABLE uchar mul_hi(uchar x, uchar y) { return (x * y) >> 8; }
 OVERLOADABLE short mul_hi(short x, short y) { return (x * y) >> 16; }
@@ -176,8 +176,8 @@ OVERLOADABLE uint mad_sat(uint a, uint b, uint c) {
   return (uint)x;
 }
 
-OVERLOADABLE long __gen_ocl_mad_sat(long a, long b, long c);
-OVERLOADABLE ulong __gen_ocl_mad_sat(ulong a, ulong b, ulong c);
+OVERLOADABLE long __gen_ocl_mad_sat(long a, long b, long c) CONST;
+OVERLOADABLE ulong __gen_ocl_mad_sat(ulong a, ulong b, ulong c) CONST;
 
 OVERLOADABLE long mad_sat(long a, long b, long c) {
   return __gen_ocl_mad_sat(a, b, c);
@@ -212,7 +212,7 @@ DEF(long, 63)
 DEF(ulong, 63)
 #undef DEF
 
-OVERLOADABLE long __gen_ocl_upsample(long hi, long lo);
+OVERLOADABLE long __gen_ocl_upsample(long hi, long lo) CONST;
 OVERLOADABLE short upsample(char hi, uchar lo) { return (short)(((uint)(uchar)hi << 8) | lo); }
 OVERLOADABLE ushort upsample(uchar hi, uchar lo) { return (ushort)(((uint)hi << 8) | lo); }
 OVERLOADABLE int upsample(short hi, ushort lo) { return (int)(((uint)(ushort)hi << 16) | lo); }
@@ -224,8 +224,8 @@ OVERLOADABLE ulong upsample(uint hi, uint lo) {
   return __gen_ocl_upsample((long)hi, (long)lo);
 }
 
-OVERLOADABLE uint __gen_ocl_hadd(uint x, uint y);
-OVERLOADABLE uint __gen_ocl_rhadd(uint x, uint y);
+OVERLOADABLE uint __gen_ocl_hadd(uint x, uint y) CONST;
+OVERLOADABLE uint __gen_ocl_rhadd(uint x, uint y) CONST;
 #define DEC DEF(char); DEF(uchar); DEF(short); DEF(ushort)
 #define DEF(type) OVERLOADABLE type hadd(type x, type y) { return (x + y) >> 1; }
 DEC
