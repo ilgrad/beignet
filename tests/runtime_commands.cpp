@@ -47,28 +47,68 @@ void CL_CALLBACK set_flag(cl_mem, void *flag) { *(volatile bool *)flag = true; }
 
 } // namespace
 
-/* The events of finished kernels must not keep the buffers that the program has released */
-static void runtime_event_memory(void) {
+/* Events and kernels must not keep the buffers that the program has released */
+static void runtime_released_memory(void) {
   const size_t size = 32 << 20;
   cl_event events[10];
+  cl_kernel kernels[10];
   const int value = 1;
   cl_int err;
 
   OCL_CREATE_KERNEL("compiler_event");
-  OCL_CALL(clSetKernelArg, kernel, 1, sizeof(value), &value);
   globals[0] = 64;
   const long before = gpu_memory();
-  for (cl_event &event : events) {
+  for (int i = 0; i < 10; i++) {
     cl_mem buffer = clCreateBuffer(ctx, 0, size, nullptr, &err);
     OCL_ASSERT(err == CL_SUCCESS);
-    OCL_CALL(clSetKernelArg, kernel, 0, sizeof(buffer), &buffer);
-    OCL_CALL(clEnqueueNDRangeKernel, queue, kernel, 1, nullptr, globals, nullptr, 0, nullptr, &event);
+    kernels[i] = clCreateKernel(program, "compiler_event", &err);
+    OCL_ASSERT(err == CL_SUCCESS);
+    OCL_CALL(clSetKernelArg, kernels[i], 0, sizeof(buffer), &buffer);
+    OCL_CALL(clSetKernelArg, kernels[i], 1, sizeof(value), &value);
+    OCL_CALL(clEnqueueNDRangeKernel, queue, kernels[i], 1, nullptr, globals, nullptr, 0, nullptr, &events[i]);
     OCL_CALL(clReleaseMemObject, buffer);
     OCL_FINISH();
   }
   const long after = gpu_memory();
+  /* The argument is gone */
+  OCL_ASSERT(clEnqueueNDRangeKernel(queue, kernels[0], 1, nullptr, globals, nullptr, 0, nullptr, nullptr) ==
+             CL_INVALID_KERNEL_ARGS);
   for (cl_event event : events) OCL_CALL(clReleaseEvent, event);
-  OCL_ASSERTM(after - before < 4 * (long)(size >> 10), "the events hold the memory");
+  for (cl_kernel k : kernels) OCL_CALL(clReleaseKernel, k);
+  OCL_ASSERTM(after - before < 4 * (long)(size >> 10), "the released buffers still take memory");
+}
+
+/* A launch that has to wait keeps the buffer, also if it is memory of the processor */
+static void runtime_release_before_launch(void) {
+  const int value = 7;
+  cl_int err;
+
+  OCL_CREATE_KERNEL("compiler_event");
+  OCL_CALL(clSetKernelArg, kernel, 1, sizeof(value), &value);
+  globals[0] = 1024;
+  for (cl_mem_flags flags : {CL_MEM_USE_HOST_PTR, CL_MEM_ALLOC_HOST_PTR, CL_MEM_READ_WRITE}) {
+    alignas(4096) static int numbers[1024];
+    volatile bool gone = false;
+    cl_event done;
+    memset(numbers, 0, sizeof(numbers));
+    const bool is_own = flags == CL_MEM_USE_HOST_PTR;
+    cl_mem buffer = clCreateBuffer(ctx, flags, sizeof(numbers), is_own ? numbers : nullptr, &err);
+    OCL_ASSERT(err == CL_SUCCESS);
+    OCL_CALL(clSetMemObjectDestructorCallback, buffer, set_flag, (void *)&gone);
+    OCL_CALL(clSetKernelArg, kernel, 0, sizeof(buffer), &buffer);
+    cl_event start = clCreateUserEvent(ctx, &err);
+    OCL_ASSERT(err == CL_SUCCESS);
+    OCL_CALL(clEnqueueNDRangeKernel, queue, kernel, 1, nullptr, globals, nullptr, 1, &start, &done);
+    OCL_CALL(clReleaseMemObject, buffer);
+    const bool too_early = gone;
+    OCL_CALL(clSetUserEventStatus, start, CL_COMPLETE);
+    OCL_CALL(clWaitForEvents, 1, &done);
+    clReleaseEvent(start);
+    clReleaseEvent(done);
+    OCL_ASSERT(!too_early);
+    OCL_ASSERT(gone);
+    for (int i = 0; is_own && i < 1024; i++) OCL_ASSERT(numbers[i] == value);
+  }
 }
 
 /* A native kernel with and without buffers. It has to wait for the commands before it */
@@ -320,11 +360,12 @@ static void runtime_threads(void) {
 }
 
 MAKE_UTEST_FROM_FUNCTION(runtime_context_references)
-MAKE_UTEST_FROM_FUNCTION(runtime_event_memory)
 MAKE_UTEST_FROM_FUNCTION(runtime_native_kernel)
 MAKE_UTEST_FROM_FUNCTION(runtime_object_from_object)
 MAKE_UTEST_FROM_FUNCTION(runtime_release_before_end)
+MAKE_UTEST_FROM_FUNCTION(runtime_release_before_launch)
 MAKE_UTEST_FROM_FUNCTION(runtime_release_queue_before_end)
+MAKE_UTEST_FROM_FUNCTION(runtime_released_memory)
 MAKE_UTEST_FROM_FUNCTION(runtime_threads)
 MAKE_UTEST_FROM_FUNCTION(runtime_wrong_programs)
 MAKE_UTEST_FROM_FUNCTION(runtime_wrong_ranges)

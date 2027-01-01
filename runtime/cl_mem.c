@@ -95,6 +95,7 @@ cl_mem cl_mem_allocate(enum cl_mem_type type, cl_context ctx, cl_mem_flags flags
   if (mem == NULL) return NULL;
   CL_OBJECT_INIT_BASE(mem, CL_OBJECT_MEM_MAGIC);
   list_init(&mem->dstr_cb_head);
+  mem->weak_refs = 1;
   mem->type = type;
   mem->flags = flags;
   if (type == CL_MEM_BUFFER_TYPE) pthread_mutex_init(&((struct _cl_mem_buffer *)mem)->sub_lock, NULL);
@@ -618,11 +619,8 @@ cl_mem cl_mem_new_image(cl_context context, cl_mem_flags flags, const cl_image_f
   return NULL;
 }
 
-/* Tell the user that the object is gone. Only once, whoever comes first */
+/* Tell the user that the object is gone. They may free host_ptr then */
 static void run_destructor_callbacks(cl_mem mem) {
-  if (__atomic_exchange_n(&mem->dstr_cb_done, true, __ATOMIC_SEQ_CST) || list_empty(&mem->dstr_cb_head)) return;
-  /* They may free host_ptr */
-  if (mem->is_userptr) drm_intel_bo_wait_rendering(mem->bo);
   while (!list_empty(&mem->dstr_cb_head)) {
     cl_mem_dstr_cb cb = list_entry(mem->dstr_cb_head.head_node.n, _cl_mem_dstr_cb, node);
     list_node_del(&cb->node);
@@ -631,26 +629,17 @@ static void run_destructor_callbacks(cl_mem mem) {
   }
 }
 
-void cl_mem_add_kernel_ref(cl_mem mem) {
-  cl_mem_add_ref(mem);
-  __atomic_fetch_add(&mem->kernel_refs, 1, __ATOMIC_SEQ_CST);
-}
+void cl_mem_add_weak_ref(cl_mem mem) { __atomic_fetch_add(&mem->weak_refs, 1, __ATOMIC_SEQ_CST); }
 
-void cl_mem_delete_kernel_ref(cl_mem mem) {
-  if (mem) __atomic_fetch_sub(&mem->kernel_refs, 1, __ATOMIC_SEQ_CST);
-  cl_mem_delete(mem);
+void cl_mem_delete_weak_ref(cl_mem mem) {
+  if (mem == NULL || __atomic_fetch_sub(&mem->weak_refs, 1, __ATOMIC_SEQ_CST) > 1) return;
+  CL_OBJECT_DESTROY_BASE(mem);
+  free(mem);
 }
 
 void cl_mem_delete(cl_mem mem) {
   if (UNLIKELY(mem == NULL)) return;
-  const cl_int kernel_refs = __atomic_load_n(&mem->kernel_refs, __ATOMIC_SEQ_CST);
-  const cl_int left = CL_OBJECT_DEC_REF(mem) - 1;
-  if (left > 0) {
-    /* The arguments of kernels do not count for the user, they only keep the memory. The kernel that has the last
-     * reference cannot go away before this thread is done, so mem is still valid */
-    if (left == kernel_refs) run_destructor_callbacks(mem);
-    return;
-  }
+  if (CL_OBJECT_DEC_REF(mem) > 1) return;
 #ifdef HAS_GL_EGL
   if (UNLIKELY(IS_GL_IMAGE(mem))) {
     cl_mem_gl_delete(cl_mem_gl_image(mem));
@@ -689,8 +678,7 @@ void cl_mem_delete(cl_mem mem) {
 
   if (mem->flags & CL_MEM_ALLOC_HOST_PTR && mem->type != CL_MEM_SUBBUFFER_TYPE) free(mem->host_ptr);
 
-  CL_OBJECT_DESTROY_BASE(mem);
-  free(mem);
+  cl_mem_delete_weak_ref(mem);
 }
 
 void cl_mem_add_ref(cl_mem mem) {
@@ -707,16 +695,13 @@ void cl_mem_add_ref(cl_mem mem) {
 static cl_int run_kernel(cl_command_queue queue, cl_event event, cl_kernel ker, size_t w, size_t h, size_t d) {
   cl_ndrange range = {
       .work_dim = 3, .local_sz = {h == 1 ? 64 : 16, h == 1 ? 1 : 4, d == 1 ? 1 : 4}, .global_sz = {w, h, d}};
-  cl_int err;
 
   for (int i = 0; i < 3; i++) {
     range.global_sz[i] = ALIGN(range.global_sz[i], range.local_sz[i]);
     range.part_global_sz[i] = range.global_sz[i];
     range.part_local_sz[i] = range.local_sz[i];
   }
-  event->exec_data.gpgpu = cl_ndrange_new(queue, ker, &range, &err);
-  event->exec_data.type = EnqueueNDRangeKernel;
-  event->exec_data.queue = queue;
+  const cl_int err = cl_enqueue_set_kernel(&event->exec_data, queue, ker, &range);
   cl_kernel_delete(ker);
   return err;
 }

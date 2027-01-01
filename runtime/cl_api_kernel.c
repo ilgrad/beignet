@@ -296,9 +296,7 @@ cl_int clEnqueueNDRangeKernel(cl_command_queue command_queue, cl_kernel kernel, 
       e = cl_event_create(command_queue->ctx, command_queue, wait_n, is_last && gather ? wait_list : event_wait_list,
                           CL_COMMAND_NDRANGE_KERNEL, &err);
       if (err != CL_SUCCESS) break;
-      e->exec_data.type = EnqueueNDRangeKernel;
-      e->exec_data.queue = command_queue;
-      e->exec_data.gpgpu = cl_ndrange_new(command_queue, kernel, &parts[launched_n], &err);
+      err = cl_enqueue_set_kernel(&e->exec_data, command_queue, kernel, &parts[launched_n]);
       if (err != CL_SUCCESS) break;
 
       /* We will flush the ndrange if no event depend. Else we will add it to queue list.

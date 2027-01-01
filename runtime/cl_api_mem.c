@@ -78,7 +78,7 @@ cl_int clGetMemObjectInfo(cl_mem memobj, cl_mem_info param_name, size_t param_va
     src_size = sizeof(cl_uint);
     break;
   case CL_MEM_REFERENCE_COUNT: {
-    ref = CL_OBJECT_GET_REF(memobj) - __atomic_load_n(&memobj->kernel_refs, __ATOMIC_SEQ_CST);
+    ref = CL_OBJECT_GET_REF(memobj);
     src_ptr = &ref;
     src_size = sizeof(cl_int);
     break;

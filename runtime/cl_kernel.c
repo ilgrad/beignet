@@ -32,7 +32,7 @@
 void cl_kernel_delete(cl_kernel k) {
   if (k == NULL || CL_OBJECT_DEC_REF(k) > 1) return;
   drm_intel_bo_unreference(k->bo);
-  for (cl_uint i = 0; k->args && i < k->arg_n; ++i) cl_mem_delete_kernel_ref(k->args[i].mem);
+  for (cl_uint i = 0; k->args && i < k->arg_n; ++i) cl_mem_delete_weak_ref(k->args[i].mem);
   free(k->args);
   free(k->curbe);
   free(k->images);
@@ -99,7 +99,7 @@ cl_kernel cl_kernel_clone(cl_kernel from) {
   if (k == NULL) return NULL;
   memcpy(k->args, from->args, k->arg_n * sizeof(k->args[0]));
   for (cl_uint i = 0; i < k->arg_n; ++i)
-    if (k->args[i].mem) cl_mem_add_kernel_ref(k->args[i].mem);
+    if (k->args[i].mem) cl_mem_add_weak_ref(k->args[i].mem);
   memcpy(k->curbe, from->curbe, k->curbe_sz);
   memcpy(k->samplers, from->samplers, sizeof(k->samplers));
   k->accel = from->accel;
@@ -177,9 +177,9 @@ cl_int cl_kernel_set_arg(cl_kernel k, cl_uint index, size_t size, const void *va
       if (cl_mem_is_valid(mem, k->program->ctx) != CL_SUCCESS) return CL_INVALID_MEM_OBJECT;
       if ((type == GBE_ARG_IMAGE) != IS_IMAGE(mem) || is_pipe != (mem->type == CL_MEM_PIPE_TYPE))
         return CL_INVALID_MEM_OBJECT;
-      cl_mem_add_kernel_ref(mem);
+      cl_mem_add_weak_ref(mem);
     }
-    cl_mem_delete_kernel_ref(arg->mem);
+    cl_mem_delete_weak_ref(arg->mem);
     arg->mem = mem;
   }
   }

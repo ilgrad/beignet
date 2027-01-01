@@ -162,6 +162,24 @@ void cl_enqueue_set_mem(enqueue_data *data, enqueue_type type, cl_mem mem) {
   data->mem_obj = mem;
 }
 
+cl_int cl_enqueue_set_kernel(enqueue_data *data, cl_command_queue queue, cl_kernel kernel, const cl_ndrange *range) {
+  cl_int err;
+
+  data->type = EnqueueNDRangeKernel;
+  data->queue = queue;
+  data->mem_list = calloc(kernel->arg_n + 1, sizeof(cl_mem));
+  if (data->mem_list == NULL) return CL_OUT_OF_HOST_MEMORY;
+  for (cl_uint i = 0; i < kernel->arg_n; i++) {
+    const cl_mem mem = kernel->args[i].mem;
+    if (mem == NULL) continue;
+    if (!CL_OBJECT_IS_MEM(mem)) return CL_INVALID_KERNEL_ARGS; /* the program has released it */
+    cl_mem_add_ref(mem);
+    data->mem_list[data->size++] = mem;
+  }
+  data->gpgpu = cl_ndrange_new(queue, kernel, range, &err);
+  return err;
+}
+
 void cl_enqueue_release_mem(enqueue_data *data) {
   cl_gpgpu_delete(data->gpgpu);
   data->gpgpu = NULL;

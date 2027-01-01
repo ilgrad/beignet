@@ -20,6 +20,7 @@
 #define __CL_ENQUEUE_H__
 
 #include "cl_driver.h"
+#include "cl_ndrange.h"
 #include "CL/cl.h"
 
 typedef enum {
@@ -61,7 +62,7 @@ typedef struct _enqueue_data {
   size_t host_row_pitch;     /* Host row pitch, used in read/write buffer rect */
   size_t host_slice_pitch;   /* Host slice pitch, used in read/write buffer rect */
   void *ptr;                 /* Memory of the program */
-  cl_mem *mem_list;          /* The size objects of clEnqueueNativeKernel */
+  cl_mem *mem_list;          /* More objects that the command uses, size of them */
   void ***mem_loc;           /* Where their addresses belong in the arguments at ptr */
   cl_bool direct_map;        /* The program gets the address of the image itself */
   cl_bool discard;           /* The program does not need the old pixels */
@@ -77,6 +78,9 @@ extern void cl_enqueue_release_mem(enqueue_data *data);
 extern void cl_enqueue_delete(enqueue_data *data);
 /* Keep the object until the command is done, the program may release it before */
 extern void cl_enqueue_set_mem(enqueue_data *data, enqueue_type type, cl_mem mem);
+/* Prepare the launch of a kernel. It keeps the arguments as well */
+extern cl_int cl_enqueue_set_kernel(enqueue_data *data, cl_command_queue queue, cl_kernel kernel,
+                                    const cl_ndrange *range);
 
 /* Check the wait list and make the event of a command. A blocking one also waits here for the commands before it */
 extern cl_int cl_enqueue_new_event(cl_command_queue queue, cl_command_type type, bool blocking, cl_uint num_events,

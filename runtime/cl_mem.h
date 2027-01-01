@@ -62,18 +62,17 @@ enum cl_mem_type {
 typedef struct _cl_mem {
   _cl_base_object base;
   enum cl_mem_type type;
-  cl_buffer bo;              /* Data in GPU memory */
-  size_t size;               /* original request size, not alignment size, used in constant buffer */
-  cl_context ctx;            /* Context it belongs to */
-  cl_mem_flags flags;        /* Flags specified at the creation time */
-  void *host_ptr;            /* Pointer of the host mem specified by CL_MEM_ALLOC_HOST_PTR, CL_MEM_USE_HOST_PTR */
-  cl_mapped_ptr *mapped_ptr; /* Store the mapped addresses and size by caller. */
-  int mapped_ptr_sz;         /* The array size of mapped_ptr. */
-  int map_ref;               /* The mapped count, so many entries of mapped_ptr are used. */
-  uint8_t mapped_gtt;        /* This object has mapped gtt, for unmap. */
-  list_head dstr_cb_head;    /* All destroy callbacks. */
-  bool dstr_cb_done;
-  cl_int kernel_refs;          /* References from the arguments of kernels, clGetMemObjectInfo() does not show them */
+  cl_buffer bo;                /* Data in GPU memory */
+  size_t size;                 /* original request size, not alignment size, used in constant buffer */
+  cl_context ctx;              /* Context it belongs to */
+  cl_mem_flags flags;          /* Flags specified at the creation time */
+  void *host_ptr;              /* Pointer of the host mem specified by CL_MEM_ALLOC_HOST_PTR, CL_MEM_USE_HOST_PTR */
+  cl_mapped_ptr *mapped_ptr;   /* Store the mapped addresses and size by caller. */
+  int mapped_ptr_sz;           /* The array size of mapped_ptr. */
+  int map_ref;                 /* The mapped count, so many entries of mapped_ptr are used. */
+  uint8_t mapped_gtt;          /* This object has mapped gtt, for unmap. */
+  list_head dstr_cb_head;      /* All destroy callbacks. */
+  cl_int weak_refs;            /* From the arguments of kernels, and one from all normal references together */
   uint8_t is_userptr;          /* CL_MEM_USE_HOST_PTR is enabled */
   cl_property_list properties; /* of clCreateBufferWithProperties() */
   size_t offset;               /* offset of host_ptr to the page beginning, only for CL_MEM_USE_HOST_PTR*/
@@ -265,8 +264,10 @@ extern bool cl_mem_take_map(cl_mem mem, const void *ptr, cl_mapped_ptr *map);
 extern cl_int cl_mem_end_map(cl_mem mem, const cl_mapped_ptr *map);
 
 /* For the arguments of kernels */
-extern void cl_mem_add_kernel_ref(cl_mem);
-extern void cl_mem_delete_kernel_ref(cl_mem);
+/* A kernel must not keep the memory of its arguments, the program has no way to take them back. So the object without
+ * normal references loses its contents, and only the structure stays until the last weak one is gone */
+extern void cl_mem_add_weak_ref(cl_mem);
+extern void cl_mem_delete_weak_ref(cl_mem);
 extern cl_int cl_mem_set_destructor_callback(cl_mem memobj, void(CL_CALLBACK *pfn_notify)(cl_mem, void *),
                                              void *user_data);
 #endif /* __CL_MEM_H__ */
