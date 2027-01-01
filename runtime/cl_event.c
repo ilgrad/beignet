@@ -470,8 +470,8 @@ cl_uint cl_event_exec(cl_event event, cl_int exec_to_status, cl_bool ignore_depe
     if (s == CL_COMPLETE)
       for (size_t i = 0; i < event->part_n && ret == CL_SUCCESS; i++) ret = cl_event_get_status(event->parts[i]);
 
-    if (ret != CL_SUCCESS || s == CL_COMPLETE) cl_enqueue_release_mem(&event->exec_data);
     if (ret != CL_SUCCESS) {
+      cl_enqueue_release_mem(&event->exec_data);
       assert(ret < 0);
       DEBUGP("Exec event %p error, type is %d, error status is %d", event, event->event_type, ret);
       ret = cl_event_set_status(event, ret);
@@ -483,7 +483,11 @@ cl_uint cl_event_exec(cl_event event, cl_int exec_to_status, cl_bool ignore_depe
         /* record the timestamp before actually doing something. */
         cl_event_update_timestamp(event, s);
       }
-      if (s == CL_COMPLETE) delete_parts(event);
+      if (s == CL_COMPLETE) {
+        delete_parts(event);
+        /* The program may keep the event for a long time, and the commands hold all buffers of the kernel */
+        cl_enqueue_release_mem(&event->exec_data);
+      }
 
       ret = cl_event_set_status(event, s);
       assert(ret == CL_SUCCESS);

@@ -2,6 +2,9 @@
 #include <atomic>
 #include <chrono>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <map>
 #include <thread>
 
 namespace {
@@ -22,9 +25,51 @@ void add_numbers(void *p) {
   for (int i = 0; i < 16; i++) args.second[i] += args.first[i] + args.number;
 }
 
+/* All memory of the GPU that this process holds, in KiB. 0 if Linux does not tell */
+long gpu_memory(void) {
+  std::map<std::string, long> clients; /* several files can belong to one client */
+  for (const auto &entry : std::filesystem::directory_iterator("/proc/self/fdinfo")) {
+    std::ifstream file(entry.path());
+    std::string line, client;
+    while (std::getline(file, line)) {
+      if (line.starts_with("drm-client-id:")) client = line;
+      if (!line.starts_with("drm-total-system0:")) continue;
+      const long size = atol(line.c_str() + strlen("drm-total-system0:"));
+      clients[client] = line.ends_with("MiB") ? size * 1024 : size;
+    }
+  }
+  long sum = 0;
+  for (const auto &client : clients) sum += client.second;
+  return sum;
+}
+
 void CL_CALLBACK set_flag(cl_mem, void *flag) { *(volatile bool *)flag = true; }
 
 } // namespace
+
+/* The events of finished kernels must not keep the buffers that the program has released */
+static void runtime_event_memory(void) {
+  const size_t size = 32 << 20;
+  cl_event events[10];
+  const int value = 1;
+  cl_int err;
+
+  OCL_CREATE_KERNEL("compiler_event");
+  OCL_CALL(clSetKernelArg, kernel, 1, sizeof(value), &value);
+  globals[0] = 64;
+  const long before = gpu_memory();
+  for (cl_event &event : events) {
+    cl_mem buffer = clCreateBuffer(ctx, 0, size, nullptr, &err);
+    OCL_ASSERT(err == CL_SUCCESS);
+    OCL_CALL(clSetKernelArg, kernel, 0, sizeof(buffer), &buffer);
+    OCL_CALL(clEnqueueNDRangeKernel, queue, kernel, 1, nullptr, globals, nullptr, 0, nullptr, &event);
+    OCL_CALL(clReleaseMemObject, buffer);
+    OCL_FINISH();
+  }
+  const long after = gpu_memory();
+  for (cl_event event : events) OCL_CALL(clReleaseEvent, event);
+  OCL_ASSERTM(after - before < 4 * (long)(size >> 10), "the events hold the memory");
+}
 
 /* A native kernel with and without buffers. It has to wait for the commands before it */
 static void runtime_native_kernel(void) {
@@ -275,6 +320,7 @@ static void runtime_threads(void) {
 }
 
 MAKE_UTEST_FROM_FUNCTION(runtime_context_references)
+MAKE_UTEST_FROM_FUNCTION(runtime_event_memory)
 MAKE_UTEST_FROM_FUNCTION(runtime_native_kernel)
 MAKE_UTEST_FROM_FUNCTION(runtime_object_from_object)
 MAKE_UTEST_FROM_FUNCTION(runtime_release_before_end)

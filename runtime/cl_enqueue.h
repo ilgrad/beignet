@@ -72,7 +72,7 @@ typedef struct _enqueue_data {
 
 /* Do real enqueue commands */
 extern cl_int cl_enqueue_handle(enqueue_data *data, cl_int status);
-/* The command does not need its memory objects any more */
+/* The command does not need its memory objects and its GPU commands any more */
 extern void cl_enqueue_release_mem(enqueue_data *data);
 extern void cl_enqueue_delete(enqueue_data *data);
 /* Keep the object until the command is done, the program may release it before */

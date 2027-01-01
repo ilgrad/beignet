@@ -603,8 +603,16 @@ int cl_gpgpu_flush(cl_gpgpu gpgpu) {
 }
 
 int cl_gpgpu_finish(cl_gpgpu gpgpu) {
+  cl_driver drv = gpgpu->drv;
   drm_intel_bo_wait_rendering(gpgpu->batch);
-  if (lost_batches(gpgpu->drv) == gpgpu->lost_batches) return 0;
+  pthread_mutex_lock(&drv->submit_lock);
+  for (size_t i = 0; i < ELEMENTS(drv->in_flight); i++)
+    if (drv->in_flight[i] == gpgpu->batch) {
+      drm_intel_bo_unreference(drv->in_flight[i]);
+      drv->in_flight[i] = NULL;
+    }
+  pthread_mutex_unlock(&drv->submit_lock);
+  if (lost_batches(drv) == gpgpu->lost_batches) return 0;
   fprintf(stderr, "beignet: Linux has reset the GPU, the results of this kernel are lost. Did it run for too long?\n");
   return -1;
 }

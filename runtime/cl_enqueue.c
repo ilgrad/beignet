@@ -163,6 +163,8 @@ void cl_enqueue_set_mem(enqueue_data *data, enqueue_type type, cl_mem mem) {
 }
 
 void cl_enqueue_release_mem(enqueue_data *data) {
+  cl_gpgpu_delete(data->gpgpu);
+  data->gpgpu = NULL;
   cl_mem_delete(data->mem_obj);
   data->mem_obj = NULL;
   for (size_t i = 0; data->mem_list && i < data->size; i++) cl_mem_delete(data->mem_list[i]);
@@ -172,8 +174,6 @@ void cl_enqueue_release_mem(enqueue_data *data) {
 
 void cl_enqueue_delete(enqueue_data *data) {
   cl_enqueue_release_mem(data);
-  cl_gpgpu_delete(data->gpgpu);
-  data->gpgpu = NULL;
   if (data->type == EnqueueNativeKernel) {
     free(data->ptr);
     free(data->mem_loc);
