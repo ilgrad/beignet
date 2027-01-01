@@ -98,7 +98,9 @@ static cl_int cl_enqueue_map_buffer(enqueue_data *data, cl_int status) {
   if (ptr == NULL) return CL_MAP_FAILURE;
   if (mem->flags & CL_MEM_USE_HOST_PTR && !mem->is_userptr) {
     const size_t offset = data->offset + ((struct _cl_mem_buffer *)mem)->sub_offset;
-    memcpy((char *)mem->host_ptr + offset, ptr + data->offset, data->size);
+    char *host = (char *)mem->host_ptr + offset;
+    /* The memory of the application may be read-only, and then it has the same content */
+    if (memcmp(host, ptr + data->offset, data->size) != 0) memcpy(host, ptr + data->offset, data->size);
   }
   return CL_SUCCESS;
 }

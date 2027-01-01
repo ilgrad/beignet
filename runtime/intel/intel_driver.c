@@ -192,6 +192,14 @@ cl_buffer cl_buffer_alloc_userptr(cl_driver driver, void *data, size_t size) {
   if (bo == NULL)
     bo = drm_intel_bo_alloc_userptr(driver->bufmgr, "userptr", data, I915_TILING_NONE, 0, size,
                                     I915_USERPTR_UNSYNCHRONIZED);
+  if (bo == NULL) return NULL;
+  /* The GPU needs pages that it may write. The system looks at them only when they are used, and a launch with constant
+     data of a program would fail. This makes it look now */
+  struct drm_i915_gem_set_domain domain = {.handle = bo->handle, .read_domains = I915_GEM_DOMAIN_CPU};
+  if (drmIoctl(driver->fd, DRM_IOCTL_I915_GEM_SET_DOMAIN, &domain) != 0) {
+    drm_intel_bo_unreference(bo);
+    return NULL;
+  }
   return bo;
 }
 
