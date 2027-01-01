@@ -1750,31 +1750,43 @@ static const Instruction *getInstructionUseLocal(const Value *v) {
   return insn;
 }
 
+static const Function *getFunctionUsingLocal(const GlobalVariable &v) {
+  const Instruction *insn = getInstructionUseLocal(&v);
+  GBE_ASSERT(insn && "Can't find a valid reference instruction for local variable.");
+  return insn->getParent()->getParent();
+}
+
+static uint32_t placeLocal(const GlobalVariable &v, uint32_t offset) {
+  const DataLayout &layout = v.getParent()->getDataLayout();
+  return alignUp(offset,
+                 std::max<uint32_t>(v.getAlign().valueOrOne().value(), getAlignmentByte(layout, v.getValueType())));
+}
+
+/* Address 0 is NULL, so the variables start behind it. Only if they need all of the local memory one of them gets it */
+static uint32_t getFirstLocalOffset(const Function &F) {
+  const uint32_t reserved = 4, localMemorySize = 64 * 1024;
+  uint32_t end = reserved;
+  for (const GlobalVariable &v : F.getParent()->globals())
+    if (v.isConstantUsed() && addressSpaceLLVMToGen(v.getType()->getAddressSpace()) == ir::MEM_LOCAL &&
+        getFunctionUsingLocal(v) == &F)
+      end = placeLocal(v, end) + getTypeByteSize(F.getParent()->getDataLayout(), v.getValueType());
+  return end <= localMemorySize ? reserved : 0;
+}
+
 void GenWriter::allocateGlobalVariableRegister(Function &F) {
+  const uint32_t firstLocalOffset = getFirstLocalOffset(F);
   // Allocate a address register for each global variable
   for (const GlobalVariable &v : TheModule->globals()) {
     if (!v.isConstantUsed()) continue;
 
     ir::AddressSpace addrSpace = addressSpaceLLVMToGen(v.getType()->getAddressSpace());
     if (addrSpace == ir::MEM_LOCAL) {
-      const Value *val = cast<Value>(&v);
-      const Instruction *insn = getInstructionUseLocal(val);
-      GBE_ASSERT(insn && "Can't find a valid reference instruction for local variable.");
-
-      const BasicBlock *bb = insn->getParent();
-      const Function *func = bb->getParent();
-      if (func != &F) continue;
+      if (getFunctionUsingLocal(v) != &F) continue;
 
       ir::Function &f = ctx.getFunction();
       f.setUseSLM(true);
-      const Constant *c = v.getInitializer();
-      Type *ty = c->getType();
-      uint32_t oldSlm = f.getSLMSize();
-      // FIXME temporary reserve 4 bytes to avoid 0 address
-      if (oldSlm == 0) oldSlm = 4;
-      const uint32_t start = alignUp(oldSlm, std::max<uint32_t>(v.getAlign().valueOrOne().value(),
-                                                                getAlignmentByte(TheModule->getDataLayout(), ty)));
-      f.setSLMSize(start + getTypeByteSize(TheModule->getDataLayout(), ty));
+      const uint32_t start = placeLocal(v, std::max(f.getSLMSize(), firstLocalOffset));
+      f.setSLMSize(start + getTypeByteSize(TheModule->getDataLayout(), v.getValueType()));
 
       this->newRegister(const_cast<GlobalVariable *>(&v));
       ir::Register reg = regTranslator.getScalar(const_cast<GlobalVariable *>(&v), 0);

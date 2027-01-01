@@ -163,6 +163,7 @@ rows compare the LLVM 14 version. Its image checks are fewer because a failed co
 | Runtime | A program with `clRetainProgram` could not be built | Every reference counted as a kernel of the program |
 | Runtime | A program of OpenCL C 1.2 that was loaded from its binary ran work-groups of different sizes | The binary did not say that they must be equal |
 | Runtime | A range of 2⁶⁴ work-groups never returned from `clEnqueueNDRangeKernel` | The product of the three numbers wrapped to 0, and the search for groups had no end |
+| Vectors and compiler | A kernel with all 64 KB of the local memory in variables did not start | The compiler kept 4 bytes free in any case, so that no variable has the address 0 |
 | Vectors and compiler | A pointer to a vector as an argument for a pointer to its elements was an error | New versions of Clang reject it, older ones and other drivers only warn. Programs such as ffmpeg rely on it |
 
 <!-- /bugs -->
