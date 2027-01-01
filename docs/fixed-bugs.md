@@ -158,5 +158,7 @@ rows compare the LLVM 14 version. Its image checks are fewer because a failed co
 | Runtime | Invalid programs in the lists of `clCompileProgram` and `clLinkProgram` crashed the application | Only the first argument was checked |
 | Runtime | Releasing a queue could block forever if another thread completed a user event | The queue ignored the message as soon as it had no references |
 | Runtime | `CL_CONTEXT_REFERENCE_COUNT` was too large, and with several threads a context could stay in memory | The kernels that the driver uses itself were counted as references |
+| Runtime | Kernels with a buffer over constant data of the program (`CL_MEM_USE_HOST_PTR`) did nothing, without an error | The graphics unit can only use pages that may be written. Linux refused the launch, now the data is copied |
+| Vectors and compiler | A pointer to a vector as an argument for a pointer to its elements was an error | New versions of Clang reject it, older ones and other drivers only warn. Programs such as ffmpeg rely on it |
 
 <!-- /bugs -->

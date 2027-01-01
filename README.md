@@ -15,12 +15,13 @@ maintained any more. Intel stopped [beignet](https://gitlab.freedesktop.org/beig
 | | LLVM 14 version | this version |
 |---|---|---|
 | `double` | wrong results | **works**, all functions, 51 GFLOPS |
-| Fixed bugs | | **124**, most of them gave wrong results without a message |
+| Fixed bugs | | **126**, most of them gave wrong results without a message |
 | 64-bit division, `rotate` | 1x | **7 to 11 times faster** |
 | Matrices 2048 x 2048 | 69 GFLOPS | **148 GFLOPS** |
 | 100,003 work items without a group size | 1x | **46 times faster** |
 | Source code | 155,000 lines | **88,000 lines**, C++26 |
 | Installation | build it with LLVM 14 | **unpack one folder**, LLVM is inside |
+| Programs | | darktable, GIMP's engine, OpenCV, ffmpeg, CLBlast: [tested](docs/programs.md) |
 | Next LLVM | | **already works with LLVM 24**, built again every week |
 | Checks after every change | | build, 642 kernels, memory errors, format |
 
@@ -111,6 +112,7 @@ graphics unit share the same memory. All numbers: [docs/performance.md](docs/per
 
 - [Fixed bugs](docs/fixed-bugs.md): what went wrong, and why
 - [Performance](docs/performance.md): all measurements, accuracy of the math functions
+- [Programs](docs/programs.md): darktable, GEGL, OpenCV, ffmpeg and CLBlast against the processor
 - [Development](docs/development.md): folders, build, tests, how to move to the next LLVM
 
 License: LGPL 2.1 or later, see [COPYING](COPYING), and for some parts

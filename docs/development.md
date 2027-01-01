@@ -47,11 +47,12 @@ Then choose a preset:
 The archive `beignet-VERSION-Linux-x86_64-test.tar.xz` of a release contains the driver, `utest` and
 `tests/report.sh`, for people with other hardware.
 
-The checks in `tests/python` need `pyopencl` and `numpy`, the random programs also gcc.
+The checks in `tests/python` need `pyopencl` and `numpy`, the random programs also gcc. The three with other programs
+need these instead of `pyopencl`.
 
 | Check | What it does |
 |---|---|
-| `utest` | 756 tests of the API and of single features |
+| `utest` | 757 tests of the API and of single features |
 | `kernels-*` | compiles all test kernels for Ivy Bridge, Bay Trail and Haswell, twice, the code must be the same and without a jump to itself |
 | `check-api` | buffers, queues, events, threads, binaries, error codes |
 | `check-images` | 25 formats, 6 image types, all samplers, copies, fills, maps |
@@ -64,6 +65,7 @@ The checks in `tests/python` need `pyopencl` and `numpy`, the random programs al
 | `check-divide` | `float` divided by constants |
 | `check-double` | operators, conversions and functions of `double`: exact, or within the limits of the specification |
 | `check-half` | the same for `half`, functions of one number with all 65,536 values (`-v 4`: with vectors) |
+| `check-ffmpeg`, `check-opencv`, `check-gegl` | filters of these programs against the processor, [results](programs.md) |
 | `fuzz`, `fuzz-types`, `fuzz-memory` | random programs against gcc, also with relaxed math; `fuzz.py SECONDS SEED` |
 
 GitHub has no old Intel graphics, so its workflow builds the package, compiles all kernels, looks for memory errors
