@@ -6,8 +6,10 @@ of them convert colors, so an operation that runs on the GPU has more.
 
 Not here: c2g takes random numbers, gaussian-blur-selective and motion-blur-circular have another algorithm on the
 processor (PoCL gives the picture of this driver, apart from the border of the second one), and some operations of
-GEGL 0.4.72 have a kernel that is never used."""
-import os, subprocess, sys, tempfile
+GEGL 0.4.72 have a kernel that is never used.
+
+With --speed it measures instead: milliseconds for 12 megapixels on the processor and on the GPU, as GEGL reports them."""
+import os, re, statistics, subprocess, sys, tempfile
 
 import cv2
 import numpy as np
@@ -51,6 +53,29 @@ vignette""".splitlines()
 r = np.random.default_rng(1)
 y, x = np.mgrid[0:421, 0:533]
 picture = np.stack([128 + 100 * np.sin(x / 37 + y / 91), 128 + 90 * np.cos(x * y / 9000), (x + y) % 256], -1) + r.integers(-8, 9, (421, 533, 3))
+
+
+def milliseconds(source, name, settings, opencl):
+    """GEGL_DEBUG_TIME prints the total time, and the share of each part in the part above it"""
+    done = subprocess.run(["gegl", source, "-o", f"{os.path.dirname(source)}/out.ppm", "--", name, *settings], capture_output=True, text=True,
+                          timeout=300, env=os.environ | {"GEGL_USE_OPENCL": opencl, "GEGL_DEBUG_TIME": "yes"}, check=True)
+    text = done.stdout + done.stderr
+    share = lambda part: float(re.search(rf"^ +{part} +([\d.]+)%", text, re.M)[1]) / 100
+    return float(re.search(r"Total time: ([\d.]+)s", text)[1]) * share("process") * share(f"gegl:{name}") * 1000
+
+
+if "--speed" in sys.argv:
+    with tempfile.TemporaryDirectory() as work:
+        source = f"{work}/in.png"
+        cv2.imwrite(source, cv2.resize(np.clip(picture, 0, 255).astype("u1"), (4000, 3000)))
+        for name, *settings in map(str.split, OPS):
+            if "crop" in settings or name in ("dropshadow", "high-pass"): continue  # no picture as input, or several operations
+            times = {"no": [], "yes": []}
+            milliseconds(source, name, settings, "yes")  # compiles the kernels
+            for opencl in ("no", "yes", "yes", "no", "no", "yes"): times[opencl].append(milliseconds(source, name, settings, opencl))
+            cpu, gpu = (statistics.median(times[opencl]) for opencl in ("no", "yes"))
+            print(f"| {name} | {cpu:.0f} | {gpu:.0f} | {cpu / gpu:.1f} |", flush=True)
+    sys.exit()
 bad = 0
 with tempfile.TemporaryDirectory() as work:
     source = f"{work}/in.png"

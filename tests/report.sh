@@ -7,11 +7,16 @@ report=report.txt max_resets=3
 exec 9<report.sh
 flock -n 9 || { echo "The tests are running already"; exit 1; }
 
+device=$(./utest none 2>&1 </dev/null) # only prints the name of the device
+if [ $? = 77 ]; then echo "$device"; exit 1; fi
+driver="Driver: $(head -1 <<<"$device")"
+mapfile -t names < <(./utest -l)
+if [ ${#names[@]} = 0 ]; then echo "utest has no list of tests"; exit 1; fi
+if [ -s $report ] && [ "$(head -1 $report)" != "$driver" ]; then mv $report $report.old; fi # of another version
+
 if [ ! -s $report ]; then
-  device=$(./utest none 2>&1 </dev/null) # only prints the name of the device
-  if [ $? = 77 ]; then echo "$device"; exit 1; fi
   {
-    echo "Driver: $(head -1 <<<"$device")"
+    echo "$driver"
     echo "Processor: $(sed -n 's/^model name.*: //p' /proc/cpuinfo | head -1)"
     for card in /sys/class/drm/card?/device; do echo "Graphics: $(cat "$card/vendor" "$card/device" | xargs)"; done
     echo "System: $(. /etc/os-release; echo "$PRETTY_NAME"), Linux $(uname -r)"
@@ -24,7 +29,6 @@ fi
 echo "Save your work first: an error in the driver can freeze the desktop. Ctrl+C stops the tests."
 sleep 5
 trap 'sed -i "\$d" $report; echo; exit 130' INT # this test runs again the next time
-mapfile -t names < <(./utest -l)
 for i in "${!names[@]}"; do
   name=${names[i]}
   grep -q "^$name:" $report && continue
@@ -47,5 +51,7 @@ for i in "${!names[@]}"; do
   fi
 done
 printf '\r\033[K'
-printf '%d ok, %d failed or without a result\n' "$(grep -c ': ok$' $report)" "$(grep -c -E '^[a-z].*: (FAILED|NO RESULT)' $report)" | tee -a $report
+ok=$(grep -c ': ok$' $report)
+printf '%d ok, %d failed or without a result\n' "$ok" "$(grep -c -E '^[a-z].*: (FAILED|NO RESULT)' $report)" | tee -a $report
 echo "Please attach $PWD/$report to an issue: https://github.com/ilgrad/beignet/issues"
+[ "$ok" = ${#names[@]} ]

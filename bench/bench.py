@@ -88,10 +88,12 @@ def run(dev):
     show("  n-body, 8192 points", n * n / t / 1e6, "M pairs/s", np.max(abs(r - w)) / np.max(abs(w)), 1e-13)
 
 
+found = False
 for plat in cl.get_platforms():
     for dev in plat.get_devices():
         if len(sys.argv) < 2 or sys.argv[1] in dev.name:
+            found = True
             print(f"{dev.name} | {plat.name} | {dev.version.strip()} | {dev.max_compute_units} units, {dev.max_clock_frequency} MHz, "
                   f"{dev.global_mem_size >> 20} MB, double: {'yes' if 'fp64' in dev.extensions else 'no'}")
             run(dev)
-sys.exit(bool(wrong))
+sys.exit(bool(wrong) if found else "no such device")

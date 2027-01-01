@@ -2,8 +2,9 @@
 
 Needs ffmpeg with OpenCL. Some filters have another algorithm on the processor or none ("-"). They need a second OpenCL
 driver to compare with, such as PoCL: SECOND_VENDORS=folder with its .icd file. Then all filters are compared with it.
-Values are rounded differently, so a small difference is allowed."""
-import os, subprocess, sys, tempfile
+Values are rounded differently, so a small difference is allowed.
+With --speed it measures instead: pictures of 1920 x 1080 per second on the processor and on the GPU."""
+import os, statistics, subprocess, sys, tempfile, time
 
 import numpy as np
 
@@ -51,7 +52,6 @@ MIRROR = """kernel void mirror(write_only image2d_t to, unsigned int index, read
 
 
 
-
 def run(name, form, work, vendors=None, opencl=True):
     up, down = (",hwupload", f",hwdownload,format={form}") if opencl else ("", "")
     # tonemap measures the brightness for the next frame, and the order of the groups changes the result
@@ -82,6 +82,29 @@ def inside(data, name, form):
                            frames[:, w * h:].reshape(-1, h // 2, w // 2)[:, b:-b, b:-b].ravel()])
 
 
+def speed(file, form, work, opencl):
+    """Pictures per second, with the way to the GPU and back. The difference of a long and a short run leaves out the start"""
+    device = ["-init_hw_device", "opencl=gpu:0.0", "-filter_hw_device", "gpu"] if opencl else []
+    graph = f"format={form},hwupload,{work},hwdownload,format={form}" if opencl else f"format={form},{work}"
+    def seconds(count):
+        start = time.perf_counter()
+        subprocess.run(["ffmpeg", "-v", "error", "-nostdin", *device, "-stream_loop", "-1", "-f", "rawvideo", "-pix_fmt", form, "-s", "1920x1080", "-i", file,
+                        "-vf", graph, "-frames:v", str(count), "-f", "null", "-"], check=True, timeout=300)
+        return time.perf_counter() - start
+    return 120 / (seconds(130) - seconds(10))
+
+
+if "--speed" in sys.argv:
+    with tempfile.TemporaryDirectory() as work:
+        for name, form, gpu, cpu, _ in TESTS:
+            if cpu == "-" or name.startswith(TWO): continue
+            file, values = f"{work}/{form}", {False: [], True: []}
+            if not os.path.exists(file):
+                subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=1920x1080,noise=alls=20:allf=t", "-pix_fmt", form, "-frames:v", "10", "-f", "rawvideo", file], check=True)
+            for opencl in (False, True, True, False, False, True): values[opencl].append(speed(file, form, gpu if opencl else cpu, opencl))
+            a, b = (statistics.median(values[opencl]) for opencl in (False, True))
+            print(f"| {name} | {a:.0f} | {b:.0f} | {b / a:.1f} |", flush=True)
+    sys.exit()
 second = os.environ.get("SECOND_VENDORS")
 bad = tested = 0
 for name, form, gpu, cpu, allowed in TESTS:

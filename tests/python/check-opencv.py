@@ -1,8 +1,9 @@
 """Functions of OpenCV on the GPU (UMat) against the same functions on the processor.
 
 Needs opencv-python-headless. Without OpenCL code for a case OpenCV calculates on the processor without a word, so
-the cache of the driver is watched: "programs" counts what OpenCV has compiled for the function."""
-import os, sys, tempfile
+the cache of the driver is watched: "programs" counts what OpenCV has compiled for the function.
+With --speed it measures instead: milliseconds on the processor and on the GPU."""
+import os, statistics, sys, tempfile, time
 
 cache = tempfile.TemporaryDirectory()
 os.environ["OCL_CACHE_DIR"] = cache.name
@@ -106,6 +107,28 @@ TESTS = [
     ("matchTemplate", 1e-4, lambda p: cv2.matchTemplate(p, real[300:340, 500:550], cv2.TM_CCORR), real),
     ("fastNlMeans", 1, lambda p: cv2.fastNlMeansDenoising(p, None, 10, 7, 15), gray[:400, :500]),
 ]
+
+
+def speed(function, args):
+    """Median of 5 rounds in turns. The data stays on its side, and one round is many calls, so that the GPU gets to its full clock"""
+    data, calls, times = {False: args, True: [cv2.UMat(v) for v in args]}, {False: 1, True: 1}, {False: [], True: []}
+    for number in range(7):
+        for gpu in (False, True) if number % 2 else (True, False):
+            cv2.ocl.setUseOpenCL(gpu)
+            start = time.perf_counter()
+            for _ in range(calls[gpu]): function(*data[gpu])
+            cv2.ocl.finish()
+            one = (time.perf_counter() - start) / calls[gpu]
+            if number < 2: calls[gpu] = min(max(int(0.3 / one), 1), 300)
+            else: times[gpu].append(one * 1000)
+    return [statistics.median(times[gpu]) for gpu in (False, True)]
+
+
+if "--speed" in sys.argv:
+    for name, _, function, *args in TESTS:
+        cpu, gpu = speed(function, args)
+        print(f"| {name} | {cpu:.2f} | {gpu:.2f} | {cpu / gpu:.1f} |", flush=True)
+    sys.exit()
 bad = compiled = 0
 for name, allowed, function, *args in TESTS:
     if len(sys.argv) > 1 and sys.argv[1] not in name: continue
@@ -114,9 +137,9 @@ for name, allowed, function, *args in TESTS:
         cv2.ocl.setUseOpenCL(False); want = np.asarray(function(*args)).astype("f8")
         cv2.ocl.setUseOpenCL(True); got = function(*[cv2.UMat(v) for v in args])
         got = np.asarray(got.get() if isinstance(got, cv2.UMat) else got).astype("f8").reshape(want.shape)
-        scale = 1 if allowed >= 1 or not allowed else np.abs(want).max()
+        scale = 1 if allowed >= 1 or not allowed else np.abs(want).max() or 1
         d = np.abs(got - want) / scale
-        above = (d > allowed).sum() - (name == "Canny")  # there one pixel differs, also with PoCL
+        above = (~(d <= allowed)).sum() - (name == "Canny")  # there one pixel differs, also with PoCL
         ok, text = bool(above <= 0), f"largest difference {d.max():.2g}, allowed {allowed:g}, above it {(d > allowed).mean() * 100:.3g} %"
     except (cv2.error, ValueError) as e: ok, text = False, str(e).strip()[:200]
     programs = sum(len(f) for _, _, f in os.walk(cache.name)) - before
