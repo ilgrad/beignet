@@ -53,7 +53,10 @@ void cl_kernel_delete(cl_kernel k) {
   free(k->images);
   cl_accelerator_intel_delete(k->accel);
   cl_speed_delete(k->speed);
-  if (k->ref_its_program) cl_program_delete(k->program);
+  if (k->ref_its_program) {
+    __atomic_fetch_sub(&k->program->user_kernel_n, 1, __ATOMIC_SEQ_CST);
+    cl_program_delete(k->program);
+  }
   CL_OBJECT_DESTROY_BASE(k);
   free(k);
 }
@@ -107,6 +110,7 @@ cl_kernel cl_kernel_dup(cl_kernel from) {
   drm_intel_bo_reference(k->bo);
   k->ref_its_program = true;
   cl_program_add_ref(k->program);
+  __atomic_fetch_add(&k->program->user_kernel_n, 1, __ATOMIC_SEQ_CST);
   return k;
 }
 
@@ -272,7 +276,7 @@ size_t cl_kernel_get_local_arg_size(cl_kernel k) {
 bool cl_kernel_allows_rest(cl_kernel k) {
   static const enum gbe_curbe_type sizes[] = {GBE_CURBE_LOCAL_SIZE_X, GBE_CURBE_LOCAL_SIZE_Y, GBE_CURBE_LOCAL_SIZE_Z,
                                               GBE_CURBE_GROUP_NUM_X,  GBE_CURBE_GROUP_NUM_Y,  GBE_CURBE_GROUP_NUM_Z};
-  if (!k->program->uniform_groups) return true;
+  if (!gbe_kernel_wants_uniform_groups(k->opaque)) return true;
   /* The language promises groups of the same size, allow it for kernels that cannot see the difference */
   for (size_t i = 0; i < ELEMENTS(sizes); i++)
     if (gbe_kernel_get_curbe_offset(k->opaque, sizes[i], 0) >= 0) return false;

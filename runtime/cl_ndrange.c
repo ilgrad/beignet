@@ -238,7 +238,7 @@ static bool get_groups(const cl_ndrange *range, size_t n[3], size_t size[3], siz
     n[d] = rest ? size[d] > 0 : global / local;
     first[d] = rest ? global / local : 0;
   }
-  return n[0] * n[1] * n[2] > 0;
+  return n[0] > 0 && n[1] > 0 && n[2] > 0;
 }
 
 size_t cl_ndrange_next(cl_ndrange *range, cl_kernel k, size_t max_threads) {

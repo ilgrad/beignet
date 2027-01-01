@@ -230,6 +230,7 @@ cl_int clEnqueueNDRangeKernel(cl_command_queue command_queue, cl_kernel kernel, 
       for (i = 0; i < work_dim; ++i) fixed_global_sz[i] = global_work_size[i];
     }
     for (i = 0; global_work_offset != NULL && i < work_dim; ++i) fixed_global_off[i] = global_work_offset[i];
+    const bool uniform_groups = gbe_kernel_wants_uniform_groups(kernel->opaque);
 
     if (local_work_size != NULL) {
       for (i = 0; i < work_dim; ++i) {
@@ -238,7 +239,7 @@ cl_int clEnqueueNDRangeKernel(cl_command_queue command_queue, cl_kernel kernel, 
           err = CL_INVALID_WORK_GROUP_SIZE;
         else if (local_work_size[i] > command_queue->ctx->device->max_work_group_size)
           err = CL_INVALID_WORK_ITEM_SIZE;
-        else if (kernel->program->uniform_groups && fixed_global_sz[i] % local_work_size[i])
+        else if (uniform_groups && fixed_global_sz[i] % local_work_size[i])
           err = CL_INVALID_WORK_GROUP_SIZE;
         if (err != CL_SUCCESS) break;
       }
@@ -250,7 +251,7 @@ cl_int clEnqueueNDRangeKernel(cl_command_queue command_queue, cl_kernel kernel, 
     } else {
       choose_local_size(kernel, work_dim, global_work_size, fixed_local_sz);
       for (i = 0; i < 3; ++i)
-        if (kernel->program->uniform_groups && kernel->compile_wg_sz[0] && fixed_global_sz[i] % fixed_local_sz[i])
+        if (uniform_groups && kernel->compile_wg_sz[0] && fixed_global_sz[i] % fixed_local_sz[i])
           err = CL_INVALID_WORK_GROUP_SIZE;
       if (err != CL_SUCCESS) break;
     }

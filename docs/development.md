@@ -52,7 +52,7 @@ need these instead of `pyopencl`.
 
 | Check | What it does |
 |---|---|
-| `utest` | 757 tests of the API and of single features |
+| `utest` | 760 tests of the API and of single features |
 | `kernels-*` | compiles all test kernels for Ivy Bridge, Bay Trail and Haswell, twice, the code must be the same and without a jump to itself |
 | `check-api` | buffers, queues, events, threads, binaries, error codes |
 | `check-images` | 25 formats, 6 image types, all samplers, copies, fills, maps |
@@ -100,7 +100,8 @@ Environment variables, `1` or `0` if the table has no value:
 | `OCL_SIMD_WIDTH=8` or `16` | work items per thread |
 | `OCL_STRICT_CONFORMANCE=0` | short math functions, like `-cl-fast-relaxed-math` |
 
-If you suspect the compiler, switch single steps off: `OCL_OPTIMIZE_PHI_MOVES=0`, `OCL_OPTIMIZE_ADDRESS=0`,
+If you suspect the compiler, switch the optimization off with `OCL_OPTIMIZE=0`, or `-cl-opt-disable` for one program.
+If the result changes, look for the step: `OCL_OPTIMIZE_PHI_MOVES=0`, `OCL_OPTIMIZE_ADDRESS=0`,
 `OCL_OPTIMIZE_BRANCH_FLAG=0`, `OCL_OPTIMIZE_IF_BLOCK=0`, `OCL_OPTIMIZE_INT64_DIV=0`, `OCL_REUSE_HOLE_REG=0`,
 `OCL_POST_ALLOC_INSN_SCHEDULE=0`.
 

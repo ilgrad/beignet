@@ -1494,6 +1494,8 @@ void GenWriter::emitFunctionPrototype(Function &F) {
   }
 
   ctx.getFunction().setCompileWorkGroupSize(reqd_wg_sz[0], reqd_wg_sz[1], reqd_wg_sz[2]);
+  ctx.getFunction().setUniformGroups(F.hasFnAttribute("uniform-work-group-size") &&
+                                     F.getFnAttribute("uniform-work-group-size").getValueAsString() != "false");
   ctx.getFunction().setLaneOrder(findLaneOrder(F, *LI));
   if (reqd_sg_sz) ctx.setSimdWidth(reqd_sg_sz);
 

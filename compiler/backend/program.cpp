@@ -27,6 +27,7 @@
 #include "backend/gen_context.hpp"
 #include "gen_devices.h"
 #include "ir/unit.hpp"
+#include "llvm/clang_frontend.hpp"
 #include "llvm/llvm_to_gen.hpp"
 #include "sys/cvar.hpp"
 
@@ -45,6 +46,7 @@ namespace gbe {
 
 BVAR(OCL_OUTPUT_GEN_IR, false);
 BVAR(OCL_STRICT_CONFORMANCE, true);
+BVAR(OCL_OPTIMIZE, true);
 IVAR(OCL_SIMD_WIDTH, 8, 15, 16); // 15: the compiler chooses
 
 int32_t Kernel::getCurbeOffset(gbe_curbe_type type, uint32_t subType) const {
@@ -102,18 +104,22 @@ bool Program::link(const Program &other, std::string &log) {
   return true;
 }
 
-bool Program::build(bool fastMath, const std::string &asmFileName, std::string &log) {
+bool Program::build(const BuildOptions &options, std::string &log) {
   clear();
   if (!module) return false;
-  const bool relaxMath = fastMath || !OCL_STRICT_CONFORMANCE;
+  const std::string &asmFileName = options.asmFile;
+  const bool relaxMath = options.fastMath || !OCL_STRICT_CONFORMANCE;
+  if (options.uniformGroups)
+    for (llvm::Function &function : *module) function.addFnAttr("uniform-work-group-size");
+  const bool optimize = options.optimize && OCL_OPTIMIZE;
   bool valid = true;
-  bool done = compile(true, true, relaxMath, asmFileName, valid, log);
+  bool done = compile(optimize, true, relaxMath, asmFileName, valid, log);
   // An optimization may have made something that the backend does not know
   if (!valid) done = compile(false, true, relaxMath, asmFileName, valid, log);
   // An IF, ELSE or WHILE is too far from its target. Jumps can be longer.
   if (!done && valid && branchTooLong) {
     std::string repeated;
-    done = compile(true, false, relaxMath, asmFileName, valid, repeated);
+    done = compile(optimize, false, relaxMath, asmFileName, valid, repeated);
   }
   return done;
 }
@@ -178,6 +184,7 @@ std::unique_ptr<Kernel> Program::compileKernel(const ir::Unit &unit, ir::Functio
       kernel->printfSet = *function.getPrintfSet();
       kernel->functionAttributes = function.getFunctionAttributes();
       std::copy_n(function.getCompileWorkGroupSize(), 3, kernel->compileWgSize);
+      kernel->uniformGroups = function.getUniformGroups();
       kernel->laneOrder = function.getLaneOrder();
       return kernel;
     }
@@ -202,7 +209,7 @@ std::unique_ptr<Kernel> Program::compileKernel(const ir::Unit &unit, ir::Functio
 /* The first byte is the version of the format: change it with every change of
    * write(). The driver also looks for "\1GENC", see cl_program.c. */
 static std::string binaryHeader(uint32_t deviceID) {
-  return std::string("\4GENC") + (IS_GEN75(deviceID) ? "HSW" : IS_BAYTRAIL_T(deviceID) ? "BYT" : "IVB");
+  return std::string("\5GENC") + (IS_GEN75(deviceID) ? "HSW" : IS_BAYTRAIL_T(deviceID) ? "BYT" : "IVB");
 }
 
 void Kernel::write(BinaryWriter &out) const {
@@ -236,6 +243,7 @@ void Kernel::write(BinaryWriter &out) const {
   out.write(variablesBti);
   out.write(slmSize);
   out.write(compileWgSize);
+  out.write(uniformGroups);
   out.write(laneOrder);
   out.write(functionAttributes);
   samplerSet.write(out);
@@ -276,6 +284,7 @@ void Kernel::read(BinaryReader &in) {
   in.read(variablesBti);
   in.read(slmSize);
   in.read(compileWgSize);
+  in.read(uniformGroups);
   in.read(laneOrder);
   in.read(functionAttributes);
   samplerSet.read(in);

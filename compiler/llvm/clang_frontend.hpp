@@ -41,6 +41,8 @@ namespace gbe {
 struct BuildOptions {
   std::vector<std::string> clang; //!< What clang gets
   bool fastMath = false;          //!< -cl-fast-relaxed-math
+  bool optimize = true;           //!< false for -cl-opt-disable
+  bool uniformGroups = false;     //!< -cl-uniform-work-group-size
   // To look at the results, for the search of errors in this compiler
   std::string llvmFile;    //!< -dump-opt-llvm=
   std::string bitcodeFile; //!< -dump-spir-binary=

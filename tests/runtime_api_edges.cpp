@@ -226,6 +226,92 @@ static void runtime_build_again(void) {
 }
 MAKE_UTEST_FROM_FUNCTION(runtime_build_again)
 
+/* Only kernels forbid to build a program again, other references to it do not. */
+static void runtime_build_retained(void) {
+  const char *source = "kernel void f(global int *o) { o[0] = 1; } kernel void g(global int *o) { o[0] = 2; }";
+  cl_int err;
+  cl_kernel both[2];
+  const auto build = [] { return clBuildProgram(program, 1, &device, "", NULL, NULL); };
+  OCL_CALL2(clCreateProgramWithSource, program, ctx, 1, &source, NULL);
+  OCL_CALL(clRetainProgram, program);
+  OCL_ASSERT(build() == CL_SUCCESS && build() == CL_SUCCESS);
+  OCL_CALL(clReleaseProgram, program);
+  OCL_CALL(clCreateKernelsInProgram, program, 2, both, NULL);
+  cl_kernel copy = clCloneKernel(both[0], &err);
+  OCL_ASSERT(err == CL_SUCCESS);
+  for (cl_kernel k : {both[0], copy, both[1]}) {
+    OCL_ASSERT(build() == CL_INVALID_OPERATION);
+    OCL_ASSERT(clCompileProgram(program, 1, &device, "", 0, NULL, NULL, NULL, NULL) == CL_INVALID_OPERATION);
+    OCL_CALL(clReleaseKernel, k);
+  }
+  OCL_ASSERT(build() == CL_SUCCESS);
+}
+MAKE_UTEST_FROM_FUNCTION(runtime_build_retained)
+
+/* Groups of different sizes are an error in OpenCL C 1.2, also if the program was a binary in between. */
+static void runtime_uniform_groups_in_binary(void) {
+  const char *source = "kernel void f(global int *o) { o[get_global_id(0)] = get_local_size(0); }";
+  const size_t n = 20, local = 16;
+  OCL_CREATE_BUFFER(buf[0], 0, n * 4, NULL);
+  const auto run = [&](cl_program p) {
+    if (kernel) clReleaseKernel(kernel);
+    OCL_CALL2(clCreateKernel, kernel, p, "f");
+    OCL_SET_ARG(0, sizeof(cl_mem), &buf[0]);
+    return clEnqueueNDRangeKernel(queue, kernel, 1, NULL, &n, &local, 0, NULL, NULL);
+  };
+  const auto copy = [&](cl_program p) {
+    const std::string binary = program_binary(p);
+    const unsigned char *data = (const unsigned char *)binary.data();
+    const size_t size = binary.size();
+    cl_program result;
+    OCL_CALL2(clCreateProgramWithBinary, result, ctx, 1, &device, &size, &data, NULL);
+    clReleaseProgram(p);
+    return result;
+  };
+  for (const auto &[options, expected] : {std::pair("", CL_INVALID_WORK_GROUP_SIZE),
+                                          {"-cl-std=CL3.0", CL_SUCCESS},
+                                          {"-cl-std=CL3.0 -cl-uniform-work-group-size", CL_INVALID_WORK_GROUP_SIZE}}) {
+    cl_program built, object, linked;
+    OCL_CALL2(clCreateProgramWithSource, built, ctx, 1, &source, NULL);
+    OCL_CALL(clBuildProgram, built, 1, &device, options, NULL, NULL);
+    OCL_ASSERT(run(built) == expected);
+    built = copy(built);
+    OCL_CALL(clBuildProgram, built, 1, &device, "", NULL, NULL);
+    OCL_ASSERT(run(built) == expected);
+    clReleaseProgram(built);
+
+    OCL_CALL2(clCreateProgramWithSource, object, ctx, 1, &source, NULL);
+    OCL_CALL(clCompileProgram, object, 1, &device, options, 0, NULL, NULL, NULL, NULL);
+    object = copy(object);
+    OCL_CALL2(clLinkProgram, linked, ctx, 1, &device, "", 1, &object, NULL, NULL);
+    OCL_ASSERT(run(linked) == expected);
+    clReleaseProgram(object);
+    clReleaseProgram(linked);
+  }
+}
+MAKE_UTEST_FROM_FUNCTION(runtime_uniform_groups_in_binary)
+
+/* Without optimization the code is another one, its results are the same. */
+static void runtime_build_without_optimization(void) {
+  const char *source =
+      "kernel void f(global int *o) { o[0] = 0; for (int i = 0; i < 10; i++) o[0] += o[1] * i + o[1]; }";
+  std::string binary[2];
+  OCL_CREATE_BUFFER(buf[0], 0, 8, NULL);
+  for (int i = 0; i < 2; i++) {
+    cl_int data[2] = {0, 3};
+    const size_t one = 1;
+    OCL_CALL(cl_kernel_from_source, source, "f", i ? "-cl-opt-disable" : "");
+    binary[i] = program_binary(program);
+    OCL_SET_ARG(0, sizeof(cl_mem), &buf[0]);
+    OCL_CALL(clEnqueueWriteBuffer, queue, buf[0], CL_TRUE, 0, 8, data, 0, NULL, NULL);
+    OCL_CALL(clEnqueueNDRangeKernel, queue, kernel, 1, NULL, &one, NULL, 0, NULL, NULL);
+    OCL_CALL(clEnqueueReadBuffer, queue, buf[0], CL_TRUE, 0, 8, data, 0, NULL, NULL);
+    OCL_ASSERT(data[0] == 3 * 55);
+  }
+  OCL_ASSERT(binary[0] != binary[1]);
+}
+MAKE_UTEST_FROM_FUNCTION(runtime_build_without_optimization)
+
 /* The argument of a reduction still has its value afterwards. */
 static void compiler_group_argument(void) {
   const size_t n = 64, local = 32;

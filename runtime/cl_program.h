@@ -39,12 +39,12 @@ struct _cl_program {
   gbe_program opaque;                 /* the compiler has the LLVM IR and the machine code */
   cl_program_binary_type binary_type; /* what opaque is */
   bool has_arg_info;                  /* clGetKernelArgInfo() works: it was built with -cl-kernel-arg-info */
-  bool uniform_groups;                /* all work groups must have the same size */
   bool has_ir;                        /* opaque can be built again */
   cl_kernel *ker;                     /* the kernels are copied for the user */
   cl_uint ker_n;
-  cl_buffer variables; /* the variables in global memory, NULL if there are none */
-  char *binary;        /* what clGetProgramInfo() returned the last time */
+  cl_uint user_kernel_n; /* these copies, atomic. The program cannot be built again as long as there are any */
+  cl_buffer variables;   /* the variables in global memory, NULL if there are none */
+  char *binary;          /* what clGetProgramInfo() returned the last time */
   size_t binary_sz;
   cl_build_status build_status;
   char *build_opts;

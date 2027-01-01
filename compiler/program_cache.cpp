@@ -58,7 +58,8 @@ ProgramCache::ProgramCache(uint32_t deviceID, const char *source, const BuildOpt
   if (directory.empty() || hasOutput) return;
 
   llvm::SHA256 hash;
-  hash.update(compilerState + foundSettings() + std::to_string(deviceID) + (options.fastMath ? " fast\n" : "\n"));
+  hash.update(compilerState + foundSettings() + std::to_string(deviceID) + (options.fastMath ? " fast" : "") +
+              (options.optimize ? "\n" : " O0\n"));
   hash.update(fileState(dataFile("OCL_BITCODE_LIB_PATH", "beignet.a")));
   for (const std::string &option : options.clang)
     if (option.ends_with(".pch")) hash.update(fileState(option));

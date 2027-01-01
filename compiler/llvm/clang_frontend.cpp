@@ -109,13 +109,18 @@ bool parseBuildOptions(std::string_view text, BuildOptions &options, std::string
     } else if (word == "-cl-fast-relaxed-math") {
       options.fastMath = true;
       out.insert(out.end(), {word, "-D", "__FAST_RELAXED_MATH__=1", "-include", relaxedName});
+    } else if (word == "-cl-opt-disable") {
+      options.optimize = false; // clang would forbid to inline functions, but the hardware has no calls
+    } else if (word == "-cl-uniform-work-group-size") {
+      options.uniformGroups = true;
+      out.push_back(word);
     } else if (readValue(word, "-dump-opt-llvm=", options.llvmFile) ||
                readValue(word, "-dump-opt-asm=", options.asmFile) ||
                readValue(word, "-dump-spir-binary=", options.bitcodeFile))
       continue;
     // Allowed, but nothing to do. -emit-llvm is always on
-    else if (!contains({"-cl-denorms-are-zero", "-cl-strict-aliasing", "-cl-opt-disable", "-cl-no-signed-zeros",
-                        "-cl-uniform-work-group-size", "-cl-no-subgroup-ifp", "-emit-llvm", "-g"},
+    else if (!contains({"-cl-denorms-are-zero", "-cl-strict-aliasing", "-cl-no-signed-zeros", "-cl-no-subgroup-ifp",
+                        "-emit-llvm", "-g"},
                        word))
       out.push_back(word);
   }

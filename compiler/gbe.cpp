@@ -84,7 +84,7 @@ static std::unique_ptr<Program> compile(uint32_t deviceID, const char *source, c
 
 static bool build(Program &program, const BuildOptions &options, std::string &log) {
   if (!options.asmFile.empty()) std::ofstream(options.asmFile); // the kernels append their code
-  return program.build(options.fastMath, options.asmFile, log);
+  return program.build(options, log);
 }
 
 static std::unique_ptr<Program> readLLVM(uint32_t deviceID, std::unique_ptr<llvm::MemoryBuffer> data,
@@ -134,7 +134,7 @@ gbe_program gbe_program_new_from_llvm_file(uint32_t device_id, const char *path,
     return nullptr;
   }
   std::unique_ptr<Program> program = readLLVM(device_id, std::move(*file), log.text);
-  if (!program || !program->build(false, "", log.text)) return nullptr;
+  if (!program || !program->build({}, log.text)) return nullptr;
   return wrap(std::move(program));
 }
 
@@ -281,6 +281,7 @@ int32_t gbe_kernel_get_slm_size(gbe_kernel kernel) { return unwrap(kernel)->slmS
 void gbe_kernel_get_compile_wg_size(gbe_kernel kernel, size_t wg_size[3]) {
   std::copy_n(unwrap(kernel)->compileWgSize, 3, wg_size);
 }
+bool gbe_kernel_wants_uniform_groups(gbe_kernel kernel) { return unwrap(kernel)->uniformGroups; }
 
 size_t gbe_kernel_get_sampler_size(gbe_kernel kernel) { return unwrap(kernel)->samplerSet.getDataSize(); }
 void gbe_kernel_get_sampler_data(gbe_kernel kernel, uint32_t *samplers) {

@@ -211,6 +211,8 @@ bool gbe_kernel_use_slm(gbe_kernel kernel);
 int32_t gbe_kernel_get_slm_size(gbe_kernel kernel);
 /*! __attribute__((reqd_work_group_size)), zeros without it */
 void gbe_kernel_get_compile_wg_size(gbe_kernel kernel, size_t wg_size[3]);
+/*! All work groups must have the same size: OpenCL C 1.x or -cl-uniform-work-group-size */
+bool gbe_kernel_wants_uniform_groups(gbe_kernel kernel);
 
 size_t gbe_kernel_get_sampler_size(gbe_kernel kernel);
 void gbe_kernel_get_sampler_data(gbe_kernel kernel, uint32_t *samplers);

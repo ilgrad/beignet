@@ -238,24 +238,16 @@ cl_program cl_program_create_from_source(cl_context ctx, cl_uint count, const ch
   return p;
 }
 
-/* Work groups of different sizes came with OpenCL C 2.0 */
-static bool wants_uniform_groups(cl_program p, const char *options) {
-  if (options && strstr(options, "-cl-uniform-work-group-size")) return true;
-  const char *standard = options ? strstr(options, "-cl-std=CL") : NULL;
-  return p->source && (standard == NULL || standard[10] < '2');
-}
-
-/* The beginning of a build: the program must not be in use, the options must be valid */
+/* The beginning of a build: there must be no kernels of the program, the options must be valid */
 static cl_int start_build(cl_program p, const char *options, cl_int option_error) {
   char *copy = NULL;
 
-  if (CL_OBJECT_GET_REF(p) > 1) return CL_INVALID_OPERATION;
+  if (__atomic_load_n(&p->user_kernel_n, __ATOMIC_SEQ_CST) > 0) return CL_INVALID_OPERATION;
   release_build(p, p->source == NULL && p->il == NULL);
   if (options && (copy = strdup(options)) == NULL) return CL_OUT_OF_HOST_MEMORY;
   free(p->build_opts);
   p->build_opts = copy;
   p->has_arg_info = copy && strstr(copy, "-cl-kernel-arg-info");
-  p->uniform_groups = wants_uniform_groups(p, options);
   p->build_status = CL_BUILD_ERROR;
   return gbe_check_options(options, &p->build_log) ? CL_SUCCESS : option_error;
 }
@@ -293,7 +285,7 @@ cl_program cl_program_link(cl_context ctx, cl_uint num_programs, const cl_progra
                            cl_int *err) {
   cl_program p = NULL;
   cl_uint with_ir = 0;
-  bool has_arg_info = true, uniform = false;
+  bool has_arg_info = true;
 
   if (!gbe_check_options(options, NULL)) {
     *err = CL_INVALID_LINKER_OPTIONS;
@@ -302,7 +294,6 @@ cl_program cl_program_link(cl_context ctx, cl_uint num_programs, const cl_progra
   for (cl_uint i = 0; i < num_programs; i++) {
     with_ir += programs[i]->has_ir && programs[i]->binary_type != CL_PROGRAM_BINARY_TYPE_EXECUTABLE;
     has_arg_info = has_arg_info && programs[i]->has_arg_info;
-    uniform = uniform || programs[i]->uniform_groups;
   }
   /* All of them must be compiled, or none: then there is nothing to link */
   if (with_ir < num_programs) {
@@ -314,7 +305,6 @@ cl_program cl_program_link(cl_context ctx, cl_uint num_programs, const cl_progra
   p = cl_program_new(ctx);
   if (p == NULL) return NULL;
   p->has_arg_info = has_arg_info;
-  p->uniform_groups = uniform;
   if (options && (p->build_opts = strdup(options)) == NULL) goto error;
   p->opaque = gbe_program_new_empty(ctx->device->device_id);
   p->has_ir = true;

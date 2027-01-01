@@ -452,6 +452,9 @@ public:
   }
   /*! Get required work group size. */
   const size_t *getCompileWorkGroupSize(void) const { return compileWgSize; }
+  /*! All work groups must have the same size */
+  void setUniformGroups(bool uniform) { uniformGroups = uniform; }
+  bool getUniformGroups(void) const { return uniformGroups; }
   void setLaneOrder(const std::array<uint32_t, 3> &order) { laneOrder = order; }
   const std::array<uint32_t, 3> &getLaneOrder(void) const { return laneOrder; }
   /*! Set function attributes string. */
@@ -504,6 +507,7 @@ private:
   SamplerSet samplerSet;           //!< samplers used in this function.
   mutable ImageSet imageSet;       //!< Image set in this function's arguments..
   PrintfSet printfSet;             //!< printfSet store the printf info.
+  bool uniformGroups = false;      //!< all work groups have the same size
   size_t compileWgSize[3];         //!< required work group size specified by
                                    //   __attribute__((reqd_work_group_size(X, Y, Z))).
   std::string functionAttributes;  //!< function attribute qualifiers combined.

@@ -41,6 +41,7 @@ class Module;
 } // namespace llvm
 
 namespace gbe {
+struct BuildOptions;
 namespace ir {
 class Function;
 class Unit;
@@ -106,6 +107,7 @@ public:
   ir::ImageSet imageSet;
   ir::PrintfSet printfSet;
   uint32_t compileWgSize[3] = {}; //!< required work group size by kernel attribute.
+  bool uniformGroups = false;     //!< all work groups must have the same size
   std::string functionAttributes; //!< function attribute qualifiers combined.
   /*! The order of the dimensions in which the work items fill the threads */
   std::array<uint32_t, 3> laneOrder = {0, 1, 2};
@@ -124,7 +126,7 @@ public:
   /*! Add the LLVM IR of another program. False if a function is there twice */
   bool link(const Program &other, std::string &log);
   /*! Compile the LLVM IR. False if that is not possible */
-  bool build(bool fastMath, const std::string &asmFileName, std::string &log);
+  bool build(const BuildOptions &options, std::string &log);
   /*! Free the LLVM IR, it is not needed after the last build() */
   void releaseModule();
   /*! The LLVM IR as bitcode */

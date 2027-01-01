@@ -234,12 +234,17 @@ static void runModulePass(PassRunner &passes, Module &mod, bool optimize, bool s
   if (Function *isConstant = mod.getFunction("__gen_ocl_is_constant")) answerIsConstant(*isConstant);
   if (Function *half = mod.getFunction("__gen_ocl_work_group_half")) addWorkGroupHalf(*half);
 
-  const std::string sroa = optimize ? "sroa<modify-cfg>," : "";
-  const std::string gvn = optimize ? "sroa<modify-cfg>,gvn" : "verify";
+  // The number of a region has to be a constant, and that needs unrolled loops
+  if (!optimize && !mod.getFunction("__gen_ocl_region")) {
+    passes.opt("globalopt,function(sroa<modify-cfg>," + IC + ",simplifycfg,adce),strip-dead-prototypes");
+    return;
+  }
+  const std::string gvn = "sroa<modify-cfg>,gvn";
   passes.opt("globalopt,ipsccp,deadargelim,function(" + IC +
              ",simplifycfg),"
-             "cgscc(function-attrs),function(" +
-             sroa + "early-cse,jump-threading,correlated-propagation,simplifycfg," + IC +
+             "cgscc(function-attrs),function("
+             "sroa<modify-cfg>,early-cse,jump-threading,correlated-propagation,simplifycfg," +
+             IC +
              ",tailcallelim,simplifycfg,reassociate,"
              "loop-mssa(loop-rotate,licm,simple-loop-unswitch)," +
              IC + ",loop(indvars,loop-idiom,loop-deletion),loop-unroll<O3>," + gvn + ")");
@@ -266,7 +271,7 @@ static void runModulePass(PassRunner &passes, Module &mod, bool optimize, bool s
   passes.opt("function(sccp," + IC +
              ",jump-threading,correlated-propagation,"
              "dse,adce,simplifycfg," +
-             IC + "),strip-dead-prototypes" + (optimize ? ",globaldce,constmerge" : ""));
+             IC + "),strip-dead-prototypes,globaldce,constmerge");
 }
 
 BVAR(OCL_OUTPUT_LLVM_BEFORE_LINK, false);
