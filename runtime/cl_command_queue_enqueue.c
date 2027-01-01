@@ -31,11 +31,12 @@ static cl_int get_submitted_status(cl_event e) {
   return is_on_gpu || (e->queue->props & CL_QUEUE_OUT_OF_ORDER_EXEC_MODE_ENABLE) ? CL_SUBMITTED : CL_COMPLETE;
 }
 
+static bool is_submitted(cl_event e) { return cl_event_get_status(e) <= get_submitted_status(e); }
+
 /* In order: submit, and only then let later commands bypass the worker */
 static void submit_in_order(cl_command_queue queue, cl_event e) {
-  const cl_int submitted = get_submitted_status(e);
-  if (cl_event_get_status(e) <= submitted) return;
-  cl_event_exec(e, submitted, CL_FALSE);
+  if (is_submitted(e)) return;
+  cl_event_exec(e, get_submitted_status(e), CL_FALSE);
   CL_OBJECT_LOCK(queue);
   assert(queue->worker.unsubmitted > 0);
   queue->worker.unsubmitted--;
@@ -82,7 +83,7 @@ static void *worker_thread_function(void *Arg) {
       if (cl_event_is_ready(e) <= CL_COMPLETE) {
         list_node_del(&e->enqueue_node);
         list_add_tail(&ready_list, &e->enqueue_node);
-        if (cl_event_get_status(e) > CL_SUBMITTED) worker->unsubmitted++;
+        if (!is_submitted(e)) worker->unsubmitted++;
       } else if (!(queue->props & CL_QUEUE_OUT_OF_ORDER_EXEC_MODE_ENABLE)) {
         break; /* in in-order mode, can't skip over non-ready events */
       }

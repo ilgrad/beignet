@@ -183,6 +183,9 @@ static void runtime_write_after_long_kernel(void) {
   OCL_CALL(clSetKernelArg, copy, 1, sizeof(cl_mem), &buf[2]);
   OCL_CALL(clSetKernelArg, copy, 2, sizeof(last), &last);
   data[last] = 7;
+  /* A command without work for the GPU counted as one that was still to come */
+  OCL_CALL(clEnqueueMigrateMemObjects, queue, 1, &buf[2], CL_MIGRATE_MEM_OBJECT_HOST, 0, NULL, NULL);
+  OCL_CALL(clFinish, queue);
   OCL_CALL(clEnqueueNDRangeKernel, queue, kernel, 1, NULL, &large, NULL, 0, NULL, NULL);
   OCL_CALL(clEnqueueWriteBuffer, queue, buf[1], CL_FALSE, 0, size, data.data(), 0, NULL, &written);
   for (cl_int status = CL_QUEUED; status > CL_SUBMITTED;)
