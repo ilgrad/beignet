@@ -40,6 +40,12 @@ jobs:
       - run: cmake --build --preset package
       - run: ctest --test-dir build/package -L compiler --output-on-failure
       - run: cpack --preset package
+      - name: Package with the tests, for people with other hardware
+        run: |
+          name=$(basename build/package/beignet-*.tar.xz .tar.xz)-test
+          cmake --install build/package --strip --prefix "$PWD/$name"
+          cmake --install build/package --strip --prefix "$PWD/$name" --component tests
+          tar -cJf "build/package/$name.tar.xz" "$name"
       - uses: actions/upload-artifact@v7
         if: ${{ !matrix.next }}
         with:

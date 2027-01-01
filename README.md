@@ -36,7 +36,13 @@ maintained any more. Intel stopped [beignet](https://gitlab.freedesktop.org/beig
 
 ## Install
 
-The package works on 64-bit x86 systems with glibc 2.39 or newer: Ubuntu 24.04, Debian 13, Fedora 40 and later.
+**Fedora 45 and rawhide**: ready RPM packages are in [Copr](https://copr.fedorainfracloud.org/coprs/ilgrad/beignet/),
+updates come with the system.
+
+    sudo dnf copr enable ilgrad/beignet
+    sudo dnf install beignet
+
+**Other systems**: one archive for 64-bit x86 with glibc 2.39 or newer: Ubuntu 24.04, Debian 13, Fedora 40 and later.
 No root is needed.
 
     mkdir -p ~/.local/lib ~/.config/OpenCL/vendors
@@ -53,6 +59,22 @@ last line is not needed. If nothing is shown:
 
 To build it yourself: `scripts/build.sh`, more in [docs/development.md](docs/development.md).
 
+## Testers wanted: Haswell and Bay Trail
+
+The driver is tested on Ivy Bridge only. If you have a computer with one of these, a test of a few minutes helps a lot:
+
+- Haswell: Core of the 4th generation, HD Graphics 4200 to 5000, Iris 5100, Iris Pro 5200
+- Bay Trail: Atom E3800 and Z3700, Celeron N2800 and J1800, Pentium N3500 and J2900
+
+Save your work first, an error in the driver can freeze the desktop. The archive installs nothing and needs no root:
+
+    curl -L https://github.com/ilgrad/beignet/releases/download/v2.0.0/beignet-2.0.0-Linux-x86_64-test.tar.xz | tar -xJ
+    beignet-2.0.0-Linux-x86_64-test/report.sh
+
+Then attach `report.txt` to an [issue](https://github.com/ilgrad/beignet/issues), also if everything works. It contains
+the names of the processor, the graphics unit and the system, and the result of each test. After a freeze start the
+script again: it notes the test and goes on with the next one.
+
 ## Is it worth it?
 
 <picture>
@@ -66,7 +88,7 @@ graphics unit share the same memory. All numbers: [docs/performance.md](docs/per
 ## Good to know
 
 - Tested on Ivy Bridge GT2 (HD Graphics 4000). Bay Trail and Haswell are built and their kernels compile, but nobody
-  has run this version on them yet. Reports are welcome.
+  has run this version on them yet, [reports](#testers-wanted-haswell-and-bay-trail) are welcome.
 - OpenCL 3.1 without the optional shared virtual memory and queues on the device. A program is OpenCL C 1.2
   unless it is built with `-cl-std=CL3.0` or `CL3.1`. The [conformance tests](https://github.com/KhronosGroup/OpenCL-CTS)
   of Khronos are used to find errors, but the driver is not certified.

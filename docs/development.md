@@ -44,6 +44,9 @@ Then choose a preset:
     build/release/tests/utest -l                # names of the single tests
     scripts/format.sh                           # clang-format
 
+The archive `beignet-VERSION-Linux-x86_64-test.tar.xz` of a release contains the driver, `utest` and
+`tests/report.sh`, for people with other hardware.
+
 The checks in `tests/python` need `pyopencl` and `numpy`, the random programs also gcc.
 
 | Check | What it does |

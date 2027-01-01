@@ -12,6 +12,12 @@ if(GL_FOUND)
   target_link_libraries(utest PRIVATE PkgConfig::GL)
 endif()
 
+# For people with other hardware: cmake --install ... --component tests, next to the driver
+set_target_properties(utest PROPERTIES INSTALL_RPATH "$ORIGIN")
+install(TARGETS utest DESTINATION "${BEIGNET_DIR}" COMPONENT tests EXCLUDE_FROM_ALL)
+install(PROGRAMS report.sh DESTINATION "${BEIGNET_DIR}" COMPONENT tests EXCLUDE_FROM_ALL)
+install(DIRECTORY kernels DESTINATION "${BEIGNET_DIR}" COMPONENT tests EXCLUDE_FROM_ALL)
+
 # Needs no GPU
 foreach(device IN ITEMS 0x0166 0x0f31 0x0a16) # Ivy Bridge, Bay Trail, Haswell
   add_test(NAME kernels-${device}
