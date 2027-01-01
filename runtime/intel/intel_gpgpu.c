@@ -24,6 +24,7 @@
 
 #include "cl_accelerator_intel.h"
 #include "cl_driver.h"
+#include "cl_image.h"
 #include "cl_mem.h"
 #include "cl_sampler.h"
 #include "cl_utils.h"
@@ -211,15 +212,15 @@ static uint32_t surface_type(cl_mem_object_type type) {
 }
 
 /* "skip" is a number of bytes in a row, whole tiles */
-static void bind_image(cl_gpgpu gpgpu, uint32_t bti, const struct _cl_mem_image *image, uint32_t type, uint32_t format,
-                       uint32_t width, uint32_t skip) {
+static void bind_image(cl_gpgpu gpgpu, uint32_t bti, const struct _cl_mem_image *image, bool is_array, uint32_t type,
+                       uint32_t format, uint32_t width, uint32_t skip) {
   uint32_t offset = image->offset + image->base.offset;
   const size_t place = bind(gpgpu, bti);
   gen7_surface_state_t *ss = &state(gpgpu)->surfaces[bti].surface;
   memset(ss, 0, sizeof(*ss));
   ss->ss0.surface_type = type;
   ss->ss0.surface_format = format;
-  ss->ss0.surface_array = ss->ss0.surface_array_spacing = IS_IMAGE_ARRAY(image);
+  ss->ss0.surface_array = ss->ss0.surface_array_spacing = is_array;
   ss->ss0.tiled_surface = image->tiling != CL_NO_TILE;
   ss->ss0.tile_walk = image->tiling == CL_TILE_Y ? I965_TILEWALK_YMAJOR : I965_TILEWALK_XMAJOR;
   ss->ss0.render_cache_rw_mode = 1;
@@ -240,28 +241,31 @@ static void bind_image(cl_gpgpu gpgpu, uint32_t bti, const struct _cl_mem_image 
               I915_GEM_DOMAIN_RENDER);
 }
 
-void cl_gpgpu_bind_image(cl_gpgpu gpgpu, uint32_t bti, const struct _cl_mem_image *image) {
-  bind_image(gpgpu, bti, image, surface_type(image->image_type), image->intel_fmt, image->w, 0);
+void cl_gpgpu_bind_image(cl_gpgpu gpgpu, uint32_t bti, const struct _cl_mem_image *image, const cl_image_view *view) {
+  bind_image(gpgpu, bti, image, IS_IMAGE_ARRAY(view), surface_type(view->image_type), view->intel_fmt, view->w, 0);
 }
 
 /* The sampler of Gen7 selects wrong layers of a 1D array with integers,
  * clamping and the nearest filter, but not of a 2D array */
-void cl_gpgpu_bind_image_layers(cl_gpgpu gpgpu, uint32_t bti, const struct _cl_mem_image *image) {
-  bind_image(gpgpu, bti, image, I965_SURFACE_2D, image->intel_fmt, image->w, 0);
+void cl_gpgpu_bind_image_layers(cl_gpgpu gpgpu, uint32_t bti, const struct _cl_mem_image *image,
+                                const cl_image_view *view) {
+  bind_image(gpgpu, bti, image, IS_IMAGE_ARRAY(view), I965_SURFACE_2D, view->intel_fmt, view->w, 0);
 }
 
 /* The data port writes all formats, but reads only one number of up to 32 bits.
  * (The manual has 32 bits only. Mesa too reads 8 and 16 bits, the other bits
  * are not defined then.) Larger pixels are 2 or 4 numbers, and a row with more
  * of them than a surface can have goes on in the second surface */
-void cl_gpgpu_bind_image_words(cl_gpgpu gpgpu, uint32_t bti, const struct _cl_mem_image *image) {
-  const uint32_t type = surface_type(image->image_type), width = image->w * MAX(image->bpp / 4, 1);
-  const uint32_t format = image->bpp == 1   ? I965_SURFACEFORMAT_R8_UINT
-                          : image->bpp == 2 ? I965_SURFACEFORMAT_R16_UINT
-                                            : I965_SURFACEFORMAT_R32_UINT;
-  bind_image(gpgpu, bti, image, type, format, MIN(width, MAX_SURFACE_WIDTH), 0);
+void cl_gpgpu_bind_image_words(cl_gpgpu gpgpu, uint32_t bti, const struct _cl_mem_image *image,
+                               const cl_image_view *view) {
+  const uint32_t type = surface_type(view->image_type), width = view->w * MAX(view->bpp / 4, 1);
+  const uint32_t format = view->bpp == 1   ? I965_SURFACEFORMAT_R8_UINT
+                          : view->bpp == 2 ? I965_SURFACEFORMAT_R16_UINT
+                                           : I965_SURFACEFORMAT_R32_UINT;
+  bind_image(gpgpu, bti, image, IS_IMAGE_ARRAY(view), type, format, MIN(width, MAX_SURFACE_WIDTH), 0);
   if (width > MAX_SURFACE_WIDTH)
-    bind_image(gpgpu, bti + 1, image, type, format, width - MAX_SURFACE_WIDTH, MAX_SURFACE_WIDTH * 4);
+    bind_image(gpgpu, bti + 1, image, IS_IMAGE_ARRAY(view), type, format, width - MAX_SURFACE_WIDTH,
+               MAX_SURFACE_WIDTH * 4);
 }
 
 void cl_gpgpu_bind_media_image(cl_gpgpu gpgpu, uint32_t bti, const struct _cl_mem_image *image) {

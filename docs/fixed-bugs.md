@@ -119,6 +119,7 @@ rows compare the LLVM 14 version. Its image checks are fewer because a failed co
 | Images | `image1d_buffer_t` could not be filled, and beyond pixel 8,192 not read, written or copied by the application | It was left out, and one row of the hardware was taken for the whole image |
 | Images | `CL_IMAGE_ROW_PITCH` and `CL_IMAGE_SLICE_PITCH` were too large | They were those of the hardware |
 | Images | `CLK_RGBA`, `CLK_FLOAT` and the other results of image queries were not declared | They were left out |
+| Images | A kernel could read or write wrong pixels while the same image was copied or filled | The copy gave the shared image another format and width for a moment, and a launch prepared at that time took them |
 | Images | `clCreateImage2D` and `clCreateImage3D` crashed without a format, images from buffers ignored its access flags | They were not checked |
 | Images | Copies between wide images and buffers read wrong pixels or failed with `CL_OUT_OF_RESOURCES` | The copy looked at the image as one with smaller pixels, wider than the 8192 that the sampler can address |
 | Runtime | `clFlush` never returned | It waited for commands that wait for an event of the program itself |
@@ -140,6 +141,7 @@ rows compare the LLVM 14 version. Its image checks are fewer because a failed co
 | Runtime | A program that was not built yet had 0 kernels instead of an error | Its state was not checked |
 | Runtime | `cl_khr_subgroups` was in the list of extensions, but had no macro | It was left out |
 | Runtime | `printf` lost memory and blocked the queue | Its memory was not released, and the call waited for the end of the kernel |
+| Runtime | A kernel could start before an earlier write of the application had ended | The write counted as submitted before it copied anything |
 | Runtime | Released buffers stayed in memory until later kernels were launched | The commands of finished kernels were kept, and with them all their buffers |
 | Runtime | A buffer stayed in memory as long as a kernel had it as an argument | `clSetKernelArg` retained it, but the specification forbids this |
 | Runtime | Sharing with OpenGL stopped the application for buffers and 3D textures | `abort()` instead of an error code |

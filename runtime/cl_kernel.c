@@ -209,6 +209,10 @@ cl_int cl_kernel_set_arg(cl_kernel k, cl_uint index, size_t size, const void *va
       if ((type == GBE_ARG_IMAGE) != IS_IMAGE(mem) || is_pipe != (mem->type == CL_MEM_PIPE_TYPE))
         return CL_INVALID_MEM_OBJECT;
       cl_mem_add_weak_ref(mem);
+      if (type == GBE_ARG_IMAGE) {
+        const struct _cl_mem_image *image = cl_mem_image(mem);
+        arg->view = (cl_image_view){image->image_type, image->intel_fmt, image->bpp, image->w};
+      }
     }
     cl_mem_delete_weak_ref(arg->mem);
     arg->mem = mem;

@@ -55,7 +55,8 @@ static void bind_buffers(cl_kernel k, cl_gpgpu gpgpu) {
 static cl_int bind_images(cl_kernel k, cl_gpgpu gpgpu) {
   for (size_t i = 0; i < k->image_sz; i++) {
     const struct ImageInfo *info = &k->images[i];
-    const struct _cl_mem_image *image = cl_mem_image(k->args[info->arg_idx].mem);
+    const cl_argument *arg = &k->args[info->arg_idx];
+    const struct _cl_mem_image *image = cl_mem_image(arg->mem);
     const bool is_gray = image->fmt.image_channel_order == CL_R && image->fmt.image_channel_data_type == CL_UNORM_INT8;
     const struct {
       int32_t slot;
@@ -63,7 +64,7 @@ static cl_int bind_images(cl_kernel k, cl_gpgpu gpgpu) {
     } values[] = {
         {info->wSlot, image->image_type == CL_MEM_OBJECT_IMAGE1D_BUFFER
                           ? ((const struct _cl_mem_buffer1d_image *)image)->size
-                          : image->w},
+                          : arg->view.w},
         {info->hSlot, image->h},
         {info->depthSlot, image->depth},
         {info->channelOrderSlot, image->fmt.image_channel_order},
@@ -77,11 +78,11 @@ static cl_int bind_images(cl_kernel k, cl_gpgpu gpgpu) {
       if (!is_gray) return CL_IMAGE_FORMAT_NOT_SUPPORTED;
       cl_gpgpu_bind_media_image(gpgpu, info->idx, image);
     } else
-      cl_gpgpu_bind_image(gpgpu, info->idx, image);
-    if (info->layers) cl_gpgpu_bind_image_layers(gpgpu, info->layers, image);
+      cl_gpgpu_bind_image(gpgpu, info->idx, image, &arg->view);
+    if (info->layers) cl_gpgpu_bind_image_layers(gpgpu, info->layers, image, &arg->view);
     if (info->words) {
       if (!cl_image_can_be_read_and_written(&image->fmt)) return CL_IMAGE_FORMAT_NOT_SUPPORTED;
-      cl_gpgpu_bind_image_words(gpgpu, info->words, image);
+      cl_gpgpu_bind_image_words(gpgpu, info->words, image, &arg->view);
     }
   }
   return CL_SUCCESS;

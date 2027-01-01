@@ -36,6 +36,7 @@
 
 struct _cl_context_prop;
 struct _cl_mem_image;
+struct cl_image_view;
 struct _cl_mem_gl_image;
 
 typedef enum { CL_NO_TILE, CL_TILE_X, CL_TILE_Y } cl_image_tiling_t;
@@ -112,10 +113,12 @@ extern void cl_gpgpu_delete(cl_gpgpu);
  * needs the address of a buffer finds it at curbe_offset of its constants */
 extern void cl_gpgpu_bind_buf(cl_gpgpu, cl_buffer, int32_t curbe_offset, uint32_t offset, size_t size, uint8_t bti);
 extern void cl_gpgpu_bind_all_memory(cl_gpgpu, uint8_t bti);
-extern void cl_gpgpu_bind_image(cl_gpgpu, uint32_t bti, const struct _cl_mem_image *);
+extern void cl_gpgpu_bind_image(cl_gpgpu, uint32_t bti, const struct _cl_mem_image *, const struct cl_image_view *);
 /* The same for motion estimation. Only on Gen7, does nothing on Haswell */
-extern void cl_gpgpu_bind_image_layers(cl_gpgpu, uint32_t bti, const struct _cl_mem_image *);
-extern void cl_gpgpu_bind_image_words(cl_gpgpu, uint32_t bti, const struct _cl_mem_image *);
+extern void cl_gpgpu_bind_image_layers(cl_gpgpu, uint32_t bti, const struct _cl_mem_image *,
+                                       const struct cl_image_view *);
+extern void cl_gpgpu_bind_image_words(cl_gpgpu, uint32_t bti, const struct _cl_mem_image *,
+                                      const struct cl_image_view *);
 extern void cl_gpgpu_bind_media_image(cl_gpgpu, uint32_t bti, const struct _cl_mem_image *);
 extern void cl_gpgpu_bind_samplers(cl_gpgpu, const uint32_t *samplers, size_t n);
 extern void cl_gpgpu_bind_vme(cl_gpgpu, cl_accelerator_intel);

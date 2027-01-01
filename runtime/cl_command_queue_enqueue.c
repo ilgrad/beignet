@@ -24,10 +24,18 @@
 #include <stdio.h>
 #include <assert.h>
 
+/* From this status on a later command of an ordered queue may go to the GPU. The GPU keeps the order, but what the
+ * processor does, such as writing a buffer, has to be done */
+static cl_int get_submitted_status(cl_event e) {
+  const bool is_on_gpu = e->exec_data.queue != NULL;
+  return is_on_gpu || (e->queue->props & CL_QUEUE_OUT_OF_ORDER_EXEC_MODE_ENABLE) ? CL_SUBMITTED : CL_COMPLETE;
+}
+
 /* In order: submit, and only then let later commands bypass the worker */
 static void submit_in_order(cl_command_queue queue, cl_event e) {
-  if (cl_event_get_status(e) <= CL_SUBMITTED) return;
-  cl_event_exec(e, CL_SUBMITTED, CL_FALSE);
+  const cl_int submitted = get_submitted_status(e);
+  if (cl_event_get_status(e) <= submitted) return;
+  cl_event_exec(e, submitted, CL_FALSE);
   CL_OBJECT_LOCK(queue);
   assert(queue->worker.unsubmitted > 0);
   queue->worker.unsubmitted--;
@@ -296,7 +304,7 @@ cl_int cl_command_queue_wait_flush(cl_command_queue queue) {
       continue;
     }
     CL_OBJECT_LOCK(enqueued_list[i]);
-    while (enqueued_list[i]->status > CL_SUBMITTED) {
+    while (enqueued_list[i]->status > get_submitted_status(enqueued_list[i])) {
       CL_OBJECT_WAIT_ON_COND(enqueued_list[i]);
     }
     CL_OBJECT_UNLOCK(enqueued_list[i]);

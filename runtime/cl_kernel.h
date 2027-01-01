@@ -22,6 +22,7 @@
 
 #include "cl_base_object.h"
 #include "cl_driver.h"
+#include "cl_image.h"
 #include "gbe.h"
 #include "CL/cl.h"
 #include "CL/cl_ext.h"
@@ -29,9 +30,10 @@
 
 /* What clSetKernelArg() got. Values are in the curbe already */
 typedef struct cl_argument {
-  cl_mem mem;        /* buffers and images, may be NULL */
-  uint32_t local_sz; /* size of a __local buffer */
-  bool is_set;       /* the kernel cannot run before */
+  cl_mem mem;         /* buffers and images, may be NULL */
+  cl_image_view view; /* only for images */
+  uint32_t local_sz;  /* size of a __local buffer */
+  bool is_set;        /* the kernel cannot run before */
 } cl_argument;
 
 /* What the finished launches of a kernel have shown. It belongs to certain values of the arguments, a new value gets a

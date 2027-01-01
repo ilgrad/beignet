@@ -1,4 +1,5 @@
 #include "utest.hpp"
+#include <vector>
 
 /* The global size is not a multiple of the group size: the last, smaller group
    has to continue after the full ones and not start at zero again. Also check
@@ -160,3 +161,67 @@ static void runtime_long_kernel_shares_gpu(void) {
 }
 
 MAKE_UTEST_FROM_FUNCTION(runtime_long_kernel_shares_gpu)
+
+/* The thread of the queue writes the buffer after the long kernel. Later kernels must not overtake it */
+static void runtime_write_after_long_kernel(void) {
+  const size_t large = 1 << 20, one = 1;
+  const cl_uint size = 1 << 25, last = size / sizeof(cl_uint) - 1;
+  std::vector<cl_uint> data(last + 1), out(100);
+  cl_event written;
+  OCL_CALL(
+      cl_kernel_from_source,
+      "kernel void slow(global uint *o) { uint x = get_global_id(0); for (int i = 0; i < 500; i++) x = x * 5 + 1;"
+      " o[get_global_id(0) & 1023] = x; }"
+      "kernel void copy(global const uint *from, global uint *to, uint last) { to[get_global_id(0)] = from[last]; }",
+      "slow");
+  OCL_CREATE_BUFFER(buf[0], 0, 4096, NULL);
+  OCL_CREATE_BUFFER(buf[1], CL_MEM_COPY_HOST_PTR, size, data.data());
+  OCL_CREATE_BUFFER(buf[2], 0, out.size() * sizeof(cl_uint), NULL);
+  cl_kernel copy = clCreateKernel(program, "copy", NULL);
+  OCL_SET_ARG(0, sizeof(cl_mem), &buf[0]);
+  OCL_CALL(clSetKernelArg, copy, 0, sizeof(cl_mem), &buf[1]);
+  OCL_CALL(clSetKernelArg, copy, 1, sizeof(cl_mem), &buf[2]);
+  OCL_CALL(clSetKernelArg, copy, 2, sizeof(last), &last);
+  data[last] = 7;
+  OCL_CALL(clEnqueueNDRangeKernel, queue, kernel, 1, NULL, &large, NULL, 0, NULL, NULL);
+  OCL_CALL(clEnqueueWriteBuffer, queue, buf[1], CL_FALSE, 0, size, data.data(), 0, NULL, &written);
+  for (cl_int status = CL_QUEUED; status > CL_SUBMITTED;)
+    OCL_CALL(clGetEventInfo, written, CL_EVENT_COMMAND_EXECUTION_STATUS, sizeof(status), &status, NULL);
+  OCL_CALL(clReleaseEvent, written);
+  for (size_t i = 0; i < out.size(); i++)
+    OCL_CALL(clEnqueueNDRangeKernel, queue, copy, 1, &i, &one, NULL, 0, NULL, NULL);
+  OCL_CALL(clEnqueueReadBuffer, queue, buf[2], CL_TRUE, 0, out.size() * sizeof(cl_uint), out.data(), 0, NULL, NULL);
+  for (const cl_uint value : out) OCL_ASSERT(value == 7);
+  OCL_CALL(clReleaseKernel, copy);
+}
+
+MAKE_UTEST_FROM_FUNCTION(runtime_write_after_long_kernel)
+
+/* To copy an image the driver treats four pixels as one. The launches of a long kernel, which the thread of the queue
+ * prepares at the same time, must not see that */
+static void runtime_copy_image_of_long_kernel(void) {
+  const size_t size[3] = {2048, 1024, 1}, origin[3] = {};
+  const cl_image_format format = {CL_R, CL_FLOAT};
+  cl_image_desc desc = {};
+  std::vector<float> out(size[0] * size[1]);
+  desc.image_type = CL_MEM_OBJECT_IMAGE2D;
+  desc.image_width = size[0];
+  desc.image_height = size[1];
+  OCL_CALL(cl_kernel_from_source,
+           "kernel void f(write_only image2d_t image, float value) {"
+           " write_imagef(image, (int2)(get_global_id(0), get_global_id(1)), value + get_global_id(0)); }",
+           "f");
+  OCL_CREATE_IMAGE(buf[0], 0, &format, &desc, NULL);
+  OCL_CREATE_BUFFER(buf[1], 0, out.size() * sizeof(float), NULL);
+  OCL_SET_ARG(0, sizeof(cl_mem), &buf[0]);
+  for (int i = 1; i <= 50; i++) {
+    const float value = i * 0.25f; // a new number: the driver starts with a small launch again
+    OCL_SET_ARG(1, sizeof(value), &value);
+    OCL_CALL(clEnqueueNDRangeKernel, queue, kernel, 2, NULL, size, NULL, 0, NULL, NULL);
+    OCL_CALL(clEnqueueCopyImageToBuffer, queue, buf[0], buf[1], origin, size, 0, 0, NULL, NULL);
+    OCL_CALL(clEnqueueReadBuffer, queue, buf[1], CL_TRUE, 0, out.size() * sizeof(float), out.data(), 0, NULL, NULL);
+    for (size_t j = 0; j < out.size(); j++) OCL_ASSERT(out[j] == value + j % size[0]);
+  }
+}
+
+MAKE_UTEST_FROM_FUNCTION(runtime_copy_image_of_long_kernel)

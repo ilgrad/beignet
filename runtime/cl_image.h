@@ -26,6 +26,13 @@
 /* Returned when the OCL format is not supported */
 #define INTEL_UNSUPPORTED_FORMAT ((uint32_t)~0x0u)
 
+/* How a kernel sees the pixels of an image. The kernels that copy and fill see others than the kernels of a program */
+typedef struct cl_image_view {
+  cl_mem_object_type image_type;
+  uint32_t intel_fmt; /* format of the surface */
+  size_t bpp, w;      /* bytes of a pixel, pixels in a row */
+} cl_image_view;
+
 /* Compute the number of bytes per pixel if the format is supported */
 extern cl_int cl_image_byte_per_pixel(const cl_image_format *fmt, uint32_t *bpp);
 
