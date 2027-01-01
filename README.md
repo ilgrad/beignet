@@ -47,8 +47,8 @@ updates come with the system.
 No root is needed.
 
     mkdir -p ~/.local/lib ~/.config/OpenCL/vendors
-    curl -L https://github.com/ilgrad/beignet/releases/download/v2.1.0/beignet-2.1.0-Linux-x86_64.tar.xz | tar -xJ -C ~/.local/lib
-    echo ~/.local/lib/beignet-2.1.0-Linux-x86_64/libbeignet.so > ~/.config/OpenCL/vendors/beignet.icd
+    curl -L https://github.com/ilgrad/beignet/releases/download/v2.1.1/beignet-2.1.1-Linux-x86_64.tar.xz | tar -xJ -C ~/.local/lib
+    echo ~/.local/lib/beignet-2.1.1-Linux-x86_64/libbeignet.so > ~/.config/OpenCL/vendors/beignet.icd
     export OCL_ICD_VENDORS=~/.config/OpenCL/vendors     # also put this line into ~/.bashrc
 
 `clinfo -l` now shows the graphics unit. For all users put `beignet.icd` into `/etc/OpenCL/vendors` instead, then the
@@ -70,8 +70,8 @@ Trail nobody has run it yet. If you have a computer with one of these, a test of
 
 Save your work first, an error in the driver can freeze the desktop. The archive installs nothing and needs no root:
 
-    curl -L https://github.com/ilgrad/beignet/releases/download/v2.1.0/beignet-2.1.0-Linux-x86_64-test.tar.xz | tar -xJ
-    beignet-2.1.0-Linux-x86_64-test/report.sh
+    curl -L https://github.com/ilgrad/beignet/releases/download/v2.1.1/beignet-2.1.1-Linux-x86_64-test.tar.xz | tar -xJ
+    beignet-2.1.1-Linux-x86_64-test/report.sh
 
 Then attach `report.txt` to an [issue](https://github.com/ilgrad/beignet/issues), also if everything works. It contains
 the names of the processor, the graphics unit and the system, and the result of each test. After a freeze start the

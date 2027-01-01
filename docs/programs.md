@@ -58,8 +58,8 @@ The 265 are in three functions with `half`:
 |---|---|---|
 | darktable | heavy kernels made Linux reset the graphics unit | 2.1.0 |
 | darktable | wrong pixels if an image was copied while another kernel with it was prepared | 2.1.0 |
-| GEGL | a black picture if a buffer uses constant data of the program in place | after 2.1.0 |
-| ffmpeg | `deshake` did not compile: a pointer to a vector as one to its elements was an error, not a warning | after 2.1.0 |
+| GEGL | a black picture if a buffer uses constant data of the program in place | 2.1.1 |
+| ffmpeg | `deshake` did not compile: a pointer to a vector as one to its elements was an error, not a warning | 2.1.1 |
 
 ## Errors of the programs
 
