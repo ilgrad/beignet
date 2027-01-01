@@ -12,9 +12,10 @@ the same OpenCL program runs on [PoCL](https://portablecl.org), an independent O
 | [GEGL](https://gegl.org) 0.4.72, the engine of GIMP | 35 operations | all equal |
 | [OpenCV](https://opencv.org) 5.1.0, computer vision | 78 functions, 90 OpenCL programs | all equal |
 | [ffmpeg](https://ffmpeg.org) 9.0, video | 26 filters | all equal to PoCL, the 16 that the processor has too are equal to it |
-| [CLBlast](https://github.com/CNugteren/CLBlast) 1.7.0, matrices | its own tests of 186 functions against OpenBLAS | 124,456 comparisons right, 266 wrong by errors of CLBlast, see below |
+| [CLBlast](https://github.com/CNugteren/CLBlast) 1.7.0, matrices | its own tests of 186 functions against OpenBLAS | 124,457 comparisons right, 265 wrong by errors of CLBlast, see below |
 
-"Equal" allows what rounding causes: one step of 255 for most pictures, a few millionths for most functions with `float`.
+"Equal" allows what rounding causes: one or two steps of 255 for pictures, at most 0.0001 of the largest number for
+functions with `float`. Each script has the limits.
 
 ## darktable
 
@@ -29,14 +30,14 @@ darktable has a limit for 192 of them: how many pixels may differ at all. 155 pi
 pixels differ by at most 2.1, which is rounding. One is clearly above: `0103-almost-all` switches on almost every module,
 and its description says that it is not stable across computers. Eight pictures have larger differences within the limits
 of darktable. The largest come from modules that calculate in two ways: `highpass`, for example, blurs with 8 box filters
-on the processor and with a Gaussian on the graphics unit.
+on the processor and with a Gaussian on the graphics unit. Modules without OpenCL code run on the processor, as with
+every driver.
 
 darktable does not use beignet by itself, because the old version 1.3 is on its list of bad drivers. To use it, set in
 `darktablerc`, or with `--conf` on the command line:
 
     opencl=TRUE
     clplatform_other=TRUE
-    clplatform_intelgenocldriver=TRUE
     opencl_disable_drivers_blacklist=TRUE
 
 ## CLBlast
@@ -45,9 +46,10 @@ In 2017 [13 of these programs failed or crashed](https://github.com/CNugteren/CL
 the same model of laptop, among them sums, norms and products of matrices. After changes in CLBlast one crash was left.
 Now none of them crashes, and the only wrong results are these.
 
-The 266 are in three functions with `half`:
+The 265 are in three functions with `half`:
 
-- `HAXPYBATCHED` and `HGEMMBATCHED` get their factors as `half`, but the kernels read them as `float`
+- `HAXPYBATCHED` and `HGEMMBATCHED` get their factors as `half`, but the kernels read them as `float`:
+  [correction](https://github.com/CNugteren/CLBlast/pull/687)
 - `iHAMAX` is right, but its test throws away the result that it should compare with
 
 ## Errors of this driver that were found
