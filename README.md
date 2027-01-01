@@ -61,10 +61,10 @@ To build it yourself: `scripts/build.sh`, more in [docs/development.md](docs/dev
 
 ## Testers wanted: Haswell and Bay Trail
 
-The driver is developed on Ivy Bridge. On Haswell nobody has run the corrected version 2.0.1 yet, on Bay Trail nobody has
-run any. If you have a computer with one of these, a test of a few minutes helps a lot:
+The driver is developed on Ivy Bridge. On Haswell all 749 tests of version 2.0.1 pass with the HD Graphics 4400, on Bay
+Trail nobody has run it yet. If you have a computer with one of these, a test of a few minutes helps a lot:
 
-- Haswell: Core of the 4th generation, HD Graphics 4200 to 5000, Iris 5100, Iris Pro 5200
+- Haswell: Core of the 4th generation, HD Graphics 4200 to 5000, Iris 5100, Iris Pro 5200, other models than the 4400
 - Bay Trail: Atom E3800 and Z3700, Celeron N2800 and J1800, Pentium N3500 and J2900
 
 Save your work first, an error in the driver can freeze the desktop. The archive installs nothing and needs no root:
@@ -88,8 +88,8 @@ graphics unit share the same memory. All numbers: [docs/performance.md](docs/per
 
 ## Good to know
 
-- Tested on Ivy Bridge GT2 (HD Graphics 4000). On Haswell 642 of 649 tests passed with version 2.0.0, the causes of the 7
-  failures are corrected since. Bay Trail is compiled for, but nobody has run it there yet.
+- Tested on Ivy Bridge GT2 (HD Graphics 4000). On Haswell GT2 (HD Graphics 4400) all 749 tests
+  of version 2.0.1 passed. Bay Trail is compiled for, but nobody has run it there yet.
   [Reports](#testers-wanted-haswell-and-bay-trail) are welcome.
 - OpenCL 3.1 without the optional shared virtual memory and queues on the device. A program is OpenCL C 1.2
   unless it is built with `-cl-std=CL3.0` or `CL3.1`. The [conformance tests](https://github.com/KhronosGroup/OpenCL-CTS)
