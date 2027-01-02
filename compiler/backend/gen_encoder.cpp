@@ -165,7 +165,10 @@ INLINE bool needToSplitCmp(GenEncoder *p, GenRegister src0, GenRegister src1, Ge
   if (isVectorOfLongs(dst) == true) return true;
   if (isCrossMoreThan2(dst) == true) return true;
 
-  if (src0.hstride == GEN_HORIZONTAL_STRIDE_0 && src1.hstride == GEN_HORIZONTAL_STRIDE_0) return false;
+  // A branch right behind a comparison for 16 items sometimes sees the old flag of the second half, if the comparison
+  // had to wait for its numbers. Without a destination the encoder forces a thread switch, that is enough
+  if (src0.hstride == GEN_HORIZONTAL_STRIDE_0 && src1.hstride == GEN_HORIZONTAL_STRIDE_0)
+    return !GenRegister::isNull(dst);
 
   if (isVectorOfBytes(src0) == true) return true;
   if (isVectorOfBytes(src1) == true) return true;

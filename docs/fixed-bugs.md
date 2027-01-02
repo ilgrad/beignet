@@ -159,6 +159,7 @@ rows compare the LLVM 14 version. Its image checks are fewer because a failed co
 | Runtime | Releasing a queue could block forever if another thread completed a user event | The queue ignored the message as soon as it had no references |
 | Runtime | `CL_CONTEXT_REFERENCE_COUNT` was too large, and with several threads a context could stay in memory | The kernels that the driver uses itself were counted as references |
 | Runtime | Kernels with a buffer over constant data of the program (`CL_MEM_USE_HOST_PTR`) did nothing, without an error | The graphics unit can only use pages that may be written. Linux refused the launch, now the data is copied |
+| Registers and branches | Some items of a thread ran a loop once too often, or took the wrong side of an `if`, at random | Ivy Bridge sometimes branches before a comparison for 16 items is ready for the second 8. Since 2.0.0 the branches used this flag |
 | Runtime | Kernels could overtake earlier commands of an ordered queue and read old data | After `clEnqueueMigrateMemObjects` the queue counted one command too few among those that had not reached the graphics unit |
 | Runtime | A program with `clRetainProgram` could not be built | Every reference counted as a kernel of the program |
 | Runtime | A program of OpenCL C 1.2 that was loaded from its binary ran work-groups of different sizes | The binary did not say that they must be equal |
