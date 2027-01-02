@@ -193,8 +193,11 @@ PROGRAMS = [
     ("ffmpeg", "ffmpeg", "filters, video of 1920 x 1080", 1, 0),
     ("opencv", "OpenCV", "functions that take the processor 2 ms or more", 0, 2),
     ("clblast", "CLBlast", "matrices and vectors against OpenBLAS", 1, 0),
+    ("clblas", "clBLAS", "matrices and vectors against OpenBLAS", 1, 0),
     ("vkfft", "VkFFT", "Fourier transforms against FFTW", 1, 0),
     ("lightgbm", "LightGBM", "training of decision trees", 0, 0),
+    ("silx", "silx", "pictures and tomography", 0, 0),
+    ("openmm", "OpenMM", "simulated time of molecules", 1, 0),
 ]
 LOW, HIGH = 1 / 16, 16
 FASTER, SLOWER = 1.1, 1 / 1.1  # between them: equal

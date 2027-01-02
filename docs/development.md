@@ -52,7 +52,7 @@ program in their name, each of them says what else. With `--speed` they measure 
 
 | Check | What it does |
 |---|---|
-| `utest` | 763 tests of the API and of single features |
+| `utest` | 773 tests of the API and of single features |
 | `kernels-*` | compiles all test kernels for Ivy Bridge, Bay Trail and Haswell, twice, the code must be the same and without a jump to itself |
 | `check-api` | buffers, queues, events, threads, binaries, error codes |
 | `check-images` | 25 formats, 6 image types, all samplers, copies, fills, maps |
@@ -67,7 +67,7 @@ program in their name, each of them says what else. With `--speed` they measure 
 | `check-half` | the same for `half`, functions of one number with all 65,536 values (`-v 4`: with vectors) |
 | `check-lanes` | random programs in which all work items calculate the same: their results must be equal; `check-lanes.py SECONDS SEED` |
 | `fuzz`, `fuzz-types`, `fuzz-memory` | random programs against gcc, also with relaxed math; `fuzz.py SECONDS SEED` |
-| `tests/programs` | ffmpeg, GEGL, ImageMagick, LightGBM, OpenCV and VkFFT against the processor, [results](programs.md) |
+| `tests/programs` | clBLAS, ffmpeg, GEGL, ImageMagick, LightGBM, OpenCV, OpenMM, silx and VkFFT against the processor, [results](programs.md) |
 
 GitHub has no old Intel graphics, so its workflow builds the package, compiles all kernels, looks for memory errors
 and checks the format. Run the tests on the graphics unit before a release.

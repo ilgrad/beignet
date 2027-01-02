@@ -2,7 +2,7 @@
 
 [Back to the README](../README.md)
 
-Real programs on a ThinkPad X230 (HD Graphics 4000, Fedora 45), on 2027-01-01 and 02, with the code that follows version 2.1.1.
+Real programs on a ThinkPad X230 (HD Graphics 4000, Fedora 45), on 2027-01-02, with version 2.1.2.
 Every result is compared with the one of the processor. Where the program itself has another algorithm there, or none,
 the same OpenCL program runs on [PoCL](https://portablecl.org), an independent OpenCL for processors.
 
@@ -16,6 +16,9 @@ the same OpenCL program runs on [PoCL](https://portablecl.org), an independent O
 | [VkFFT](https://github.com/DTolm/VkFFT) 1.3.4, Fourier transforms | 50 sizes with `float` and with `double` | all 100 as exact as they should be |
 | [LightGBM](https://lightgbm.readthedocs.io) 4.7.0, machine learning | 12 models | all as good as those of the processor |
 | [PyOpenCL](https://github.com/inducer/pyopencl) 2026.1.5, sorting, sums, arrays | its own tests | all but one passed, this one has an error itself |
+| [silx](https://www.silx.org) 3.1.3, tomography and pictures of X-rays | 59 results | all equal |
+| [OpenMM](https://openmm.org) 8.6.1, molecules | forces and energy of 46 systems | all as exact as they should be |
+| [clBLAS](https://github.com/clMathLibraries/clBLAS) 2.12, matrices | 100 results | all equal |
 | [CLBlast](https://github.com/CNugteren/CLBlast) 1.7.0, matrices | its own tests of 186 functions against OpenBLAS | 124,457 comparisons right, 265 wrong by errors of CLBlast, see below |
 
 "Equal" allows what rounding causes: one or two steps of 255 for pictures, at most 0.0001 of the largest number for
@@ -310,6 +313,21 @@ compilation of the kernels. A warm laptop is up to 10% slower, so smaller differ
 
 </details>
 
+### clBLAS
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/speed-clblas-dark.svg">
+  <img alt="clBLAS: graphics unit against processor" src="images/speed-clblas-light.svg" width="820">
+</picture>
+
+<details><summary>All numbers</summary>
+
+<!-- clblas -->
+
+<!-- /clblas -->
+
+</details>
+
 ### VkFFT
 
 <picture>
@@ -353,6 +371,36 @@ compilation of the kernels. A warm laptop is up to 10% slower, so smaller differ
 | 200,000 rows, 28 columns | 0.67 | 1.04 | 0.64 |
 
 <!-- /lightgbm -->
+
+</details>
+
+### silx
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/speed-silx-dark.svg">
+  <img alt="silx: graphics unit against processor" src="images/speed-silx-light.svg" width="820">
+</picture>
+
+<details><summary>All numbers</summary>
+
+<!-- silx -->
+
+<!-- /silx -->
+
+</details>
+
+### OpenMM
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/speed-openmm-dark.svg">
+  <img alt="OpenMM: graphics unit against processor" src="images/speed-openmm-light.svg" width="820">
+</picture>
+
+<details><summary>All numbers</summary>
+
+<!-- openmm -->
+
+<!-- /openmm -->
 
 </details>
 
@@ -413,6 +461,7 @@ them are in use. Some calculate something else than its code for the processor, 
 | darktable | heavy kernels made Linux reset the graphics unit | 2.1.0 |
 | darktable | wrong pixels if an image was copied while another kernel with it was prepared | 2.1.0 |
 | GEGL | a black picture if a buffer uses constant data of the program in place | 2.1.1 |
+| silx | no textures, because the image format `CL_INTENSITY` was missing: the projection took 3 times as long | 2.1.2 |
 | VkFFT | 8,192 numbers did not run: a kernel with all 64 KB of the local memory was refused | 2.1.2 |
 | ffmpeg | `deshake` did not compile: a pointer to a vector as one to its elements was an error, not a warning | 2.1.1 |
 
@@ -426,6 +475,8 @@ These do not come from the driver:
 - GEGL 0.4.72: `gaussian-blur-selective` has another result than on the processor
 - PyOpenCL 2026.1.5: `test_get_info` reads `image.image`, which does not exist. Only drivers with another name than those of
   Intel and PoCL get there.
+- OpenMM 8.6.1: the AMOEBA multipoles of large systems get wrong forces on hardware with narrow threads, a barrier is
+  missing. All other forces are right.
 - OpenCV 5.1.0 in Python: `meanStdDev` and `norm` without a mask calculate on the processor and print an error
 
 ## Run it again
@@ -437,4 +488,7 @@ The scripts are in [tests/programs](../tests/programs), with `--speed` they meas
     python check-gegl.py     # needs gegl and opencv-python-headless
     python check-imagemagick.py   # needs ImageMagick with OpenCL, SECOND_VENDORS as above
     python check-fft.py      # needs pyvkfft, FFTW for --speed
+    python check-silx.py     # needs silx, mako and pyopencl, PoCL as the second platform for --speed
+    python check-openmm.py   # needs openmm
+    python check-blas.py libclBLAS.so   # needs pyopencl
     python check-lightgbm.py
