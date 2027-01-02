@@ -150,11 +150,14 @@ static cl_int cl_enqueue_native_kernel(enqueue_data *data, cl_int status) {
 /* Nothing else can use the GPU until a launch ends, not even the desktop, and Linux resets the GPU if it lasts for
  * seconds. So a large range of an unknown kernel starts with a small launch, and then each one shows how many threads the
  * next one may have. */
-#define LARGE_THREADS (1 << 15) /* below this a range is one launch */
+#define LARGE_THREADS (1 << 15)
 #define FIRST_THREADS (1 << 12)
+#define PARALLEL_THREADS 128 /* about as many as the GPU runs at the same time, fewer do not end sooner */
+#define SMALL_THREADS 256    /* below this a range is one launch */
 #define MAX_GROWTH 32
 #define LAUNCH_NS 50e6
-#define KNOWN_LAUNCH_NS 20e6 /* other data may make a known kernel slower */
+#define SLOW_LAUNCH_NS 400e6 /* with few threads the GPU is half idle at the end of each launch */
+#define KNOWN_PART 0.4       /* other data may make a known kernel slower */
 #define MEASURABLE_NS 1e6    /* much more than what a launch needs without any threads */
 
 static double launch_time(cl_gpgpu gpgpu) {
@@ -174,7 +177,7 @@ static cl_int finish_previous(enqueue_data *data) {
   if (err != CL_SUCCESS) return err;
   if (data->is_large) {
     const double time = launch_time(data->previous);
-    const double fits = data->previous_threads * LAUNCH_NS / time;
+    const double fits = data->previous_threads * data->launch_ns / time;
     /* A launch with only a few threads, such as the end of a row, tells little about a larger one */
     if (fits < data->max_threads ? time > MEASURABLE_NS : data->previous_threads >= data->max_threads / 4)
       data->max_threads = MIN(fits, data->max_threads * (double)MAX_GROWTH);
@@ -186,7 +189,7 @@ static cl_int finish_previous(enqueue_data *data) {
 
 static cl_int prepare_launch(enqueue_data *data, cl_kernel kernel) {
   const cl_command_queue queue = data->queue;
-  const bool with_time = data->all_threads > LARGE_THREADS || (queue->props & CL_QUEUE_PROFILING_ENABLE);
+  const bool with_time = data->is_measured || (queue->props & CL_QUEUE_PROFILING_ENABLE);
   cl_int err;
   data->threads = cl_ndrange_next(&data->range, kernel, data->max_threads);
   data->gpgpu = cl_ndrange_new(queue, kernel, &data->range, with_time, &err);
@@ -214,8 +217,9 @@ static cl_int cl_enqueue_ndrange(enqueue_data *data, cl_int status) {
   if (status != CL_COMPLETE) return CL_SUCCESS;
   cl_int err = finish_previous(data);
   if (err == CL_SUCCESS) err = finish_launch(data, data->gpgpu);
-  if (err == CL_SUCCESS && data->all_threads > LARGE_THREADS)
-    data->speed->thread_ns = (cl_gpgpu_get_timestamp(data->gpgpu, 1) - data->start) / data->all_threads;
+  if (err == CL_SUCCESS && data->is_measured)
+    data->speed->thread_ns = data->usual->thread_ns =
+        (cl_gpgpu_get_timestamp(data->gpgpu, 1) - data->start) / data->all_threads;
   return err;
 }
 
@@ -240,9 +244,22 @@ cl_int cl_enqueue_set_kernel(enqueue_data *data, cl_command_queue queue, cl_kern
   data->range = *range;
   data->all_threads = cl_ndrange_threads(range, kernel);
   data->speed = cl_speed_add_ref(kernel->speed);
-  const double known_ns = data->speed->thread_ns;
-  const double first = known_ns > 0 ? MAX(KNOWN_LAUNCH_NS / known_ns, 1) : FIRST_THREADS;
-  data->is_large = data->all_threads > MAX(first, LARGE_THREADS);
+  data->usual = cl_speed_add_ref(kernel->usual);
+  double known_ns = data->speed->thread_ns, first;
+  if (data->all_threads > LARGE_THREADS) {
+    data->is_measured = true;
+    data->launch_ns = LAUNCH_NS;
+    first = known_ns > 0 ? MAX(KNOWN_PART * LAUNCH_NS / known_ns, 1) : FIRST_THREADS;
+    data->is_large = data->all_threads > MAX(first, LARGE_THREADS);
+  } else {
+    /* A few threads with long loops: each may calculate a whole column of an image */
+    data->launch_ns = SLOW_LAUNCH_NS;
+    if (known_ns == 0) known_ns = data->usual->thread_ns;
+    first = known_ns > 0 ? MAX(KNOWN_PART * SLOW_LAUNCH_NS / known_ns, PARALLEL_THREADS) : PARALLEL_THREADS;
+    data->is_large =
+        data->all_threads > SMALL_THREADS && (known_ns == 0 || data->all_threads * known_ns > 2 * SLOW_LAUNCH_NS);
+    data->is_measured = data->is_large || (data->all_threads > SMALL_THREADS && data->speed->thread_ns == 0);
+  }
   data->max_threads = data->is_large ? (size_t)first : SIZE_MAX;
   const cl_int err = prepare_launch(data, kernel);
   if (err != CL_SUCCESS || cl_ndrange_at_end(&data->range)) return err;
@@ -258,7 +275,8 @@ void cl_enqueue_release_mem(enqueue_data *data) {
   cl_kernel_delete(data->kernel);
   data->kernel = NULL;
   cl_speed_delete(data->speed);
-  data->speed = NULL;
+  cl_speed_delete(data->usual);
+  data->speed = data->usual = NULL;
   cl_mem_delete(data->mem_obj);
   data->mem_obj = NULL;
   for (size_t i = 0; data->mem_list && i < data->size; i++) cl_mem_delete(data->mem_list[i]);

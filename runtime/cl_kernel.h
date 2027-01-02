@@ -62,6 +62,7 @@ struct _cl_kernel {
   cl_accelerator_intel accel; /* its first argument */
   cl_speed *speed;
 };
+  cl_speed *usual; /* the same of the last finished kernel with this code, whatever its arguments were */
 
 #define CL_OBJECT_KERNEL_MAGIC 0x1234567890abedefLL
 #define CL_OBJECT_IS_KERNEL(obj) \

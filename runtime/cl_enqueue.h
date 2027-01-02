@@ -78,8 +78,11 @@ typedef struct _enqueue_data {
   cl_ndrange range;   /* what the last launch runs and where the next one begins */
   double all_threads; /* of all launches */
   cl_speed *speed;    /* of this kernel, learned from its earlier launches */
+  cl_speed *usual;    /* of all kernels with its code */
   bool is_large;      /* the time of the finished launches decides about the size of the next one */
   size_t max_threads; /* this size */
+  double launch_ns;   /* how long a launch may take */
+  bool is_measured;   /* the last launch tells the time */
   uint64_t start;     /* of the first launch that has finished, in nanoseconds */
 } enqueue_data;
 

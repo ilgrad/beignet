@@ -54,6 +54,7 @@ void cl_kernel_delete(cl_kernel k) {
   cl_accelerator_intel_delete(k->accel);
   cl_speed_delete(k->speed);
   if (k->ref_its_program) {
+  cl_speed_delete(k->usual);
     __atomic_fetch_sub(&k->program->user_kernel_n, 1, __ATOMIC_SEQ_CST);
     cl_program_delete(k->program);
   }
@@ -81,7 +82,8 @@ static cl_kernel new_kernel(cl_program p, gbe_kernel opaque) {
   k->curbe = calloc(1, k->curbe_sz + 1);
   k->images = calloc(k->image_sz + 1, sizeof(k->images[0]));
   k->speed = new_speed();
-  if (k->args == NULL || k->curbe == NULL || k->images == NULL || k->speed == NULL) {
+  k->usual = new_speed();
+  if (k->args == NULL || k->curbe == NULL || k->images == NULL || k->speed == NULL || k->usual == NULL) {
     cl_kernel_delete(k);
     return NULL;
   }
@@ -123,6 +125,8 @@ cl_kernel cl_kernel_clone(cl_kernel from) {
     if (k->args[i].mem) cl_mem_add_weak_ref(k->args[i].mem);
   memcpy(k->curbe, from->curbe, k->curbe_sz);
   memcpy(k->samplers, from->samplers, sizeof(k->samplers));
+  cl_speed_delete(k->usual);
+  k->usual = cl_speed_add_ref(from->usual);
   k->accel = from->accel;
   if (k->accel) CL_OBJECT_INC_REF(k->accel);
   return k;
