@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="760" viewBox="0 0 820 760" role="img" font-family="system-ui, -apple-system, 'Segoe UI', 'Liberation Sans', sans-serif" font-size="13">
+<title>darktable: graphics unit against processor</title><desc>HD Graphics 4000 and Core i7-3520M (2 cores, 4 threads): pictures of its own tests, pixel pipeline</desc>
+<rect x=".5" y=".5" width="819" height="759" rx="8" fill="#ffffff" stroke="#e1e1e1"/>
+<text x="24.0" y="34.0" fill="#191919" font-size="17" font-weight="600">darktable: graphics unit against processor</text>
+<text x="24.0" y="56.0" fill="#666666" >HD Graphics 4000 and Core i7-3520M (2 cores, 4 threads): pictures of its own tests, pixel pipeline</text>
+<path d="M292.0 98V722" stroke="#e7e7e7" />
+<text x="292.0" y="742.0" fill="#666666" text-anchor="middle">1/16</text>
+<path d="M350.2 98V722" stroke="#e7e7e7" />
+<text x="350.2" y="742.0" fill="#666666" text-anchor="middle">1/8</text>
+<path d="M408.5 98V722" stroke="#e7e7e7" />
+<text x="408.5" y="742.0" fill="#666666" text-anchor="middle">1/4</text>
+<path d="M466.8 98V722" stroke="#e7e7e7" />
+<text x="466.8" y="742.0" fill="#666666" text-anchor="middle">1/2</text>
+<path d="M525.0 98V722" stroke="#c2c2c2" />
+<text x="525.0" y="742.0" fill="#666666" text-anchor="middle">equal</text>
+<path d="M583.2 98V722" stroke="#e7e7e7" />
+<text x="583.2" y="742.0" fill="#666666" text-anchor="middle">2x</text>
+<path d="M641.5 98V722" stroke="#e7e7e7" />
+<text x="641.5" y="742.0" fill="#666666" text-anchor="middle">4x</text>
+<path d="M699.8 98V722" stroke="#e7e7e7" />
+<text x="699.8" y="742.0" fill="#666666" text-anchor="middle">8x</text>
+<path d="M758.0 98V722" stroke="#e7e7e7" />
+<text x="758.0" y="742.0" fill="#666666" text-anchor="middle">16x</text>
+<text x="515.0" y="90.0" fill="#666666" text-anchor="end">← processor faster</text>
+<text x="535.0" y="90.0" fill="#666666" >graphics unit faster →</text>
+<text x="24.0" y="114.5" fill="#191919" >surfblur-small-radius</text>
+<path d="M525.0 104.0h92.2a4.0 4.0 0 0 1 4.0 4.0v4.0a4.0 4.0 0 0 1 -4.0 4.0h-92.2z" fill="#257de0"/>
+<text x="628.2" y="114.5" fill="#191919" >3.1x</text>
+<text x="24.0" y="138.5" fill="#191919" >colorbalancergb</text>
+<path d="M525.0 128.0h83.8a4.0 4.0 0 0 1 4.0 4.0v4.0a4.0 4.0 0 0 1 -4.0 4.0h-83.8z" fill="#257de0"/>
+<text x="619.8" y="138.5" fill="#191919" >2.8x</text>
+<text x="24.0" y="162.5" fill="#191919" >agx-sdr-legacy</text>
+<path d="M525.0 152.0h63.2a4.0 4.0 0 0 1 4.0 4.0v4.0a4.0 4.0 0 0 1 -4.0 4.0h-63.2z" fill="#257de0"/>
+<text x="599.2" y="162.5" fill="#191919" >2.2x</text>
+<text x="24.0" y="186.5" fill="#191919" >agx</text>
+<path d="M525.0 176.0h61.8a4.0 4.0 0 0 1 4.0 4.0v4.0a4.0 4.0 0 0 1 -4.0 4.0h-61.8z" fill="#257de0"/>
+<text x="597.8" y="186.5" fill="#191919" >2.2x</text>
+<text x="24.0" y="210.5" fill="#191919" >colorbalancergb-ucs</text>
+<path d="M525.0 200.0h49.5a4.0 4.0 0 0 1 4.0 4.0v4.0a4.0 4.0 0 0 1 -4.0 4.0h-49.5z" fill="#257de0"/>
+<text x="585.5" y="210.5" fill="#191919" >1.9x</text>
+<text x="24.0" y="234.5" fill="#191919" >coloreq-guided-filter</text>
+<path d="M525.0 224.0h41.3a4.0 4.0 0 0 1 4.0 4.0v4.0a4.0 4.0 0 0 1 -4.0 4.0h-41.3z" fill="#257de0"/>
+<text x="577.3" y="234.5" fill="#191919" >1.7x</text>
+<text x="24.0" y="258.5" fill="#191919" >color-harmonizer</text>
+<path d="M525.0 248.0h39.2a4.0 4.0 0 0 1 4.0 4.0v4.0a4.0 4.0 0 0 1 -4.0 4.0h-39.2z" fill="#257de0"/>
+<text x="575.2" y="258.5" fill="#191919" >1.7x</text>
+<text x="24.0" y="282.5" fill="#191919" >contrast-texture</text>
+<path d="M525.0 272.0h36.9a4.0 4.0 0 0 1 4.0 4.0v4.0a4.0 4.0 0 0 1 -4.0 4.0h-36.9z" fill="#257de0"/>
+<text x="572.9" y="282.5" fill="#191919" >1.6x</text>
+<text x="24.0" y="306.5" fill="#191919" >sigmoid</text>
+<path d="M525.0 296.0h34.8a4.0 4.0 0 0 1 4.0 4.0v4.0a4.0 4.0 0 0 1 -4.0 4.0h-34.8z" fill="#257de0"/>
+<text x="570.8" y="306.5" fill="#191919" >1.6x</text>
+<text x="24.0" y="330.5" fill="#191919" >capture-sharpen</text>
+<path d="M525.0 320.0h33.4a4.0 4.0 0 0 1 4.0 4.0v4.0a4.0 4.0 0 0 1 -4.0 4.0h-33.4z" fill="#257de0"/>
+<text x="569.4" y="330.5" fill="#191919" >1.6x</text>
+<text x="24.0" y="354.5" fill="#191919" >lensfun</text>
+<path d="M525.0 344.0h31.7a4.0 4.0 0 0 1 4.0 4.0v4.0a4.0 4.0 0 0 1 -4.0 4.0h-31.7z" fill="#257de0"/>
+<text x="567.7" y="354.5" fill="#191919" >1.5x</text>
+<text x="24.0" y="378.5" fill="#191919" >denoiseprofile-wavelets</text>
+<path d="M525.0 368.0h23.8a4.0 4.0 0 0 1 4.0 4.0v4.0a4.0 4.0 0 0 1 -4.0 4.0h-23.8z" fill="#257de0"/>
+<text x="559.8" y="378.5" fill="#191919" >1.4x</text>
+<text x="24.0" y="402.5" fill="#191919" >filmic-rgb</text>
+<path d="M525.0 392.0h22.1a4.0 4.0 0 0 1 4.0 4.0v4.0a4.0 4.0 0 0 1 -4.0 4.0h-22.1z" fill="#257de0"/>
+<text x="558.1" y="402.5" fill="#191919" >1.4x</text>
+<text x="24.0" y="426.5" fill="#191919" >denoise-bilateral</text>
+<path d="M525.0 416.0h16.7a4.0 4.0 0 0 1 4.0 4.0v4.0a4.0 4.0 0 0 1 -4.0 4.0h-16.7z" fill="#257de0"/>
+<text x="552.7" y="426.5" fill="#191919" >1.3x</text>
+<text x="24.0" y="450.5" fill="#191919" >diffuse</text>
+<path d="M525.0 440.0h3.8a4.0 4.0 0 0 1 4.0 4.0v4.0a4.0 4.0 0 0 1 -4.0 4.0h-3.8z" fill="#a3a3a3"/>
+<text x="539.8" y="450.5" fill="#191919" >1.1x</text>
+<text x="24.0" y="474.5" fill="#191919" >blurs</text>
+<path d="M525.0 464.0h-0.0a2.2 2.2 0 0 0 -2.2 2.2v7.5a2.2 2.2 0 0 0 2.2 2.2h0.0z" fill="#a3a3a3"/>
+<text x="515.8" y="474.5" fill="#191919" text-anchor="end">1.0x</text>
+<text x="24.0" y="498.5" fill="#191919" >demosaic-fdc</text>
+<path d="M525.0 488.0h-0.0a2.7 2.7 0 0 0 -2.7 2.7v6.5a2.7 2.7 0 0 0 2.7 2.7h0.0z" fill="#a3a3a3"/>
+<text x="515.3" y="498.5" fill="#191919" text-anchor="end">1.0x</text>
+<text x="24.0" y="522.5" fill="#191919" >defringe</text>
+<path d="M525.0 512.0h-0.0a2.9 2.9 0 0 0 -2.9 2.9v6.2a2.9 2.9 0 0 0 2.9 2.9h0.0z" fill="#a3a3a3"/>
+<text x="515.1" y="522.5" fill="#191919" text-anchor="end">1.0x</text>
+<text x="24.0" y="546.5" fill="#191919" >exposure</text>
+<path d="M525.0 536.0h-5.9a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h5.9z" fill="#d9662b"/>
+<text x="508.1" y="546.5" fill="#191919" text-anchor="end">1.1x</text>
+<text x="24.0" y="570.5" fill="#191919" >multiple-modules</text>
+<path d="M525.0 560.0h-6.9a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h6.9z" fill="#d9662b"/>
+<text x="507.1" y="570.5" fill="#191919" text-anchor="end">1.1x</text>
+<text x="24.0" y="594.5" fill="#191919" >denoiseprofile-nlmeans</text>
+<path d="M525.0 584.0h-7.4a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h7.4z" fill="#d9662b"/>
+<text x="506.6" y="594.5" fill="#191919" text-anchor="end">1.1x</text>
+<text x="24.0" y="618.5" fill="#191919" >denoise-nlmeans</text>
+<path d="M525.0 608.0h-13.7a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h13.7z" fill="#d9662b"/>
+<text x="500.3" y="618.5" fill="#191919" text-anchor="end">1.2x</text>
+<text x="24.0" y="642.5" fill="#191919" >demosaic-xtrans-vng</text>
+<path d="M525.0 632.0h-17.1a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h17.1z" fill="#d9662b"/>
+<text x="496.9" y="642.5" fill="#191919" text-anchor="end">1.3x</text>
+<text x="24.0" y="666.5" fill="#191919" >local-contrast</text>
+<path d="M525.0 656.0h-31.7a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h31.7z" fill="#d9662b"/>
+<text x="482.3" y="666.5" fill="#191919" text-anchor="end">1.5x</text>
+<text x="24.0" y="690.5" fill="#191919" >hl-reconstruct-filmicrgb</text>
+<path d="M525.0 680.0h-37.7a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h37.7z" fill="#d9662b"/>
+<text x="476.3" y="690.5" fill="#191919" text-anchor="end">1.6x</text>
+<text x="24.0" y="714.5" fill="#191919" >retouch-heal</text>
+<path d="M525.0 704.0h-47.8a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h47.8z" fill="#d9662b"/>
+<text x="466.2" y="714.5" fill="#191919" text-anchor="end">1.9x</text>
+</svg>

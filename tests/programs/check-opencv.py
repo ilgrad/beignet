@@ -8,6 +8,7 @@ import os, statistics, sys, tempfile, time
 cache = tempfile.TemporaryDirectory()
 os.environ["OCL_CACHE_DIR"] = cache.name
 os.environ["OPENCV_OPENCL_CACHE_ENABLE"] = "0"
+if "--speed" in sys.argv: os.environ["OPENCV_OPENCL_RAISE_ERROR"] = "1"  # instead of a silent way over the processor
 import cv2
 import numpy as np
 
@@ -31,6 +32,7 @@ mapx, mapy = (x + 5 * np.sin(y / 30)).astype("f4"), (y + 5 * np.cos(x / 30)).ast
 camera, lens = np.array([[900, 0, W / 2], [0, 900, H / 2], [0, 0, 1.0]]), np.array([-0.2, 0.05, 0.001, 0.001, 0])
 a, b = r.random((301, 257), "f4") - 0.5, r.random((257, 203), "f4") - 0.5
 # name, allowed difference (relative to the largest number for float), function, arguments
+# The binding for Python passes an empty mask if there is none, and then OpenCV calculates meanStdDev and norm on the processor
 TESTS = [
     ("add", 0, cv2.add, gray, other),
     ("subtract", 0, cv2.subtract, gray, other),
@@ -53,9 +55,9 @@ TESTS = [
     ("convertScaleAbs", 1, lambda p: cv2.convertScaleAbs(p, alpha=1.5, beta=-20), gray),
     ("normalize", 1e-5, lambda p: cv2.normalize(p, None, 0, 1, cv2.NORM_MINMAX, cv2.CV_32F), gray),
     ("sum", 1e-9, lambda p: np.array(cv2.sumElems(p)), color),
-    ("meanStdDev", 1e-6, lambda p: np.array([v.get() if hasattr(v, "get") else v for v in cv2.meanStdDev(p)]), gray),
+    ("meanStdDev", 1e-6, lambda p, m: np.array([v.get() if hasattr(v, "get") else v for v in cv2.meanStdDev(p, mask=m)]), gray, spots),
     ("minMaxLoc", 0, lambda p: np.array(cv2.minMaxLoc(p)[:2]), deep),
-    ("norm", 1e-6, lambda p, q: np.array(cv2.norm(p, q, cv2.NORM_L2)), gray, other),
+    ("norm", 1e-6, lambda p, q, m: np.array(cv2.norm(p, q, cv2.NORM_L2, m)), gray, other, spots),
     ("countNonZero", 0, lambda p: np.array(cv2.countNonZero(p)), spots),
     ("reduce", 1e-6, lambda p: cv2.reduce(p, 0, cv2.REDUCE_SUM, dtype=cv2.CV_32F), gray),
     ("flip", 0, lambda p: cv2.flip(p, -1), color),
@@ -111,6 +113,7 @@ TESTS = [
 
 def speed(function, args):
     """Median of 5 rounds in turns. The data stays on its side, and one round is many calls, so that the GPU gets to its full clock"""
+    cv2.ocl.setUseOpenCL(True)  # a UMat that is made without OpenCL stays on the processor
     data, calls, times = {False: args, True: [cv2.UMat(v) for v in args]}, {False: 1, True: 1}, {False: [], True: []}
     for number in range(7):
         for gpu in (False, True) if number % 2 else (True, False):
