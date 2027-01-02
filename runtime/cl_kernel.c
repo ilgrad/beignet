@@ -107,7 +107,8 @@ cl_kernel cl_kernel_new(cl_program p, gbe_kernel opaque) {
 
 cl_buffer cl_kernel_get_large_bo(cl_kernel k) {
   const size_t size = gbe_kernel_get_code_size(k->opaque);
-  if (k->large_bo) return k->large_bo;
+  cl_buffer other = __atomic_load_n(&k->large_bo, __ATOMIC_SEQ_CST);
+  if (other) return other;
   char *code = malloc(size);
   cl_buffer bo = drm_intel_bo_alloc(k->program->ctx->drv->bufmgr, "kernel", size, 64);
   if (code) gbe_kernel_get_code_for_large_buffers(k->opaque, code);
@@ -116,7 +117,12 @@ cl_buffer cl_kernel_get_large_bo(cl_kernel k) {
     bo = NULL;
   }
   free(code);
-  return k->large_bo = bo;
+  /* Two threads may launch the same kernel */
+  if (bo && !__atomic_compare_exchange_n(&k->large_bo, &other, bo, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) {
+    drm_intel_bo_unreference(bo);
+    return other;
+  }
+  return bo;
 }
 
 cl_kernel cl_kernel_dup(cl_kernel from) {
