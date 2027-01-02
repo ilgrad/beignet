@@ -15,7 +15,7 @@ maintained any more. Intel stopped [beignet](https://gitlab.freedesktop.org/beig
 | | LLVM 14 version | this version |
 |---|---|---|
 | `double` | wrong results | **works**, all functions, 51 GFLOPS |
-| Fixed bugs | | **132**, most of them gave wrong results without a message |
+| Fixed bugs | | **136**, most of them gave wrong results without a message |
 | 64-bit division, `rotate` | 1x | **7 to 11 times faster** |
 | Matrices 2048 x 2048 | 69 GFLOPS | **148 GFLOPS** |
 | 100,003 work items without a group size | 1x | **46 times faster** |
@@ -47,8 +47,8 @@ updates come with the system.
 No root is needed.
 
     mkdir -p ~/.local/lib ~/.config/OpenCL/vendors
-    curl -L https://github.com/ilgrad/beignet/releases/download/v2.1.1/beignet-2.1.1-Linux-x86_64.tar.xz | tar -xJ -C ~/.local/lib
-    echo ~/.local/lib/beignet-2.1.1-Linux-x86_64/libbeignet.so > ~/.config/OpenCL/vendors/beignet.icd
+    curl -L https://github.com/ilgrad/beignet/releases/download/v2.1.2/beignet-2.1.2-Linux-x86_64.tar.xz | tar -xJ -C ~/.local/lib
+    echo ~/.local/lib/beignet-2.1.2-Linux-x86_64/libbeignet.so > ~/.config/OpenCL/vendors/beignet.icd
     export OCL_ICD_VENDORS=~/.config/OpenCL/vendors     # also put this line into ~/.bashrc
 
 `clinfo -l` now shows the graphics unit. For all users put `beignet.icd` into `/etc/OpenCL/vendors` instead, then the
@@ -70,8 +70,8 @@ Trail nobody has run it yet. If you have a computer with one of these, a test of
 
 Save your work first, an error in the driver can freeze the desktop. The archive installs nothing and needs no root:
 
-    curl -L https://github.com/ilgrad/beignet/releases/download/v2.1.1/beignet-2.1.1-Linux-x86_64-test.tar.xz | tar -xJ
-    beignet-2.1.1-Linux-x86_64-test/report.sh
+    curl -L https://github.com/ilgrad/beignet/releases/download/v2.1.2/beignet-2.1.2-Linux-x86_64-test.tar.xz | tar -xJ
+    beignet-2.1.2-Linux-x86_64-test/report.sh
 
 Then attach `report.txt` to an [issue](https://github.com/ilgrad/beignet/issues), also if everything works. It contains
 the names of the processor, the graphics unit and the system, and the result of each test. After a freeze start the
@@ -88,7 +88,7 @@ In real programs it depends on the work, one dot is one operation:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/programs-dark.svg">
-  <img alt="Eight real programs: graphics unit against processor" src="docs/images/programs-light.svg" width="820">
+  <img alt="Eleven real programs: graphics unit against processor" src="docs/images/programs-light.svg" width="820">
 </picture>
 
 Yes for functions, fractals, filters, matrices and float math. No for work that mostly moves memory: the processor and the
@@ -113,15 +113,16 @@ graphics unit share the same memory. All numbers: [single tasks](docs/performanc
 - Built programs are kept in `~/.cache/beignet`, at most 256 MB, so the next start of an application is faster.
   `OCL_CACHE_DIR` names another folder, an empty value switches this off.
 - The same chip draws the desktop. The driver measures the time of a large range and runs it in parts of about 0.05
-  seconds, so the desktop keeps working. But it cannot divide a range of less than 32,768 hardware threads (about
-  500,000 work items). Linux resets the GPU if one launch lasts longer than about 2.5 seconds.
+  seconds, so the desktop keeps working. With less than 32,768 hardware threads (about 500,000 work items) a part may
+  last 0.4 seconds. Linux resets the GPU if one launch lasts longer than about 2.5 seconds, and the driver cannot divide
+  a work group.
 - Denormal floats are flushed to zero, as the specification allows. Denormal doubles are kept.
 
 ## More
 
 - [Fixed bugs](docs/fixed-bugs.md): what went wrong, and why
 - [Performance](docs/performance.md): all measurements, accuracy of the math functions
-- [Programs](docs/programs.md): nine programs and libraries against the processor, results and speed
+- [Programs](docs/programs.md): twelve programs and libraries against the processor, results and speed
 - [Development](docs/development.md): folders, build, tests, how to move to the next LLVM
 
 License: LGPL 2.1 or later, see [COPYING](COPYING), and for some parts

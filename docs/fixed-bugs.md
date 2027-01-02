@@ -166,5 +166,9 @@ rows compare the LLVM 14 version. Its image checks are fewer because a failed co
 | Runtime | A range of 2⁶⁴ work-groups never returned from `clEnqueueNDRangeKernel` | The product of the three numbers wrapped to 0, and the search for groups had no end |
 | Vectors and compiler | A kernel with all 64 KB of the local memory in variables did not start | The compiler kept 4 bytes free in any case, so that no variable has the address 0 |
 | Vectors and compiler | A pointer to a vector as an argument for a pointer to its elements was an error | New versions of Clang reject it, older ones and other drivers only warn. Programs such as ffmpeg rely on it |
+| Runtime | A kernel with more than 128 MB of `constant` memory read zeros behind this limit, without an error | The sampler reads it, and its view of a buffer ends there. Such launches use block messages now |
+| Runtime | `intel_sub_group_block_read` and `intel_sub_group_block_write` did nothing for buffers of about 192 to 256 MB, 500 MB and some other sizes | These messages count the size in units of 16 bytes and use 28 bits of it, so the hardware took another size |
+| Runtime | Long kernels with less than 32,768 hardware threads froze the desktop or made Linux reset the graphics unit | Only ranges with more threads were divided |
+| Runtime | After a kernel that never ends, the same program could start it again and again, until the resets ended the desktop session | The driver reported the lost launch and accepted the next one. Now the program gets an error for each further kernel |
 
 <!-- /bugs -->
