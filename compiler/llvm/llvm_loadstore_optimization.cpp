@@ -190,13 +190,13 @@ struct offsetSorter {
 // Merged loads move up to the first of them and merged stores move down to the
 // last one. So the search ends where a load would pass a write to its memory,
 // or a store a read or another write: accesses that may overlap, atomics,
-// barriers and other calls.
+// barriers and other calls. Accesses to other places do not matter, as in
+// "a.x += x; a.y += y;".
 //
 // When searching for consecutive memory access, we do it in a small window,
 // if the window is too large, it would take up too much compiling time.
-// An Important rule we have followed is don't try to change load/store order.
-// But an exeption is 'load& store that are from different address spaces. The
-// return value will indicate wheter such kind of reorder happens.
+// The return value tells whether accesses to different address spaces change
+// their order.
 bool GenLoadStoreOptimization::findConsecutiveAccess(BasicBlock &BB, SmallVector<Instruction *, 16> &merged,
                                                      const BasicBlock::iterator &start, unsigned maxVecSize,
                                                      bool isLoad, int *addrOffset, Instruction *&first,
@@ -222,6 +222,10 @@ bool GenLoadStoreOptimization::findConsecutiveAccess(BasicBlock &BB, SmallVector
   SmallVector<mergedInfo *, 32> orderedInstrs;
   mergedInfo meInfoArray[32];
   int indx = 0;
+  SmallVector<Instruction *, 8> passed; // the stores that a load moves over
+  const auto areDisjoint = [&](Instruction *insn) {
+    return all_of(passed, [&](Instruction *other) { return isDisjoint(other, insn); });
+  };
   meInfoArray[indx++].init(&*start, 0);
   searchInsnArray.push_back(&meInfoArray[0]);
 
@@ -239,7 +243,8 @@ bool GenLoadStoreOptimization::findConsecutiveAccess(BasicBlock &BB, SmallVector
         for (mergedInfo *info : searchInsnArray) disjoint = disjoint && isDisjoint(info->mInsn, &*J);
         if (!disjoint) break;
       }
-      if (isLoadStoreCompatible(searchInsnArray[0]->mInsn, &*J, &distance, &elementSize, maxVecSize)) {
+      if (isLoadStoreCompatible(searchInsnArray[0]->mInsn, &*J, &distance, &elementSize, maxVecSize) &&
+          areDisjoint(&*J)) {
         meInfoArray[indx].init(&*J, distance);
         searchInsnArray.push_back(&meInfoArray[indx]);
         indx++;
@@ -248,22 +253,17 @@ bool GenLoadStoreOptimization::findConsecutiveAccess(BasicBlock &BB, SmallVector
         if (indx >= 32) break;
       }
     } else if ((isLoad && isa<StoreInst>(*J))) {
-      // simple stop to keep read/write order
-      StoreInst *st = cast<StoreInst>(&*J);
-      unsigned addrSpace = st->getPointerAddressSpace();
-      if (addrSpace != targetAddrSpace) {
+      if (getAddressSpace(&*J) != targetAddrSpace)
         crossAddressSpace = true;
-      } else {
-        break;
-      }
+      else
+        passed.push_back(&*J);
     } else if ((!isLoad && isa<LoadInst>(*J))) {
       LoadInst *ld = cast<LoadInst>(&*J);
       unsigned addrSpace = ld->getPointerAddressSpace();
       if (addrSpace != targetAddrSpace) {
         crossAddressSpace = true;
-      } else {
+      } else if (!all_of(searchInsnArray, [&](mergedInfo *info) { return isDisjoint(info->mInsn, ld); }))
         break;
-      }
     }
   }
 
