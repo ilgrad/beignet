@@ -42,10 +42,8 @@ void CFGStructurizer::handleSelfLoopBlock(SelfLoopBlock *loopblock) {
   if (pbb->hasExtraBra) it--;
   BranchInstruction *pinsn = static_cast<BranchInstruction *>(&*it);
 
-  if (!pinsn->isPredicated() && loopblock->breaks.empty()) {
-    std::cout << "WARNING:" << "endless loop detected!" << std::endl;
-    return;
-  }
+  // An endless loop. It would stop the graphics unit, so the items go through it only once
+  if (!pinsn->isPredicated() && loopblock->breaks.empty()) return;
   GBE_ASSERT(!pinsn->getInversePredicated());
   /* since this block is an while block, so we remove the BRA instruction at the bottom of the exit BB of 'block',
      * and insert WHILE instead
