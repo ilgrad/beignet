@@ -1,4 +1,6 @@
+#include <math.h>
 #include <string.h>
+#include <utility>
 #include "utest.hpp"
 
 static cl_mem new_image(cl_mem_object_type type, cl_channel_order order, cl_channel_type data, size_t w, size_t h,
@@ -141,6 +143,77 @@ static void image_copy_all_types(void) {
   }
 }
 
+/* Many programs keep gray pictures in these formats. Kernels can only read them */
+static void check_gray_formats(const char *name, bool is_first) {
+  const size_t origin[3] = {0, 0, 0}, region[3] = {4, 1, 1};
+  const float numbers[4] = {0.25f, 1.f, 0.f, 0.5f};
+  const uint8_t bytes[4] = {51, 255, 0, 102};
+  const cl_sampler_properties properties[] = {CL_SAMPLER_NORMALIZED_COORDS,
+                                              CL_FALSE,
+                                              CL_SAMPLER_ADDRESSING_MODE,
+                                              CL_ADDRESS_CLAMP,
+                                              CL_SAMPLER_FILTER_MODE,
+                                              CL_FILTER_LINEAR,
+                                              0};
+  cl_sampler sampler;
+  OCL_CALL2(clCreateSamplerWithProperties, sampler, ctx, properties);
+  OCL_CREATE_KERNEL_FROM_FILE("image_edge_cases", name);
+  OCL_CREATE_BUFFER(buf[1], 0, 16 * 4 * sizeof(float), NULL);
+  for (const cl_channel_order order : {CL_INTENSITY, CL_LUMINANCE})
+    for (const cl_channel_type type : {CL_FLOAT, CL_UNORM_INT8}) {
+      const cl_image_format format = {order, type};
+      cl_image_desc desc = {};
+      desc.image_type = CL_MEM_OBJECT_IMAGE2D;
+      desc.image_width = 4;
+      desc.image_height = 1;
+      cl_int status;
+      OCL_ASSERT(clCreateImage(ctx, CL_MEM_READ_WRITE, &format, &desc, NULL, &status) == NULL);
+      OCL_ASSERT(status == CL_IMAGE_FORMAT_NOT_SUPPORTED);
+      OCL_CREATE_IMAGE(buf[0], CL_MEM_READ_ONLY, &format, &desc, NULL);
+      const void *const data = type == CL_FLOAT ? (const void *)numbers : bytes;
+      const size_t size = type == CL_FLOAT ? sizeof(numbers) : sizeof(bytes);
+      OCL_CREATE_BUFFER(buf[2], CL_MEM_COPY_HOST_PTR, size, (void *)data);
+      OCL_CREATE_BUFFER(buf[3], 0, size, NULL);
+      OCL_CALL(clEnqueueCopyBufferToImage, queue, buf[2], buf[0], 0, origin, region, 0, NULL, NULL);
+      OCL_CALL(clEnqueueCopyImageToBuffer, queue, buf[0], buf[3], origin, region, 0, 0, NULL, NULL);
+      uint8_t copy[sizeof(numbers)];
+      OCL_CALL(clEnqueueReadBuffer, queue, buf[3], CL_TRUE, 0, size, copy, 0, NULL, NULL);
+      OCL_ASSERT(memcmp(copy, data, size) == 0);
+      OCL_SET_ARG(0, sizeof(cl_mem), &buf[0]);
+      OCL_SET_ARG(1, sizeof(cl_sampler), &sampler);
+      OCL_SET_ARG(2, sizeof(cl_mem), &buf[1]);
+      globals[0] = 16;
+      locals[0] = 16;
+      OCL_NDRANGE(1);
+      OCL_MAP_BUFFER(1);
+      for (int i = 0; i < 16; i++) { /* at i / 2 - 1, pixel n is at n + 0.5 */
+        const auto pixel = [&](int n) {
+          if (n < 0 || n > 3) return std::pair(0.f, order == CL_INTENSITY ? 0.f : 1.f);
+          const float gray = type == CL_FLOAT ? numbers[n] : bytes[n] / 255.f;
+          return std::pair(gray, order == CL_INTENSITY ? gray : 1.f);
+        };
+        const int twice = i - 3; /* 2 * (i / 2 - 1 - 0.5) */
+        const auto a = pixel(twice >> 1), b = pixel((twice + 1) >> 1);
+        const float *const result = (const float *)buf_data[1] + 4 * i;
+        for (int c = 0; c < 3; c++) OCL_ASSERT(fabsf(result[c] - (a.first + b.first) / 2) < 1e-6f);
+        OCL_ASSERT(fabsf(result[3] - (is_first ? a.first + b.first : a.second + b.second) / 2) < 1e-6f);
+      }
+      OCL_UNMAP_BUFFER(1);
+      for (int i : {0, 2, 3}) {
+        clReleaseMemObject(buf[i]);
+        buf[i] = NULL;
+      }
+    }
+  clReleaseSampler(sampler);
+}
+
+static void image_gray_formats(void) {
+  check_gray_formats("image_gray", false);
+  clReleaseMemObject(buf[1]);
+  check_gray_formats("image_gray_first", true);
+}
+
+MAKE_UTEST_FROM_FUNCTION(image_gray_formats);
 MAKE_UTEST_FROM_FUNCTION(image_const_sampler_clamp)
 MAKE_UTEST_FROM_FUNCTION(image_clamp_below_zero)
 MAKE_UTEST_FROM_FUNCTION(image_1D_buffer_width)

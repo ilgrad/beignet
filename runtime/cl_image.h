@@ -44,6 +44,7 @@ extern bool cl_image_can_be_read_and_written(const cl_image_format *fmt);
 
 /* Only 2D images and their arrays can have the channel order CL_DEPTH */
 extern bool cl_image_can_have_depth(cl_mem_object_type type);
+extern bool cl_image_is_gray(const cl_image_format *fmt);
 
 /* Return the list of formats supported by the API */
 extern cl_int cl_image_get_supported_fmt(cl_context context, cl_mem_flags flags, cl_mem_object_type image_type,

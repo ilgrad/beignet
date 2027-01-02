@@ -47,6 +47,8 @@ public:
   void clearInfo();
   /*! More surfaces for an image, see ImageInfo. They come from the end of the binding table */
   uint8_t appendView(uint8_t index, int32_t ImageInfo::*view, uint32_t surfaces);
+  /*! The kernel does not only use the first number of the pixels of an image */
+  void setMoreChannels(uint8_t index);
   /*! The other surfaces must stay below this one */
   int32_t getFirstView(void) const { return firstView; }
   /*! Binding table index */

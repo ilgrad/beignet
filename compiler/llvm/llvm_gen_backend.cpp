@@ -3201,6 +3201,12 @@ void GenWriter::emitCallInst(CallInst &I) {
         }
         const ir::Tuple dstTuple = ctx.arrayTuple(&dstTupleData[0], elemNum);
         const ir::Tuple srcTuple = ctx.arrayTuple(&srcTupleData[0], imageDim);
+        if (std::ranges::any_of(I.users(), [](const User *user) {
+              const auto *extract = dyn_cast<ExtractElementInst>(user);
+              const auto *channel = extract ? dyn_cast<ConstantInt>(extract->getIndexOperand()) : nullptr;
+              return !user->use_empty() && !(channel && channel->isZero());
+            }))
+          ctx.getFunction().getImageSet()->setMoreChannels(imageID);
 
         ctx.SAMPLE(imageID, dstTuple, srcTuple, imageDim, dstType == ir::TYPE_FLOAT, requiredFloatCoord, sampler,
                    samplerOffset);

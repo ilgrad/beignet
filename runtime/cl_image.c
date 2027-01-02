@@ -136,6 +136,22 @@ uint32_t cl_image_get_intel_format(const cl_image_format *fmt) {
     case CL_UNSIGNED_INT32: return I965_SURFACEFORMAT_R32_UINT;
     default: return INTEL_UNSUPPORTED_FORMAT;
     };
+  case CL_INTENSITY:
+    switch (type) {
+    case CL_UNORM_INT8: return I965_SURFACEFORMAT_I8_UNORM;
+    case CL_UNORM_INT16: return I965_SURFACEFORMAT_I16_UNORM;
+    case CL_HALF_FLOAT: return I965_SURFACEFORMAT_I16_FLOAT;
+    case CL_FLOAT: return I965_SURFACEFORMAT_I32_FLOAT;
+    default: return INTEL_UNSUPPORTED_FORMAT;
+    };
+  case CL_LUMINANCE:
+    switch (type) {
+    case CL_UNORM_INT8: return I965_SURFACEFORMAT_L8_UNORM;
+    case CL_UNORM_INT16: return I965_SURFACEFORMAT_L16_UNORM;
+    case CL_HALF_FLOAT: return I965_SURFACEFORMAT_L16_FLOAT;
+    case CL_FLOAT: return I965_SURFACEFORMAT_L32_FLOAT;
+    default: return INTEL_UNSUPPORTED_FORMAT;
+    };
   case CL_RG:
     switch (type) {
     case CL_UNORM_INT8: return I965_SURFACEFORMAT_R8G8_UNORM;
@@ -192,6 +208,11 @@ uint32_t cl_image_get_intel_format(const cl_image_format *fmt) {
   };
 }
 
+/* Only the sampler knows these formats, kernels cannot write them */
+bool cl_image_is_gray(const cl_image_format *fmt) {
+  return fmt->image_channel_order == CL_INTENSITY || fmt->image_channel_order == CL_LUMINANCE;
+}
+
 /* The library converts the pixels of read_write images: __gen_read_pixel() in ocl_image.cl */
 bool cl_image_can_be_read_and_written(const cl_image_format *fmt) {
   switch (fmt->image_channel_data_type) {
@@ -234,7 +255,7 @@ cl_int cl_image_get_supported_fmt(cl_context ctx, cl_mem_flags flags, cl_mem_obj
       const cl_image_format fmt = {.image_channel_order = cl_image_order[i],
                                    .image_channel_data_type = cl_image_type[j]};
       const uint32_t intel_fmt = cl_image_get_intel_format(&fmt);
-      if (cl_image_order[i] >= CL_sRGBA && is_written) continue;
+      if ((cl_image_order[i] >= CL_sRGBA || cl_image_is_gray(&fmt)) && is_written) continue;
       if (intel_fmt == INTEL_UNSUPPORTED_FORMAT) continue;
       if (flags & CL_MEM_KERNEL_READ_AND_WRITE && !cl_image_can_be_read_and_written(&fmt)) continue;
       if (cl_image_order[i] == CL_DEPTH && !cl_image_can_have_depth(image_type)) continue;

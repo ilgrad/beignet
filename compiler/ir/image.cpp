@@ -39,7 +39,8 @@ void ImageSet::append(Register imageReg, Context *ctx, uint8_t bti) {
                     .dataTypeSlot = -1,
                     .channelOrderSlot = -1,
                     .layers = 0,
-                    .words = 0});
+                    .words = 0,
+                    .more_channels = false});
 }
 
 Register ImageSet::appendInfo(ImageInfoKey key, Context *ctx) {
@@ -76,6 +77,12 @@ uint8_t ImageSet::appendView(uint8_t index, int32_t ImageInfo::*view, uint32_t s
     (*it).*view = firstView;
   }
   return (*it).*view;
+}
+
+void ImageSet::setMoreChannels(uint8_t index) {
+  const auto it = std::ranges::find(images, index, &ImageInfo::idx);
+  GBE_ASSERT(it != images.end());
+  it->more_channels = true;
 }
 
 uint32_t ImageSet::getIdx(Register imageReg) const {

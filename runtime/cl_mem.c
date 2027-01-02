@@ -404,7 +404,7 @@ static cl_mem _cl_mem_new_image(cl_context ctx, cl_mem_flags flags, const cl_ima
 
   /* Only a sub-set of the formats are supported */
   intel_fmt = cl_image_get_intel_format(fmt);
-  if (UNLIKELY(intel_fmt == INTEL_UNSUPPORTED_FORMAT ||
+  if (UNLIKELY(intel_fmt == INTEL_UNSUPPORTED_FORMAT || (cl_image_is_gray(fmt) && !(flags & CL_MEM_READ_ONLY)) ||
                (fmt->image_channel_order == CL_DEPTH && !cl_image_can_have_depth(image_type)))) {
     err = CL_IMAGE_FORMAT_NOT_SUPPORTED;
     goto error;

@@ -118,8 +118,9 @@ typedef struct ImageInfo {
   int32_t depthSlot;
   int32_t dataTypeSlot;
   int32_t channelOrderSlot;
-  int32_t layers; /* another surface: the 1D array as a 2D array. 0: not needed */
-  int32_t words;  /* two more surfaces: the memory of a read_write image. 0: not needed */
+  int32_t layers;        /* another surface: the 1D array as a 2D array. 0: not needed */
+  int32_t words;         /* two more surfaces: the memory of a read_write image. 0: not needed */
+  int32_t more_channels; /* the kernel does not only use the first number of its pixels */
 } ImageInfo;
 
 /*! What clGetProgramInfo(CL_PROGRAM_BINARIES) returns for a program */

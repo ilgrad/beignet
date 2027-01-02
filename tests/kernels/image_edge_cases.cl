@@ -22,3 +22,14 @@ kernel void image_buffer_width(read_only image1d_buffer_t im, global int *dst)
   dst[0] = get_image_width(im);
   dst[1] = read_imagei(im, get_image_width(im) - 1).x;
 }
+
+kernel void image_gray(read_only image2d_t image, sampler_t sampler, global float4 *out) {
+  const int i = get_global_id(0);
+  out[i] = read_imagef(image, sampler, (float2)(i * 0.5f - 1, 0.5f));
+}
+
+/* Another format of the surface is enough here */
+kernel void image_gray_first(read_only image2d_t image, sampler_t sampler, global float4 *out) {
+  const int i = get_global_id(0);
+  out[i] = read_imagef(image, sampler, (float2)(i * 0.5f - 1, 0.5f)).x;
+}
