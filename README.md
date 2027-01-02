@@ -23,7 +23,7 @@ maintained any more. Intel stopped [beignet](https://gitlab.freedesktop.org/beig
 | Installation | build it with LLVM 14 | **unpack one folder**, LLVM is inside |
 | Programs | | darktable, GIMP's engine, ImageMagick, OpenCV, ffmpeg and others: [tested and measured](docs/programs.md) |
 | Next LLVM | | **already works with LLVM 24**, built again every week |
-| Checks after every change | | build, 642 kernels, memory errors, format |
+| Checks after every change | | build, 654 kernels, memory errors, format |
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/wrong-results-dark.svg">
