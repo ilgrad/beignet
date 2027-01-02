@@ -59,21 +59,13 @@ void Gen75Context::emitStackPointer(void) {
   // Only emit stack pointer computation if we use a stack
   if (kernel->stackSize == 0) return;
 
-  // Check that everything is consistent in the kernel code
-  const uint32_t perLaneSize = kernel->stackSize;
-  GBE_ASSERT(perLaneSize > 0);
-
   const GenRegister selStatckPtr =
       this->simdWidth == 8 ? GenRegister::ud8grf(ir::ocl::stackptr) : GenRegister::ud16grf(ir::ocl::stackptr);
   const GenRegister stackptr = ra->genReg(selStatckPtr);
   // borrow block ip as temporary register as we will
   // initialize block ip latter.
   const GenRegister tmpReg = GenRegister::retype(GenRegister::vec1(getBlockIP()), GEN_TYPE_UW);
-  const GenRegister tmpReg_ud = GenRegister::retype(GenRegister::vec1(getBlockIP()), GEN_TYPE_UD);
 
-  // We compute the per-lane stack pointer here
-  // threadId * perThreadSize + laneId*perLaneSize or
-  // (threadId * simdWidth + laneId)*perLaneSize
   p->push();
   p->curr.execWidth = 1;
   p->curr.predicate = GEN_PREDICATE_NONE;
@@ -83,17 +75,8 @@ void Gen75Context::emitStackPointer(void) {
   p->SHR(stackptr, stackptr, GenRegister::immud(7));
   p->SHL(tmpReg, tmpReg, GenRegister::immud(2));
   p->ADD(tmpReg, tmpReg, stackptr); //threadId
-
-  p->MUL(tmpReg, tmpReg, GenRegister::immuw(this->simdWidth)); //threadId * simdWidth
-  p->curr.execWidth = this->simdWidth;
-  loadLaneID(stackptr);
-  p->ADD(stackptr, GenRegister::unpacked_uw(stackptr), tmpReg); //threadId * simdWidth + laneId, must < 64K
-  p->curr.execWidth = 1;
-  p->MOV(tmpReg_ud, GenRegister::immud(perLaneSize));
-  p->curr.execWidth = this->simdWidth;
-  p->MUL(stackptr, tmpReg_ud, stackptr); // (threadId * simdWidth + laneId)*perLaneSize
-
   p->pop();
+  emitLaneStacks(stackptr, tmpReg);
 }
 
 void Gen75Context::newSelection(void) { this->sel = new Selection75(*this); }

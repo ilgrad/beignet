@@ -69,6 +69,11 @@ OCLInstrinsic findIntrinsic(StringRef name) {
   return it == intrinsics.end() ? GEN_OCL_NOT_FOUND : it->second;
 }
 
+bool hasUniformGroups(const Function &kernel) {
+  const Attribute attribute = kernel.getFnAttribute("uniform-work-group-size");
+  return attribute.isValid() && attribute.getValueAsString() != "false";
+}
+
 uint32_t getAlignmentByte(const DataLayout &DL, Type *type) {
   return type->isIntegerTy(1) ? 2 : DL.getABITypeAlign(type).value();
 }

@@ -23,9 +23,10 @@
 
 namespace gbe {
 namespace ir {
+class Liveness;
 /*! Needs Function::recordFlow(). outlivesLoop: registers written in a loop and
  *  read after it. */
-void findUniformRegisters(Function &fn, const set<Register> &outlivesLoop);
+void findUniformRegisters(Function &fn, const Liveness &liveness, const set<Register> &outlivesLoop);
 } /* namespace ir */
 } /* namespace gbe */
 #endif /* __GBE_IR_UNIFORM_HPP__ */

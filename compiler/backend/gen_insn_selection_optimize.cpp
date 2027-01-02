@@ -95,9 +95,18 @@ private:
   static const size_t MaxTries = 1; //the max times of optimization try
 };
 
+/*! A copy of the 32 bits of a load that are the same for all lanes: every type may read them */
+static bool isCopyOfBits(const ReplaceInfo *info) {
+  const GenRegister &from = info->replacement;
+  return info->insn.opcode == SEL_OP_MOV && info->insn.state.execWidth == 1 && from.type == GEN_TYPE_UD &&
+         !from.negation && !from.absolute;
+}
+
 void SelBasicBlockOptimizer::doReplacement(ReplaceInfo *info) {
   for (GenRegister *reg : info->toBeReplaceds) {
+    const uint32_t type = reg->type;
     GenRegister::propagateRegister(*reg, info->replacement);
+    reg->type = type;
   }
   bb.insnList.erase(&(info->insn));
   optimized = true;
@@ -224,8 +233,8 @@ bool SelBasicBlockOptimizer::CanBeReplaced(const ReplaceInfo *info, const Select
 
   if (info->insn.state.inversePredicate != insn.state.inversePredicate) return false;
 
-  if (info->intermedia.type == var.type && info->intermedia.quarter == var.quarter &&
-      info->intermedia.subnr == var.subnr && info->intermedia.nr == var.nr) {
+  if ((info->intermedia.type == var.type || (isCopyOfBits(info) && typeSize(var.type) == 4)) &&
+      info->intermedia.quarter == var.quarter && info->intermedia.subnr == var.subnr && info->intermedia.nr == var.nr) {
     uint32_t elements = CalculateElements(var, insn.state.execWidth); //considering width, hstrid, vstrid and execWidth
     if (info->elements == elements) return true;
   }

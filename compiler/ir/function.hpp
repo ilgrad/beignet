@@ -428,6 +428,8 @@ public:
   uint32_t getGlobalMemoryBti() const { return globalMemoryBti; }
   void setGlobalMemoryBti(uint32_t bti) { globalMemoryBti = bti; }
   /*! The surface with the variables of the program, 0 if not needed */
+  uint32_t getSurfaceNum() const { return surfaceNum; }
+  void setSurfaceNum(uint32_t n) { surfaceNum = n; }
   uint32_t getVariablesBti() const { return variablesBti; }
   void setVariablesBti(uint32_t bti) { variablesBti = bti; }
   /*! Does it use SLM */
@@ -465,6 +467,21 @@ public:
   INLINE uint32_t getStackSize(void) const { return this->stackSize; }
   /*! Push stack size. */
   INLINE void pushStackSize(uint32_t step) { this->stackSize += step; }
+  /*! The work items of a thread share "size" bytes, their own stacks need at most "stack" bytes */
+  void setThreadArea(uint32_t size, uint32_t stack) {
+    threadArea = size;
+    maxStackSize = stack;
+  }
+  uint32_t getThreadArea(void) const { return threadArea; }
+  /*! Distance between the stacks of two work items */
+  uint32_t getLaneStackSize(void) const {
+    const uint32_t needed = threadArea ? maxStackSize : stackSize;
+    GBE_ASSERT(needed >= stackSize);
+    if (needed == 0) return 0;
+    uint32_t size = 128;
+    while (size < needed) size *= 3;
+    return size;
+  }
   /*! add the loop info for later liveness analysis */
   void addLoop(LabelIndex preheader, int parent, const vector<LabelIndex> &bbs,
                const vector<std::pair<LabelIndex, LabelIndex>> &exits);
@@ -502,8 +519,11 @@ private:
   bool useSLM;                     //!< Is SLM required?
   uint32_t globalMemoryBti = 0;    //!< Surface with all of the memory
   uint32_t variablesBti = 0;       //!< Surface with the variables of the program
+  uint32_t surfaceNum = 0;         //!< The next ones are free, up to those of imageSet
   uint32_t slmSize;                //!< local variable size inside kernel function
   uint32_t stackSize;              //!< stack size for private memory.
+  uint32_t threadArea = 0;         //!< private memory that the work items of a thread share
+  uint32_t maxStackSize = 0;       //!< final stack size, only with a thread area
   SamplerSet samplerSet;           //!< samplers used in this function.
   mutable ImageSet imageSet;       //!< Image set in this function's arguments..
   PrintfSet printfSet;             //!< printfSet store the printf info.

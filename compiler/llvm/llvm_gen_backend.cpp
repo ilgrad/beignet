@@ -389,6 +389,7 @@ private:
   MemoryAddress address;
   bool isLoad;
   bool dwAligned;
+  bool isBeforeWrites;
 };
 
 /*! Translate LLVM IR code to Gen IR code */
@@ -406,6 +407,8 @@ class GenWriter : public FunctionPass, public InstVisitor<GenWriter> {
      *  compare instructions we need to invert to decrease branch complexity
      */
   set<const Value *> conditionSet;
+  /*! Loads that no write of the kernel can come before */
+  SmallPtrSet<const Instruction *, 16> beforeWrites;
   map<const Value *, int> globalPointer;
 
   /*!
@@ -572,6 +575,7 @@ public:
   DECL_VISIT_FN(CondBrInst, CondBrInst);
   DECL_VISIT_FN(PHINode, PHINode);
   DECL_VISIT_FN(AllocaInst, AllocaInst);
+  void emitThreadArea(AllocaInst &I);
   DECL_VISIT_FN(AtomicRMWInst, AtomicRMWInst);
   DECL_VISIT_FN(AtomicCmpXchgInst, AtomicCmpXchgInst);
 #undef DECL_VISIT_FN
@@ -588,6 +592,8 @@ public:
   // Emit subgroup instructions
   void emitSubGroupInst(CallInst &I, ir::WorkGroupOps opcode);
   uint32_t getFences(const Value *flags);
+  bool mayChangeGlobalMemory(const Instruction &I);
+  void findLoadsBeforeWrites(const Function &F);
   // Emit subgroup instructions
   void emitBlockReadWriteMemInst(CallInst &I);
   void emitBlockReadWriteImageInst(CallInst &I);
@@ -1493,9 +1499,9 @@ void GenWriter::emitFunctionPrototype(Function &F) {
   }
 
   ctx.getFunction().setCompileWorkGroupSize(reqd_wg_sz[0], reqd_wg_sz[1], reqd_wg_sz[2]);
-  ctx.getFunction().setUniformGroups(F.hasFnAttribute("uniform-work-group-size") &&
-                                     F.getFnAttribute("uniform-work-group-size").getValueAsString() != "false");
+  ctx.getFunction().setUniformGroups(hasUniformGroups(F));
   ctx.getFunction().setLaneOrder(findLaneOrder(F, *LI));
+  findLoadsBeforeWrites(F);
   if (reqd_sg_sz) ctx.setSimdWidth(reqd_sg_sz);
 
   ctx.getFunction().setFunctionAttributes(functionAttributes);
@@ -1984,6 +1990,7 @@ void GenWriter::emitFunction(Function &F) {
   ctx.startFunction(F.getName().str());
   ctx.getFunction().setGlobalMemoryBti(globalMemoryBti);
   ctx.getFunction().setVariablesBti(variablesBti);
+  ctx.getFunction().setSurfaceNum(btiBase);
 
   ir::Function &fn = ctx.getFunction();
   this->regTranslator.clear();
@@ -2756,6 +2763,39 @@ void GenWriter::emitAtomicInst(CallInst &I, ir::AtomicOps opcode) {
 }
 
 /*! The fences for a set of CLK_*_MEM_FENCE */
+/* Also the memory that other items or the host wrote may look different after an acquire or a fence */
+bool GenWriter::mayChangeGlobalMemory(const Instruction &I) {
+  if (auto *load = dyn_cast<LoadInst>(&I)) return load->isAtomic();
+  if (auto *store = dyn_cast<StoreInst>(&I))
+    return store->getPointerAddressSpace() != 0 && store->getPointerAddressSpace() != 3;
+  if (auto *intrinsic = dyn_cast<IntrinsicInst>(&I); intrinsic && intrinsic->isAssumeLikeIntrinsic()) return false;
+  if (auto *call = dyn_cast<CallInst>(&I);
+      call && call->getCalledFunction() && call->getCalledFunction()->getName() == "__gen_ocl_barrier")
+    return getFences(call->getArgOperand(0)) & ~ir::SYNC_LOCAL_READ_FENCE & ~ir::SYNC_LOCAL_WRITE_FENCE;
+  return I.mayWriteToMemory();
+}
+
+void GenWriter::findLoadsBeforeWrites(const Function &F) {
+  beforeWrites.clear();
+  if (!isKernelFunction(F)) return;
+  SmallPtrSet<const BasicBlock *, 16> afterWrites;
+  SmallVector<const BasicBlock *, 16> work;
+  for (const BasicBlock &block : F)
+    if (any_of(block, [&](const Instruction &I) { return mayChangeGlobalMemory(I); }))
+      append_range(work, successors(&block));
+  while (!work.empty()) {
+    const BasicBlock *block = work.pop_back_val();
+    if (afterWrites.insert(block).second) append_range(work, successors(block));
+  }
+  for (const BasicBlock &block : F) {
+    if (afterWrites.contains(&block)) continue;
+    for (const Instruction &I : block) {
+      if (mayChangeGlobalMemory(I)) break;
+      if (auto *load = dyn_cast<LoadInst>(&I); load && !load->isVolatile()) beforeWrites.insert(load);
+    }
+  }
+}
+
 uint32_t GenWriter::getFences(const Value *flags) {
   const ConstantInt *constant = dyn_cast<ConstantInt>(flags);
   const uint32_t set = constant ? constant->getZExtValue() : ~0u; // not known: all of them
@@ -3161,6 +3201,12 @@ void GenWriter::emitCallInst(CallInst &I) {
       case GEN_OCL_READ_IMAGE_UI:
       case GEN_OCL_READ_IMAGE_F: {
         uint8_t imageID = getImageID(I);
+        if (std::ranges::any_of(I.users(), [](const User *user) {
+              const auto *extract = dyn_cast<ExtractElementInst>(user);
+              const auto *channel = extract ? dyn_cast<ConstantInt>(extract->getIndexOperand()) : nullptr;
+              return !user->use_empty() && !(channel && channel->isZero());
+            }))
+          ctx.getFunction().getImageSet()->setMoreChannels(imageID);
         ++AI;
 
         const uint8_t sampler = this->appendSampler(AI);
@@ -3201,12 +3247,6 @@ void GenWriter::emitCallInst(CallInst &I) {
         }
         const ir::Tuple dstTuple = ctx.arrayTuple(&dstTupleData[0], elemNum);
         const ir::Tuple srcTuple = ctx.arrayTuple(&srcTupleData[0], imageDim);
-        if (std::ranges::any_of(I.users(), [](const User *user) {
-              const auto *extract = dyn_cast<ExtractElementInst>(user);
-              const auto *channel = extract ? dyn_cast<ConstantInt>(extract->getIndexOperand()) : nullptr;
-              return !user->use_empty() && !(channel && channel->isZero());
-            }))
-          ctx.getFunction().getImageSet()->setMoreChannels(imageID);
 
         ctx.SAMPLE(imageID, dstTuple, srcTuple, imageDim, dstType == ir::TYPE_FLOAT, requiredFloatCoord, sampler,
                    samplerOffset);
@@ -3389,6 +3429,7 @@ void GenWriter::emitCallInst(CallInst &I) {
         ctx.ALU0(ir::OP_SIMD_SIZE, getType(ctx, I.getType()), dst);
         break;
       }
+      case GEN_OCL_LANE:
       case GEN_OCL_SIMD_ID: {
         const ir::Register dst = this->getRegister(&I);
         ctx.ALU0(ir::OP_SIMD_ID, getType(ctx, I.getType()), dst);
@@ -3417,8 +3458,33 @@ void GenWriter::emitCallInst(CallInst &I) {
   }
 }
 
+/* All items of a thread get the same address. The stacks of the items are behind the area, see emitStackPointer() */
+void GenWriter::emitThreadArea(AllocaInst &I) {
+  const DataLayout &layout = TheModule->getDataLayout();
+  uint32_t others = 0;
+  for (const Instruction &insn : instructions(I.getFunction())) {
+    const auto *other = dyn_cast<AllocaInst>(&insn);
+    if (!other || other == &I) continue;
+    const uint32_t size = other->getAllocationSize(layout)->getFixedValue();
+    others = alignUp(std::max(others, 4u), uint32_t(other->getAlign().value())) + alignUp(size, 4);
+  }
+  ir::Function &fn = ctx.getFunction();
+  const uint32_t area = I.getAllocationSize(layout)->getFixedValue();
+  fn.setThreadArea(area, others);
+  const ir::Register dst = this->getRegister(&I), lane = ctx.reg(ir::FAMILY_DWORD), stride = ctx.reg(ir::FAMILY_DWORD),
+                     offset = ctx.reg(ir::FAMILY_DWORD), before = ctx.reg(ir::FAMILY_DWORD),
+                     start = ctx.reg(ir::FAMILY_DWORD);
+  ctx.LOADI(ir::TYPE_U32, before, ctx.newImmediate(ir::Immediate(area + fn.getStackSize())));
+  ctx.SUB(ir::TYPE_U32, start, ir::ocl::stackptr, before);
+  ctx.ALU0(ir::OP_SIMD_ID, ir::TYPE_U32, lane);
+  ctx.LOADI(ir::TYPE_U32, stride, ctx.newImmediate(ir::Immediate(fn.getLaneStackSize())));
+  ctx.MUL(ir::TYPE_U32, offset, lane, stride);
+  ctx.SUB(ir::TYPE_U32, dst, start, offset);
+}
+
 void GenWriter::regAllocateAllocaInst(AllocaInst &I) { this->newRegister(&I); }
 void GenWriter::emitAllocaInst(AllocaInst &I) {
+  if (I.hasMetadata(threadAreaName)) return emitThreadArea(I);
   Value *src = I.getOperand(0);
   Type *elemType = I.getAllocatedType();
   ir::ImmediateIndex immIndex;
@@ -3582,6 +3648,7 @@ template <bool IsLoad, typename T> void MemoryInstHelper::emitLoadOrStore(T &I) 
   }
 
   address = writer->getAddress(llvmPtr);
+  isBeforeWrites = writer->beforeWrites.contains(&I);
 
   unsigned primitiveBits = scalarType->getPrimitiveSizeInBits();
   if (!dwAligned && (primitiveBits == 64 || primitiveBits == 32 || (primitiveBits == 16 && I.getAlign().value() < 2))) {
@@ -3653,7 +3720,8 @@ void MemoryInstHelper::shootMessage(ir::Type type, ir::Register offset, ir::Tupl
       ctx.STORE(type, value, offset, address.space, elemNum, dwAligned, address.mode, address.bti);
   } else {
     if (isLoad)
-      ctx.LOAD(type, value, offset, address.space, elemNum, dwAligned, address.mode, address.surface);
+      ctx.LOAD(type, value, offset, address.space, elemNum, dwAligned, address.mode, address.surface, false,
+               isBeforeWrites);
     else
       ctx.STORE(type, value, offset, address.space, elemNum, dwAligned, address.mode, address.surface);
   }

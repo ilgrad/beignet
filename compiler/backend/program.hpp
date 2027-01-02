@@ -53,6 +53,7 @@ struct KernelArgument {
   uint32_t size = 0;                 //!< Size of the argument
   uint32_t align = 0;                //!< addr alignment of the argument
   uint8_t bti = 0;                   //!< binding table index for __global buffer
+  uint8_t view = 0;                  //!< the same buffer for the sampler, 0 if not needed
 
   // Strings for arg info.
   struct ArgInfo {
@@ -90,6 +91,9 @@ public:
   int32_t getCurbeOffset(gbe_curbe_type type, uint32_t subType) const;
   void write(BinaryWriter &out) const;
   void read(BinaryReader &in);
+  /*! The sampler sees only the first 128 MB of a buffer. This code reads the same surfaces, then without a format, with
+   *  the data port */
+  std::string getCodeForLargeBuffers() const;
 
   std::string name;
   std::string code;             //!< The machine code
@@ -102,6 +106,7 @@ public:
   bool useSLM = false;          //!< SLM requires a special HW config
   uint32_t globalMemoryBti = 0; //!< surface with all of the memory, 0 if not needed
   uint32_t variablesBti = 0;    //!< surface with the variables of the program, 0 if not needed
+  bool useBlocks = false;       //!< it reads or writes blocks of buffers
   uint32_t slmSize = 0;         //!< slm size for kernel variable
   ir::SamplerSet samplerSet;
   ir::ImageSet imageSet;

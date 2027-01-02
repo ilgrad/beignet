@@ -410,8 +410,9 @@ public:
 class ALIGNED_INSTRUCTION LoadInstruction : public MemInstruction {
 public:
   LoadInstruction(Type type, Tuple dstValues, Register offset, AddressSpace AS, uint32_t _valueNum, bool dwAligned,
-                  AddressMode AM, bool ifBlock = false)
-      : MemInstruction(AM, AS, dwAligned, type, offset), valueNum(_valueNum), values(dstValues), ifBlock(ifBlock) {
+                  AddressMode AM, bool ifBlock = false, bool beforeWrites = false)
+      : MemInstruction(AM, AS, dwAligned, type, offset), valueNum(_valueNum), values(dstValues), ifBlock(ifBlock),
+        beforeWrites(beforeWrites) {
     this->opcode = OP_LOAD;
   }
 
@@ -450,10 +451,12 @@ public:
   INLINE bool wellFormed(const Function &fn, std::string &why) const;
   INLINE void out(std::ostream &out, const Function &fn) const;
   INLINE bool isBlock() const { return ifBlock; }
+  INLINE bool isBeforeWrites() const { return beforeWrites; }
 
   uint8_t valueNum;
   Tuple values;
   bool ifBlock;
+  bool beforeWrites;
 };
 class ALIGNED_INSTRUCTION StoreInstruction : public MemInstruction, public NDstPolicy<StoreInstruction, 0> {
 public:
@@ -1785,6 +1788,7 @@ DECL_MEM_FN(StoreInstruction, uint32_t, getValueNum(void), getValueNum())
 DECL_MEM_FN(StoreInstruction, bool, isBlock(void), isBlock())
 DECL_MEM_FN(LoadInstruction, uint32_t, getValueNum(void), getValueNum())
 DECL_MEM_FN(LoadInstruction, bool, isBlock(void), isBlock())
+DECL_MEM_FN(LoadInstruction, bool, isBeforeWrites(void), isBeforeWrites())
 DECL_MEM_FN(LoadImmInstruction, Type, getType(void), getType())
 DECL_MEM_FN(LabelInstruction, LabelIndex, getLabelIndex(void), getLabelIndex())
 DECL_MEM_FN(BranchInstruction, bool, isPredicated(void), isPredicated())
@@ -1937,25 +1941,30 @@ Instruction LOADI(Type type, Register dst, ImmediateIndex value) {
   return internal::LoadImmInstruction(type, dst, value).convert();
 }
 
-// LOAD and STORE
-#define DECL_EMIT_FUNCTION(NAME, CLASS)                                                                            \
-  Instruction NAME(Type type, Tuple tuple, Register offset, AddressSpace space, uint32_t valueNum, bool dwAligned, \
-                   AddressMode AM, unsigned SurfaceIndex, bool isBlock) {                                          \
-    internal::CLASS insn = internal::CLASS(type, tuple, offset, space, valueNum, dwAligned, AM, isBlock);          \
-    insn.setSurfaceIndex(SurfaceIndex);                                                                            \
-    return insn.convert();                                                                                         \
-  }                                                                                                                \
-  Instruction NAME(Type type, Tuple tuple, Register offset, AddressSpace space, uint32_t valueNum, bool dwAligned, \
-                   AddressMode AM, Register bti) {                                                                 \
-    internal::CLASS insn = internal::CLASS(type, tuple, offset, space, valueNum, dwAligned, AM);                   \
-    insn.setBtiReg(bti);                                                                                           \
-    return insn.convert();                                                                                         \
-  }
-
-DECL_EMIT_FUNCTION(LOAD, LoadInstruction)
-DECL_EMIT_FUNCTION(STORE, StoreInstruction)
-
-#undef DECL_EMIT_FUNCTION
+Instruction LOAD(Type type, Tuple tuple, Register offset, AddressSpace space, uint32_t valueNum, bool dwAligned,
+                 AddressMode AM, unsigned SurfaceIndex, bool isBlock, bool isBeforeWrites) {
+  internal::LoadInstruction insn(type, tuple, offset, space, valueNum, dwAligned, AM, isBlock, isBeforeWrites);
+  insn.setSurfaceIndex(SurfaceIndex);
+  return insn.convert();
+}
+Instruction LOAD(Type type, Tuple tuple, Register offset, AddressSpace space, uint32_t valueNum, bool dwAligned,
+                 AddressMode AM, Register bti) {
+  internal::LoadInstruction insn(type, tuple, offset, space, valueNum, dwAligned, AM);
+  insn.setBtiReg(bti);
+  return insn.convert();
+}
+Instruction STORE(Type type, Tuple tuple, Register offset, AddressSpace space, uint32_t valueNum, bool dwAligned,
+                  AddressMode AM, unsigned SurfaceIndex, bool isBlock) {
+  internal::StoreInstruction insn(type, tuple, offset, space, valueNum, dwAligned, AM, isBlock);
+  insn.setSurfaceIndex(SurfaceIndex);
+  return insn.convert();
+}
+Instruction STORE(Type type, Tuple tuple, Register offset, AddressSpace space, uint32_t valueNum, bool dwAligned,
+                  AddressMode AM, Register bti) {
+  internal::StoreInstruction insn(type, tuple, offset, space, valueNum, dwAligned, AM);
+  insn.setBtiReg(bti);
+  return insn.convert();
+}
 
 // FENCE
 Instruction SYNC(uint32_t parameters) { return internal::SyncInstruction(parameters).convert(); }

@@ -237,6 +237,10 @@ const char *gbe_kernel_get_name(gbe_kernel kernel) { return unwrap(kernel)->name
 const char *gbe_kernel_get_attributes(gbe_kernel kernel) { return unwrap(kernel)->functionAttributes.c_str(); }
 const char *gbe_kernel_get_code(gbe_kernel kernel) { return unwrap(kernel)->code.data(); }
 size_t gbe_kernel_get_code_size(gbe_kernel kernel) { return unwrap(kernel)->code.size(); }
+void gbe_kernel_get_code_for_large_buffers(gbe_kernel kernel, char *code) {
+  const std::string changed = unwrap(kernel)->getCodeForLargeBuffers();
+  std::ranges::copy(changed, code);
+}
 
 /*! An empty one for an id that does not exist */
 static const KernelArgument &argument(gbe_kernel kernel, uint32_t id) {
@@ -265,6 +269,8 @@ uint32_t gbe_kernel_get_arg_size(gbe_kernel kernel, uint32_t arg_id) { return ar
 uint32_t gbe_kernel_get_arg_align(gbe_kernel kernel, uint32_t arg_id) { return argument(kernel, arg_id).align; }
 enum gbe_arg_type gbe_kernel_get_arg_type(gbe_kernel kernel, uint32_t arg_id) { return argument(kernel, arg_id).type; }
 uint8_t gbe_kernel_get_arg_bti(gbe_kernel kernel, uint32_t arg_id) { return argument(kernel, arg_id).bti; }
+uint8_t gbe_kernel_get_arg_view(gbe_kernel kernel, uint32_t arg_id) { return argument(kernel, arg_id).view; }
+bool gbe_kernel_use_blocks(gbe_kernel kernel) { return unwrap(kernel)->useBlocks; }
 
 uint32_t gbe_kernel_get_simd_width(gbe_kernel kernel) { return unwrap(kernel)->simdWidth; }
 const uint32_t *gbe_kernel_get_lane_order(gbe_kernel kernel) { return unwrap(kernel)->laneOrder.data(); }

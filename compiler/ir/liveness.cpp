@@ -51,7 +51,7 @@ Liveness::Liveness(Function &fn, bool isInGenBackend) : fn(fn) {
   // Only in Gen backend we need to take care of extra live out analysis.
   if (isInGenBackend) {
     this->computeExtraLiveInOut(extentRegs);
-    findUniformRegisters(fn, extentRegs);
+    findUniformRegisters(fn, *this, extentRegs);
   }
 }
 

@@ -107,6 +107,7 @@ private:
       case GEN_OCL_GET_LOCAL_ID0: return dimension == 0;
       case GEN_OCL_GET_LOCAL_ID1: return dimension == 1;
       case GEN_OCL_GET_LOCAL_ID2: return dimension == 2;
+      case GEN_OCL_LANE: return 1;
       case GEN_OCL_GLOBAL_POINTER:
       case GEN_OCL_POINTER_BITS: return operand(0);
       default: break;

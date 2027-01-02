@@ -46,9 +46,10 @@ typedef struct cl_speed {
 struct _cl_kernel {
   _cl_base_object base;
   cl_program program;
-  gbe_kernel opaque; /* the compiled kernel, it belongs to the program */
-  cl_buffer bo;      /* its machine code in GPU memory */
-  char *curbe;       /* constants that are the same for all threads */
+  gbe_kernel opaque;  /* the compiled kernel, it belongs to the program */
+  cl_buffer bo;       /* its machine code in GPU memory */
+  cl_buffer large_bo; /* the code for large buffers, see cl_kernel_get_large_bo() */
+  char *curbe;        /* constants that are the same for all threads */
   size_t curbe_sz;
   uint32_t samplers[GEN_MAX_SAMPLERS];
   size_t sampler_sz;
@@ -61,8 +62,8 @@ struct _cl_kernel {
   bool vme;                   /* the built-in kernel for motion estimation */
   cl_accelerator_intel accel; /* its first argument */
   cl_speed *speed;
-};
   cl_speed *usual; /* the same of the last finished kernel with this code, whatever its arguments were */
+};
 
 #define CL_OBJECT_KERNEL_MAGIC 0x1234567890abedefLL
 #define CL_OBJECT_IS_KERNEL(obj) \
@@ -70,6 +71,8 @@ struct _cl_kernel {
 
 /* A kernel of a program, NULL without memory */
 extern cl_kernel cl_kernel_new(cl_program, gbe_kernel);
+/* The machine code for buffers that the sampler cannot read, see gbe_kernel_get_code_for_large_buffers() */
+extern cl_buffer cl_kernel_get_large_bo(cl_kernel);
 /* A copy for the user, it has its own arguments */
 extern cl_kernel cl_kernel_dup(cl_kernel);
 /* The same with a copy of the arguments */

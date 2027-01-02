@@ -96,11 +96,13 @@ extern void cl_buffer_release_from_texture(cl_context, struct _cl_mem_gl_image *
  * Execution of a kernel. The functions with an int return 0 or -1.
  **************************************************************************/
 typedef struct cl_gpgpu_kernel {
-  cl_buffer bo;      /* machine code */
-  uint32_t curbe_sz; /* bytes of constants per thread */
-  uint32_t thread_n; /* threads per work group */
-  uint32_t slm_sz;   /* bytes of local memory */
-  bool use_slm;      /* local memory or a barrier */
+  cl_buffer bo;       /* machine code */
+  uint32_t curbe_sz;  /* bytes of constants per thread */
+  uint32_t thread_n;  /* threads per work group */
+  uint32_t slm_sz;    /* bytes of local memory */
+  bool use_slm;       /* local memory or a barrier */
+  bool use_blocks;    /* messages that read or write blocks of a buffer */
+  bool large_buffers; /* the code comes from gbe_kernel_get_code_for_large_buffers() */
 } cl_gpgpu_kernel;
 
 /* The constants of all threads of a work group must fit into this many bytes */
@@ -112,6 +114,7 @@ extern void cl_gpgpu_delete(cl_gpgpu);
 /* Bind the arguments to entries of the binding table (bti). A kernel that
  * needs the address of a buffer finds it at curbe_offset of its constants */
 extern void cl_gpgpu_bind_buf(cl_gpgpu, cl_buffer, int32_t curbe_offset, uint32_t offset, size_t size, uint8_t bti);
+extern void cl_gpgpu_bind_view(cl_gpgpu, cl_buffer, uint32_t offset, size_t size, uint8_t bti);
 extern void cl_gpgpu_bind_all_memory(cl_gpgpu, uint8_t bti);
 extern void cl_gpgpu_bind_image(cl_gpgpu, uint32_t bti, const struct _cl_mem_image *, const struct cl_image_view *);
 /* The same for motion estimation. Only on Gen7, does nothing on Haswell */

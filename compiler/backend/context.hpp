@@ -62,6 +62,8 @@ public:
   INLINE Kernel *getKernel(void) const { return this->kernel.get(); }
   /*! Get the function we are currently compiling */
   INLINE const ir::Function &getFunction(void) const { return this->fn; }
+  /*! The surface with which the sampler can read the buffer of this surface. 0: there is none */
+  uint32_t getView(uint32_t bti);
   /*! Get the target label index for the given instruction */
   INLINE ir::LabelIndex getLabelIndex(const ir::Instruction *insn) const {
     GBE_ASSERT(JIPs.find(insn) != JIPs.end());
@@ -138,6 +140,7 @@ protected:
   set<ir::LabelIndex> usedLabels;       //!< Set of all used labels
   JIPMap JIPs;                          //!< Where to jump all labels/branches
   uint32_t simdWidth;                   //!< Number of lanes per HW threads
+  uint32_t viewNum = 0;                 //!< Number of surfaces that getView() made
   bool useDWLabel;                      //!< false means using u16 label, true means using u32 label.
 };
 

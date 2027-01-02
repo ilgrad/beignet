@@ -217,6 +217,33 @@ static void passPipesAsBuffers(Module &mod) {
   }
 }
 
+/*! A kernel with reqd_work_group_size knows the size of its groups, and the range of its local ids */
+static void useGroupSize(Function &kernel) {
+  const MDNode *sizes = kernel.getMetadata("reqd_work_group_size");
+  if (!sizes) return;
+  const bool uniform = hasUniformGroups(kernel);
+  for (Instruction &insn : make_early_inc_range(instructions(kernel))) {
+    auto *call = dyn_cast<CallInst>(&insn);
+    if (!call || !call->getCalledFunction()) continue;
+    const OCLInstrinsic id = findIntrinsic(call->getCalledFunction()->getName());
+    const auto isOneOf = [&](OCLInstrinsic first) { return id >= first && id <= first + 2; };
+    const auto size = [&](OCLInstrinsic first) {
+      return mdconst::extract<ConstantInt>(sizes->getOperand(id - first))->getValue().zextOrTrunc(32);
+    };
+    const auto setRange = [&](const APInt &from, const APInt &to) { call->addRangeRetAttr(ConstantRange(from, to)); };
+    if (isOneOf(GEN_OCL_GET_LOCAL_ID0))
+      setRange(APInt(32, 0), size(GEN_OCL_GET_LOCAL_ID0));
+    else if (isOneOf(GEN_OCL_GET_LOCAL_SIZE0) && !uniform) // the last groups may be smaller
+      setRange(APInt(32, 1), size(GEN_OCL_GET_LOCAL_SIZE0) + 1);
+    else if (isOneOf(GEN_OCL_GET_LOCAL_SIZE0) || isOneOf(GEN_OCL_GET_ENQUEUED_LOCAL_SIZE0)) {
+      const OCLInstrinsic first =
+          isOneOf(GEN_OCL_GET_LOCAL_SIZE0) ? GEN_OCL_GET_LOCAL_SIZE0 : GEN_OCL_GET_ENQUEUED_LOCAL_SIZE0;
+      call->replaceAllUsesWith(ConstantInt::get(kernel.getContext(), size(first)));
+      call->eraseFromParent();
+    }
+  }
+}
+
 static void runModulePass(PassRunner &passes, Module &mod, bool optimize, bool strictMath) {
   const std::string IC = instcombine;
   passes.opt("function(verify,simplifycfg,sroa<modify-cfg>,early-cse,lower-expect)");
@@ -233,6 +260,8 @@ static void runModulePass(PassRunner &passes, Module &mod, bool optimize, bool s
   if (Function *samplerToInt = mod.getFunction("__gen_ocl_sampler_to_int")) foldConstantSamplers(*samplerToInt);
   if (Function *isConstant = mod.getFunction("__gen_ocl_is_constant")) answerIsConstant(*isConstant);
   if (Function *half = mod.getFunction("__gen_ocl_work_group_half")) addWorkGroupHalf(*half);
+
+  for (Function &function : mod) useGroupSize(function);
 
   // The number of a region has to be a constant, and that needs unrolled loops
   if (!optimize && !mod.getFunction("__gen_ocl_region")) {
@@ -274,6 +303,7 @@ static void runModulePass(PassRunner &passes, Module &mod, bool optimize, bool s
              IC + "),strip-dead-prototypes,globaldce,constmerge");
 }
 
+BVAR(OCL_OPTIMIZE_PRIVATE, true);
 BVAR(OCL_OUTPUT_LLVM_BEFORE_LINK, false);
 BVAR(OCL_OUTPUT_LLVM_AFTER_LINK, false);
 BVAR(OCL_OUTPUT_LLVM_AFTER_GEN, false);
@@ -321,6 +351,8 @@ bool llvmToGen(ir::Unit &unit, Module &module, bool optimize, bool strictMath, s
   if (usesGenericPointers(mod)) passes.inferAddressSpaces();
   replaceVariables(mod, unit);
   passes.legacy({createExpandConstantExprPass(), createLowerPointersPass()});
+  if (optimize && OCL_OPTIMIZE_PRIVATE)
+    for (Function &function : mod) sharePrivateArrays(function);
   passes.legacy({createLoadStoreOptimizationPass()});
   passes.opt(std::string("function(instsimplify,mem2reg") + (optimize ? ",gvn,slsr,early-cse,instsimplify,dce)" : ")"));
   passes.legacy({createPrintfParserPass(unit),

@@ -43,6 +43,8 @@ static void bind_buffers(cl_kernel k, cl_gpgpu gpgpu) {
     /* The kernel may use the buffer without its address (offset -1) */
     cl_gpgpu_bind_buf(gpgpu, mem->bo, gbe_kernel_get_curbe_offset(k->opaque, GBE_CURBE_KERNEL_ARGUMENT, i),
                       buffer_offset(mem), mem->size, gbe_kernel_get_arg_bti(k->opaque, i));
+    const uint8_t view = gbe_kernel_get_arg_view(k->opaque, i);
+    if (view) cl_gpgpu_bind_view(gpgpu, mem->bo, buffer_offset(mem), mem->size, view);
   }
   const uint32_t variables = gbe_kernel_get_variables_bti(k->opaque);
   if (variables)
@@ -57,13 +59,13 @@ static cl_int bind_images(cl_kernel k, cl_gpgpu gpgpu) {
     const struct ImageInfo *info = &k->images[i];
     const cl_argument *arg = &k->args[info->arg_idx];
     const struct _cl_mem_image *image = cl_mem_image(arg->mem);
-    const bool is_gray = image->fmt.image_channel_order == CL_R && image->fmt.image_channel_data_type == CL_UNORM_INT8;
-    const struct {
     cl_image_view view = arg->view;
     /* The sampler needs 4 times as long to put one number into all channels. The kernels of the driver that copy images
      * have a format of their own */
     if (cl_image_is_gray(&image->fmt) && view.intel_fmt == image->intel_fmt && !info->more_channels)
       view.intel_fmt = cl_image_get_intel_format(&(cl_image_format){CL_R, image->fmt.image_channel_data_type});
+    const bool is_gray = image->fmt.image_channel_order == CL_R && image->fmt.image_channel_data_type == CL_UNORM_INT8;
+    const struct {
       int32_t slot;
       uint32_t value;
     } values[] = {
@@ -93,18 +95,39 @@ static cl_int bind_images(cl_kernel k, cl_gpgpu gpgpu) {
   return CL_SUCCESS;
 }
 
+/* Where the __constant arguments begin in the buffer of bind_constants() */
+static size_t constants_start(cl_kernel k) {
+  const size_t program_size = gbe_program_get_global_constant_size(k->program->opaque);
+  return program_size ? ALIGN(program_size, 4) : 8; /* 0 is the null pointer */
+}
+
+static size_t constants_size(cl_kernel k) {
+  size_t size = constants_start(k);
+  for (cl_uint i = 0; i < k->arg_n; ++i)
+    if (k->args[i].mem && gbe_kernel_get_arg_type(k->opaque, i) == GBE_ARG_CONSTANT_PTR)
+      size = ALIGN(size, gbe_kernel_get_arg_align(k->opaque, i)) + k->args[i].mem->size;
+  return size;
+}
+
+/* The sampler needs buffers that are not too large and start at a multiple of 16 */
+static bool has_large_buffers(cl_kernel k) {
+  for (cl_uint i = 0; i < k->arg_n; ++i) {
+    const cl_mem mem = k->args[i].mem;
+    if (mem && gbe_kernel_get_arg_type(k->opaque, i) == GBE_ARG_GLOBAL_PTR && gbe_kernel_get_arg_view(k->opaque, i) &&
+        (mem->size > GBE_MAX_VIEW_SIZE || buffer_offset(mem) % 16 != 0))
+      return true;
+  }
+  return constants_size(k) > GBE_MAX_VIEW_SIZE;
+}
+
 /* One buffer has the __constant data of the program and copies of all
  * __constant arguments. The kernel gets their offsets */
 static cl_int bind_constants(cl_kernel k, cl_gpgpu gpgpu) {
   const gbe_program program = k->program->opaque;
-  const size_t program_size = gbe_program_get_global_constant_size(program);
-  const size_t start = program_size ? ALIGN(program_size, 4) : 8; /* 0 is the null pointer */
-  size_t size = start;
+  const size_t start = constants_start(k);
+  size_t size = constants_size(k);
 
-  for (cl_uint i = 0; i < k->arg_n; ++i)
-    if (k->args[i].mem && gbe_kernel_get_arg_type(k->opaque, i) == GBE_ARG_CONSTANT_PTR)
-      size = ALIGN(size, gbe_kernel_get_arg_align(k->opaque, i)) + k->args[i].mem->size;
-  if (program_size == 0 && size == start) return CL_SUCCESS;
+  if (gbe_program_get_global_constant_size(program) == 0 && size == start) return CL_SUCCESS;
 
   const cl_buffer bo = cl_gpgpu_alloc_constant_buffer(gpgpu, size, BTI_CONSTANT);
   if (bo == NULL || drm_intel_bo_map(bo, true) != 0) return CL_OUT_OF_RESOURCES;
@@ -289,7 +312,10 @@ cl_gpgpu cl_ndrange_new(cl_command_queue queue, cl_kernel k, const cl_ndrange *r
   const size_t items = local_sz[0] * local_sz[1] * local_sz[2];
   const uint32_t simd = gbe_kernel_get_simd_width(k->opaque);
   const uint32_t scratch_size = gbe_kernel_get_scratch_size(k->opaque);
-  cl_gpgpu_kernel kernel = {.bo = k->bo,
+  const bool large_buffers = has_large_buffers(k);
+  cl_gpgpu_kernel kernel = {.bo = large_buffers ? cl_kernel_get_large_bo(k) : k->bo,
+                            .large_buffers = large_buffers,
+                            .use_blocks = large_buffers || gbe_kernel_use_blocks(k->opaque),
                             .curbe_sz = k->curbe_sz,
                             .thread_n = (items + simd - 1) / simd,
                             .use_slm = gbe_kernel_use_slm(k->opaque)};
@@ -308,7 +334,7 @@ cl_gpgpu cl_ndrange_new(cl_command_queue queue, cl_kernel k, const cl_ndrange *r
   set_sizes(k, range, kernel.thread_n);
   kernel.slm_sz = set_local_offsets(k);
   *err = CL_OUT_OF_RESOURCES;
-  if (kernel.slm_sz > LOCAL_MEM_SIZE || scratch_size > device->scratch_mem_size) return NULL;
+  if (kernel.bo == NULL || kernel.slm_sz > LOCAL_MEM_SIZE || scratch_size > device->scratch_mem_size) return NULL;
 
   gpgpu = cl_gpgpu_new(queue->ctx->drv, device->max_compute_unit * device->max_thread_per_unit, &kernel, with_time);
   if (gpgpu == NULL) return NULL;

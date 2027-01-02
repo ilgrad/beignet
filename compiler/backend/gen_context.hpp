@@ -100,6 +100,7 @@ public:
   INLINE const ir::Liveness::UEVar &getLiveIn(const ir::BasicBlock *bb) const { return this->liveness->getLiveIn(bb); }
 
   void loadLaneID(GenRegister dst);
+  void emitLaneStacks(const GenRegister &stackptr, const GenRegister &threadId);
   GenRegister getBlockIP(void);
   void setBlockIP(GenRegister blockip, uint32_t label);
   void collectShifter(GenRegister dest, GenRegister src);

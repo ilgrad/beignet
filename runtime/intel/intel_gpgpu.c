@@ -167,10 +167,19 @@ static size_t bind(cl_gpgpu gpgpu, uint32_t bti) {
   return offset;
 }
 
+/* Messages that read or write blocks take the size as a number of 16 bytes, but only its lowest 28 bits, and the end must
+ * stay below 4 GB. The next size that is right for them and for the other messages: */
+static size_t size_for_blocks(size_t size) {
+  const size_t part = 256 << 20, blocks = ALIGN(size, 16) / 16, rest = size % part;
+  if (size <= part / 2 || (rest >= blocks && rest <= part / 2)) return size;
+  return size - rest + blocks + (rest < blocks ? 0 : part);
+}
+
 /* Without a bo the surface starts at address 0 */
 static void bind_buffer(cl_gpgpu gpgpu, drm_intel_bo *bo, uint32_t offset, size_t size, uint32_t bti, uint32_t format) {
-  const size_t last = size - 1;
   assert(size != 0 && size <= 2ul << 30);
+  const size_t last =
+      (bo && format == I965_SURFACEFORMAT_RAW && gpgpu->ker.use_blocks ? size_for_blocks(size) : size) - 1;
   assert(format != I965_SURFACEFORMAT_RAW || size % 4 == 0);
   const size_t place = bind(gpgpu, bti);
   gen7_surface_state_t *ss = &state(gpgpu)->surfaces[bti].surface;
@@ -188,7 +197,8 @@ static void bind_buffer(cl_gpgpu gpgpu, drm_intel_bo *bo, uint32_t offset, size_
 }
 
 void cl_gpgpu_bind_all_memory(cl_gpgpu gpgpu, uint8_t bti) {
-  bind_buffer(gpgpu, NULL, 0, 2ul << 30, bti, I965_SURFACEFORMAT_RAW);
+  /* With the last 16 bytes the limit for blocks would be 4 GB, see size_for_blocks() */
+  bind_buffer(gpgpu, NULL, 0, (2ul << 30) - 16, bti, I965_SURFACEFORMAT_RAW);
 }
 
 void cl_gpgpu_bind_buf(cl_gpgpu gpgpu, cl_buffer bo, int32_t curbe_offset, uint32_t offset, size_t size, uint8_t bti) {
@@ -200,6 +210,13 @@ void cl_gpgpu_bind_buf(cl_gpgpu gpgpu, cl_buffer bo, int32_t curbe_offset, uint3
     gpgpu->buffer_n++;
   }
   bind_buffer(gpgpu, bo, offset, size, bti, I965_SURFACEFORMAT_RAW);
+}
+
+/* To read 4 numbers at any address with the sampler, see gbe_kernel_get_code_for_large_buffers() */
+void cl_gpgpu_bind_view(cl_gpgpu gpgpu, cl_buffer bo, uint32_t offset, size_t size, uint8_t bti) {
+  assert(gpgpu->ker.large_buffers || size <= GBE_MAX_VIEW_SIZE);
+  bind_buffer(gpgpu, bo, offset, size, bti,
+              gpgpu->ker.large_buffers ? I965_SURFACEFORMAT_RAW : I965_SURFACEFORMAT_R32G32B32A32_UINT);
 }
 
 static uint32_t surface_type(cl_mem_object_type type) {
@@ -324,7 +341,7 @@ void cl_gpgpu_bind_vme(cl_gpgpu gpgpu, cl_accelerator_intel accel) {
 
 cl_buffer cl_gpgpu_alloc_constant_buffer(cl_gpgpu gpgpu, uint32_t size, uint8_t bti) {
   gpgpu->constants = drm_intel_bo_alloc(gpgpu->drv->bufmgr, "constants", size, 64);
-  if (gpgpu->constants) bind_buffer(gpgpu, gpgpu->constants, 0, size, bti, I965_SURFACEFORMAT_R32G32B32A32_UINT);
+  if (gpgpu->constants) cl_gpgpu_bind_view(gpgpu, gpgpu->constants, 0, size, bti);
   return gpgpu->constants;
 }
 

@@ -1886,11 +1886,12 @@ uint32_t Selection::Opaque::buildBasicBlockDAG(const ir::BasicBlock &bb) {
         // Check whether this bool is used as a normal source
         // oprand other than BRA/SEL.
         if (getRegisterFamily(reg) == FAMILY_BOOL) {
-          if ((insn.getOpcode() != OP_BRA &&
-               (!OCL_OPTIMIZE_BRANCH_FLAG ||
-                (insn.getOpcode() != OP_IF && insn.getOpcode() != OP_WHILE && insn.getOpcode() != OP_BREAK)) &&
-               (insn.getOpcode() != OP_SEL || (insn.getOpcode() == OP_SEL && srcID != 0))) ||
-              (isScalarReg(reg)))
+          const bool isBranch =
+              OCL_OPTIMIZE_BRANCH_FLAG &&
+              (insn.getOpcode() == OP_IF || insn.getOpcode() == OP_WHILE || insn.getOpcode() == OP_BREAK);
+          // Only comparisons write a scalar condition for all lanes, see BranchInstructionPattern::inFlag()
+          if (isScalarReg(reg) ? !isBranch || !child->insn.isMemberOf<CompareInstruction>()
+                               : !isBranch && insn.getOpcode() != OP_BRA && (insn.getOpcode() != OP_SEL || srcID != 0))
             child->computeBool = true;
         }
         child->isUsed = true;
@@ -3317,6 +3318,25 @@ public:
   /*! Register the pattern for all opcodes of the family */
   LoadInstructionPattern(void) : SelectionPattern(1, 1) { this->opcodes.push_back(ir::OP_LOAD); }
 
+  /*! Up to 4 numbers that are the same for all lanes. All threads often read the same ones at the same time: the data
+   *  cache gives out a cache line to one thread in 12 clocks, the cache of the sampler in 2. But it does not see what the
+   *  kernel writes. Element 2 has the address for getCodeForLargeBuffers(). */
+  static void readThroughSampler(Selection::Opaque &sel, const vector<GenRegister> &dst, GenRegister addr,
+                                 uint32_t bti) {
+    GenRegister place = GenRegister::ud8grf(sel.reg(ir::FAMILY_REG)),
+                data = GenRegister::ud8grf(sel.reg(ir::FAMILY_REG));
+    sel.push();
+    sel.curr.noMask = 1;
+    sel.curr.predicate = GEN_PREDICATE_NONE;
+    sel.curr.execWidth = 8;
+    sel.MOV(place, GenRegister::toUniform(addr, GEN_TYPE_UD));
+    sel.SAMPLE(&data, 1, &place, 1, bti, 0, true, true);
+    sel.curr.execWidth = 1;
+    for (uint32_t i = 0; i < dst.size(); ++i)
+      sel.MOV(dst[i], GenRegister::toUniform(sel.getOffsetReg(data, 0, i * 4), GEN_TYPE_UD));
+    sel.pop();
+  }
+
   void shootUntypedReadMsg(Selection::Opaque &sel, const ir::LoadInstruction &insn, vector<GenRegister> &dst,
                            GenRegister addr, uint32_t valueNum, ir::AddressSpace addrSpace) const {
     using namespace ir;
@@ -3330,6 +3350,12 @@ public:
       sel.curr.noMask = 1;
       sel.curr.predicate = GEN_PREDICATE_NONE;
     }
+    if (isUniform && bti.file == GEN_IMMEDIATE_VALUE && addrSpace == MEM_GLOBAL && insn.isBeforeWrites())
+      if (const uint32_t view = sel.ctx.getView(bti.value.ud)) {
+        readThroughSampler(sel, dst, addr, view);
+        sel.pop();
+        return;
+      }
     if (isUniform && bti.file == GEN_IMMEDIATE_VALUE) {
       // The smallest message has 8 lanes, all read the same
       sel.curr.execWidth = 8;
@@ -3363,11 +3389,7 @@ public:
     const uint32_t isUniform = sel.isScalarReg(insn.getValue(0));
 
     if (isUniform) {
-      GenRegister dst = sel.selReg(insn.getValue(0), ir::TYPE_U32);
-      sel.push();
-      sel.curr.noMask = 1;
-      sel.SAMPLE(&dst, 1, &addr, 1, BTI_CONSTANT, 0, true, true);
-      sel.pop();
+      readThroughSampler(sel, {sel.selReg(insn.getValue(0), ir::TYPE_U32)}, addr, BTI_CONSTANT);
       return;
     }
 
@@ -3885,10 +3907,10 @@ public:
       else if (sel.isScalarReg(dst)) {
         // If the dest reg is a scalar bool, we can't set it as
         // dst register, as the execution width is still 8 or 16.
-        // Instead, we set the needStoreBool to flagGen, and change
+        // Instead, we set flagGen, and change
         // the dst to null register. And let the flag reg allocation
         // function to generate the flag grf on demand correctly latter.
-        sel.curr.flagGen = needStoreBool;
+        sel.curr.flagGen = 1;
         tmpDst = GenRegister::retype(GenRegister::null(), GEN_TYPE_UW);
       }
       sel.CMP(getGenCompare(opcode, swapped), src0, src1, tmpDst);

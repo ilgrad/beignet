@@ -224,36 +224,38 @@ void GenContext::emitStackPointer(void) {
   // Only emit stack pointer computation if we use a stack
   if (kernel->stackSize == 0) return;
 
-  // Check that everything is consistent in the kernel code
-  const uint32_t perLaneSize = kernel->stackSize;
-  GBE_ASSERT(perLaneSize > 0);
-
   const GenRegister selStatckPtr =
       this->simdWidth == 8 ? GenRegister::ud8grf(ir::ocl::stackptr) : GenRegister::ud16grf(ir::ocl::stackptr);
   const GenRegister stackptr = ra->genReg(selStatckPtr);
   // borrow block ip as temporary register as we will
   // initialize block ip latter.
   const GenRegister tmpReg = GenRegister::retype(GenRegister::vec1(getBlockIP()), GEN_TYPE_UW);
-  const GenRegister tmpReg_ud = GenRegister::retype(tmpReg, GEN_TYPE_UD);
 
-  loadLaneID(stackptr);
-
-  // We compute the per-lane stack pointer here
-  // threadId * perThreadSize + laneId*perLaneSize or
-  // (threadId * simdWidth + laneId)*perLaneSize
-  // let private address start from zero
-  //p->MOV(stackptr, GenRegister::immud(0));
   p->push();
   p->curr.execWidth = 1;
   p->curr.predicate = GEN_PREDICATE_NONE;
   p->AND(tmpReg, GenRegister::ud1grf(0, 5), GenRegister::immuw(0x1ff)); //threadId
-  p->MUL(tmpReg, tmpReg, GenRegister::immuw(this->simdWidth));          //threadId * simdWidth
-  p->curr.execWidth = this->simdWidth;
-  p->ADD(stackptr, GenRegister::unpacked_uw(stackptr), tmpReg); //threadId * simdWidth + laneId, must < 64K
+  p->pop();
+  emitLaneStacks(stackptr, tmpReg);
+}
+
+/* A thread has the area that its work items share, and then a stack for each of them. All sizes are multiples of a
+ * smaller number, so that the multiplications need only 16 bits of it */
+void GenContext::emitLaneStacks(const GenRegister &stackptr, const GenRegister &threadId) {
+  const uint32_t area = fn.getThreadArea(), stack = fn.getLaneStackSize(), thread = area + stack * this->simdWidth;
+  const GenRegister start = GenRegister::retype(threadId, GEN_TYPE_UD);
+  GBE_ASSERT(area % 1024 == 0 && thread % 1024 == 0 && thread / 1024 < 65536 && stack % 128 == 0);
+  loadLaneID(stackptr);
+  p->push();
+  p->curr.predicate = GEN_PREDICATE_NONE;
   p->curr.execWidth = 1;
-  p->MOV(tmpReg_ud, GenRegister::immud(perLaneSize));
+  p->MUL(start, threadId, GenRegister::immuw(thread / 1024));
+  p->SHL(start, start, GenRegister::immud(10));
+  if (area) p->ADD(start, start, GenRegister::immud(area));
   p->curr.execWidth = this->simdWidth;
-  p->MUL(stackptr, tmpReg_ud, stackptr); // (threadId * simdWidth + laneId)*perLaneSize
+  p->MUL(stackptr, stackptr, GenRegister::immuw(stack / 128));
+  p->SHL(stackptr, stackptr, GenRegister::immud(7));
+  p->ADD(stackptr, stackptr, start);
   p->pop();
 }
 
@@ -2746,6 +2748,7 @@ void GenContext::emitOBReadInstruction(const SelectionInstruction &insn) {
   const GenRegister tmp = ra->genReg(insn.dst(0));
   const uint32_t bti = insn.getbti();
   const uint32_t ow_size = insn.extra.elem;
+  kernel->useBlocks = true;
   p->OBREAD(tmp, header, bti, ow_size);
 }
 
@@ -2753,6 +2756,7 @@ void GenContext::emitOBWriteInstruction(const SelectionInstruction &insn) {
   const GenRegister header = ra->genReg(insn.src(0));
   const uint32_t bti = insn.getbti();
   const uint32_t ow_size = insn.extra.elem;
+  kernel->useBlocks = true;
   p->OBWRITE(header, bti, ow_size);
 }
 

@@ -23,6 +23,7 @@
  */
 
 #include "backend/program.hpp"
+#include "backend/gen7_instruction.hpp"
 #include "backend/gen75_context.hpp"
 #include "backend/gen_context.hpp"
 #include "gen_devices.h"
@@ -202,6 +203,28 @@ std::unique_ptr<Kernel> Program::compileKernel(const ir::Unit &unit, ir::Functio
   return nullptr;
 }
 
+std::string Kernel::getCodeForLargeBuffers() const {
+  std::string changed = code;
+  uint32_t size;
+  for (size_t place = 0; place < code.size(); place += size) {
+    GenNativeInstruction insn = {};
+    memcpy(&insn, &code[place], sizeof(insn.low));
+    size = insn.header.cmpt_control ? sizeof(insn.low) : sizeof(insn);
+    if (insn.header.opcode != GEN_OPCODE_SEND || insn.header.destreg_or_condmod != GEN_SFID_SAMPLER) continue;
+    memcpy(&insn, &code[place], sizeof(insn));
+    if (insn.bits3.sampler_gen7.simd_mode != GEN_SAMPLER_SIMD_MODE_SIMD4X2) continue;
+    const uint32_t bti = insn.bits3.sampler_gen7.bti;
+    insn.header.destreg_or_condmod = GEN_SFID_DATAPORT_DATA;
+    insn.bits3.ud = 0;
+    insn.bits3.gen7_oblock_rw.bti = bti; // one oword, the block size 0
+    insn.bits3.gen7_oblock_rw.msg_type = GEN7_UNALIGNED_OBLOCK_READ;
+    insn.bits3.gen7_oblock_rw.header_present = 1;
+    insn.bits3.gen7_oblock_rw.msg_length = insn.bits3.gen7_oblock_rw.response_length = 1;
+    memcpy(&changed[place], &insn, sizeof(insn));
+  }
+  return changed;
+}
+
 ///////////////////////////////////////////////////////////////////////////
 // Binaries
 ///////////////////////////////////////////////////////////////////////////
@@ -209,7 +232,7 @@ std::unique_ptr<Kernel> Program::compileKernel(const ir::Unit &unit, ir::Functio
 /* The first byte is the version of the format: change it with every change of
    * write(). The driver also looks for "\1GENC", see cl_program.c. */
 static std::string binaryHeader(uint32_t deviceID) {
-  return std::string("\5GENC") + (IS_GEN75(deviceID) ? "HSW" : IS_BAYTRAIL_T(deviceID) ? "BYT" : "IVB");
+  return std::string("\6GENC") + (IS_GEN75(deviceID) ? "HSW" : IS_BAYTRAIL_T(deviceID) ? "BYT" : "IVB");
 }
 
 void Kernel::write(BinaryWriter &out) const {
@@ -221,6 +244,7 @@ void Kernel::write(BinaryWriter &out) const {
     out.write(arg.size);
     out.write(arg.align);
     out.write(arg.bti);
+    out.write(arg.view);
     out.write(arg.info.addrSpace);
     out.write(arg.info.typeName);
     out.write(arg.info.accessQual);
@@ -241,6 +265,7 @@ void Kernel::write(BinaryWriter &out) const {
   out.write(useSLM);
   out.write(globalMemoryBti);
   out.write(variablesBti);
+  out.write(useBlocks);
   out.write(slmSize);
   out.write(compileWgSize);
   out.write(uniformGroups);
@@ -260,6 +285,7 @@ void Kernel::read(BinaryReader &in) {
     in.read(arg.size);
     in.read(arg.align);
     in.read(arg.bti);
+    in.read(arg.view);
     in.read(arg.info.addrSpace);
     in.read(arg.info.typeName);
     in.read(arg.info.accessQual);
@@ -282,6 +308,7 @@ void Kernel::read(BinaryReader &in) {
   in.read(useSLM);
   in.read(globalMemoryBti);
   in.read(variablesBti);
+  in.read(useBlocks);
   in.read(slmSize);
   in.read(compileWgSize);
   in.read(uniformGroups);

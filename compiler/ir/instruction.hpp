@@ -333,6 +333,8 @@ public:
   static bool isClassOf(const Instruction &insn);
   /*! Return true if the given instruction is block read */
   bool isBlock() const;
+  /*! No write of the kernel can come before this load */
+  bool isBeforeWrites() const;
 };
 
 /*! Load immediate instruction loads an typed immediate value into the given
@@ -637,7 +639,7 @@ Instruction BREAK(LabelIndex labelIndex, Register pred, bool inv_pred);
 Instruction RET(void);
 /*! load.type.space {dst1,...,dst_valueNum} offset value, {bti} */
 Instruction LOAD(Type type, Tuple dst, Register offset, AddressSpace space, uint32_t valueNum, bool dwAligned,
-                 AddressMode, unsigned SurfaceIndex, bool isBlock = false);
+                 AddressMode, unsigned SurfaceIndex, bool isBlock = false, bool isBeforeWrites = false);
 Instruction LOAD(Type type, Tuple dst, Register offset, AddressSpace space, uint32_t valueNum, bool dwAligned,
                  AddressMode, Register bti);
 /*! store.type.space offset {src1,...,src_valueNum} value {bti}*/

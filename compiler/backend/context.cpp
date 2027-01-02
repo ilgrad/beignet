@@ -342,6 +342,7 @@ void Context::startNewCG(uint32_t simdWidth) {
 std::unique_ptr<Kernel> Context::compileKernel(void) {
   this->kernel = std::make_unique<Kernel>(name);
   this->kernel->simdWidth = this->simdWidth;
+  this->viewNum = 0;
   this->buildArgList();
   if (fn.labelNum() > 0xffff) this->useDWLabel = true;
   if (usedLabels.size() == 0) this->buildUsedLabels();
@@ -372,18 +373,26 @@ void Context::splitBlock(int32_t offset, int32_t subOffset) { registerAllocator-
 int32_t Context::allocateScratchMem(uint32_t size) { return scratchAllocator->allocate(size, 32, true); }
 void Context::deallocateScratchMem(int32_t offset) { scratchAllocator->deallocate(offset); }
 
+uint32_t Context::getView(uint32_t bti) {
+  for (KernelArgument &arg : kernel->args) {
+    if (arg.type != GBE_ARG_GLOBAL_PTR || arg.bti != bti) continue;
+    const uint32_t next = fn.getImageSet()->getFirstView() - viewNum - 1;
+    if (arg.view == 0 && next >= fn.getSurfaceNum()) {
+      arg.view = next;
+      viewNum++;
+    }
+    return arg.view;
+  }
+  return 0;
+}
+
 void Context::buildStack(void) {
   const auto &stackUse = dag->getUse(ir::ocl::stackptr);
   if (stackUse.size() == 0) { // no stack is used if stackptr is unused
     this->kernel->stackSize = 0;
     return;
   }
-  uint32_t stackSize = 128;
-  while (stackSize < fn.getStackSize()) {
-    stackSize *= 3;
-    //GBE_ASSERT(stackSize <= 64*KB);
-  }
-  this->kernel->stackSize = stackSize;
+  this->kernel->stackSize = fn.getLaneStackSize() + fn.getThreadArea() / simdWidth;
 }
 
 uint32_t Context::newCurbeEntry(gbe_curbe_type value, uint32_t subValue, uint32_t size, uint32_t alignment) {

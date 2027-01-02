@@ -47,14 +47,15 @@ void cl_speed_delete(cl_speed *speed) {
 void cl_kernel_delete(cl_kernel k) {
   if (k == NULL || CL_OBJECT_DEC_REF(k) > 1) return;
   drm_intel_bo_unreference(k->bo);
+  drm_intel_bo_unreference(k->large_bo);
   for (cl_uint i = 0; k->args && i < k->arg_n; ++i) cl_mem_delete_weak_ref(k->args[i].mem);
   free(k->args);
   free(k->curbe);
   free(k->images);
   cl_accelerator_intel_delete(k->accel);
   cl_speed_delete(k->speed);
-  if (k->ref_its_program) {
   cl_speed_delete(k->usual);
+  if (k->ref_its_program) {
     __atomic_fetch_sub(&k->program->user_kernel_n, 1, __ATOMIC_SEQ_CST);
     cl_program_delete(k->program);
   }
@@ -104,12 +105,28 @@ cl_kernel cl_kernel_new(cl_program p, gbe_kernel opaque) {
   return k;
 }
 
+cl_buffer cl_kernel_get_large_bo(cl_kernel k) {
+  const size_t size = gbe_kernel_get_code_size(k->opaque);
+  if (k->large_bo) return k->large_bo;
+  char *code = malloc(size);
+  cl_buffer bo = drm_intel_bo_alloc(k->program->ctx->drv->bufmgr, "kernel", size, 64);
+  if (code) gbe_kernel_get_code_for_large_buffers(k->opaque, code);
+  if (code == NULL || bo == NULL || drm_intel_bo_subdata(bo, 0, size, code) != 0) {
+    drm_intel_bo_unreference(bo);
+    bo = NULL;
+  }
+  free(code);
+  return k->large_bo = bo;
+}
+
 cl_kernel cl_kernel_dup(cl_kernel from) {
   cl_kernel k = new_kernel(from->program, from->opaque);
 
   if (k == NULL) return NULL;
   k->bo = from->bo;
   drm_intel_bo_reference(k->bo);
+  cl_speed_delete(k->usual);
+  k->usual = cl_speed_add_ref(from->usual);
   k->ref_its_program = true;
   cl_program_add_ref(k->program);
   __atomic_fetch_add(&k->program->user_kernel_n, 1, __ATOMIC_SEQ_CST);
@@ -125,8 +142,6 @@ cl_kernel cl_kernel_clone(cl_kernel from) {
     if (k->args[i].mem) cl_mem_add_weak_ref(k->args[i].mem);
   memcpy(k->curbe, from->curbe, k->curbe_sz);
   memcpy(k->samplers, from->samplers, sizeof(k->samplers));
-  cl_speed_delete(k->usual);
-  k->usual = cl_speed_add_ref(from->usual);
   k->accel = from->accel;
   if (k->accel) CL_OBJECT_INC_REF(k->accel);
   return k;

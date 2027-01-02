@@ -181,6 +181,9 @@ const char *gbe_kernel_get_name(gbe_kernel kernel);
 const char *gbe_kernel_get_attributes(gbe_kernel kernel);
 const char *gbe_kernel_get_code(gbe_kernel kernel);
 size_t gbe_kernel_get_code_size(gbe_kernel kernel);
+/*! The same code for buffers of more than GBE_MAX_VIEW_SIZE bytes: all its surfaces must be without a format */
+void gbe_kernel_get_code_for_large_buffers(gbe_kernel kernel, char *code);
+#define GBE_MAX_VIEW_SIZE (128 << 20)
 
 uint32_t gbe_kernel_get_arg_num(gbe_kernel kernel);
 /*! A string or a number, see gbe_get_arg_info_value */
@@ -190,6 +193,10 @@ uint32_t gbe_kernel_get_arg_align(gbe_kernel kernel, uint32_t arg_id);
 enum gbe_arg_type gbe_kernel_get_arg_type(gbe_kernel kernel, uint32_t arg_id);
 /*! Binding table index of a __global buffer */
 uint8_t gbe_kernel_get_arg_bti(gbe_kernel kernel, uint32_t arg_id);
+/*! A second surface for the same buffer, with which the sampler reads 4 numbers at any address. 0: not needed */
+uint8_t gbe_kernel_get_arg_view(gbe_kernel kernel, uint32_t arg_id);
+/*! Does it read or write blocks of buffers? */
+bool gbe_kernel_use_blocks(gbe_kernel kernel);
 
 /*! Work items per hardware thread: 8 or 16 */
 uint32_t gbe_kernel_get_simd_width(gbe_kernel kernel);

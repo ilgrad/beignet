@@ -89,6 +89,9 @@ std::array<uint32_t, 3> findLaneOrder(llvm::Function &function, const llvm::Loop
 /*! Tells whether an address of neighbouring lanes is the same or 4 bytes apart */
 std::function<bool(const llvm::Value *)> findDenseAddresses(llvm::Function &function, const llvm::LoopInfo &loops);
 
+/*! All work groups of this kernel have the same size */
+bool hasUniformGroups(const llvm::Function &kernel);
+
 /*! whether this is a kernel function */
 bool isKernelFunction(const llvm::Function &f);
 
@@ -103,6 +106,11 @@ void joinChoices(llvm::Function &function);
 
 /*! Give the variables of loops their new values as late as possible */
 void sinkLoopUpdates(llvm::Function &function);
+
+/*! Put the same elements of the private arrays of a thread next to each other */
+void sharePrivateArrays(llvm::Function &function);
+/*! Marks the variable that the work items of a thread share */
+constexpr const char *threadAreaName = "gen.thread_area";
 
 /*! Remove the GEP instructions */
 llvm::FunctionPass *createRemoveGEPPass(void);
