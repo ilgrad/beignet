@@ -578,10 +578,11 @@ int cl_gpgpu_walker(cl_gpgpu gpgpu, uint32_t simd_width, const size_t global_wk_
 }
 
 /* How many batches did Linux drop, because it had to reset the GPU? */
-static uint32_t lost_batches(cl_driver drv) {
-  uint32_t resets, active = 0, pending = 0;
-  drm_intel_get_reset_stats(drv->ctx, &resets, &active, &pending);
-  return active + pending;
+static uint32_t lost_batches(cl_driver drv, uint32_t *hung) {
+  uint32_t resets, pending = 0;
+  *hung = 0;
+  drm_intel_get_reset_stats(drv->ctx, &resets, hung, &pending);
+  return *hung + pending;
 }
 
 int cl_gpgpu_flush(cl_gpgpu gpgpu) {
@@ -592,7 +593,14 @@ int cl_gpgpu_flush(cl_gpgpu gpgpu) {
   cl_driver drv = gpgpu->drv;
   pthread_mutex_lock(&drv->submit_lock);
   if (drv->in_flight[0]) drm_intel_bo_wait_rendering(drv->in_flight[0]);
-  gpgpu->lost_batches = lost_batches(drv);
+  uint32_t hung;
+  gpgpu->lost_batches = lost_batches(drv, &hung);
+  if (hung) {
+    /* It may hang again, and the programs that draw the desktop do not survive many resets */
+    pthread_mutex_unlock(&drv->submit_lock);
+    fprintf(stderr, "beignet: a kernel of this program made Linux reset the GPU, so no other one starts\n");
+    return -1;
+  }
   const int err = drm_intel_gem_bo_context_exec(gpgpu->batch, drv->ctx, gpgpu->batch_used, I915_EXEC_RENDER);
   if (err == 0) {
     drm_intel_bo_unreference(drv->in_flight[0]);
@@ -616,7 +624,8 @@ int cl_gpgpu_finish(cl_gpgpu gpgpu) {
       drv->in_flight[i] = NULL;
     }
   pthread_mutex_unlock(&drv->submit_lock);
-  if (lost_batches(drv) == gpgpu->lost_batches) return 0;
+  uint32_t hung;
+  if (lost_batches(drv, &hung) == gpgpu->lost_batches) return 0;
   fprintf(stderr, "beignet: Linux has reset the GPU, the results of this kernel are lost. Did it run for too long?\n");
   return -1;
 }
