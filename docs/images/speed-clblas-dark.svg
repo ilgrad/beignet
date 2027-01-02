@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="280" viewBox="0 0 820 280" role="img" font-family="system-ui, -apple-system, 'Segoe UI', 'Liberation Sans', sans-serif" font-size="13">
+<title>clBLAS: graphics unit against processor</title><desc>HD Graphics 4000 and Core i7-3520M (2 cores, 4 threads): matrices and vectors against OpenBLAS</desc>
+<rect x=".5" y=".5" width="819" height="279" rx="8" fill="#191919" stroke="#333333"/>
+<text x="24.0" y="34.0" fill="#efefef" font-size="17" font-weight="600">clBLAS: graphics unit against processor</text>
+<text x="24.0" y="56.0" fill="#9c9c9c" >HD Graphics 4000 and Core i7-3520M (2 cores, 4 threads): matrices and vectors against OpenBLAS</text>
+<path d="M292.0 98V242" stroke="#303030" />
+<text x="292.0" y="262.0" fill="#9c9c9c" text-anchor="middle">1/16</text>
+<path d="M350.2 98V242" stroke="#303030" />
+<text x="350.2" y="262.0" fill="#9c9c9c" text-anchor="middle">1/8</text>
+<path d="M408.5 98V242" stroke="#303030" />
+<text x="408.5" y="262.0" fill="#9c9c9c" text-anchor="middle">1/4</text>
+<path d="M466.8 98V242" stroke="#303030" />
+<text x="466.8" y="262.0" fill="#9c9c9c" text-anchor="middle">1/2</text>
+<path d="M525.0 98V242" stroke="#474747" />
+<text x="525.0" y="262.0" fill="#9c9c9c" text-anchor="middle">equal</text>
+<path d="M583.2 98V242" stroke="#303030" />
+<text x="583.2" y="262.0" fill="#9c9c9c" text-anchor="middle">2x</text>
+<path d="M641.5 98V242" stroke="#303030" />
+<text x="641.5" y="262.0" fill="#9c9c9c" text-anchor="middle">4x</text>
+<path d="M699.8 98V242" stroke="#303030" />
+<text x="699.8" y="262.0" fill="#9c9c9c" text-anchor="middle">8x</text>
+<path d="M758.0 98V242" stroke="#303030" />
+<text x="758.0" y="262.0" fill="#9c9c9c" text-anchor="middle">16x</text>
+<text x="515.0" y="90.0" fill="#9c9c9c" text-anchor="end">← processor faster</text>
+<text x="535.0" y="90.0" fill="#9c9c9c" >graphics unit faster →</text>
+<text x="24.0" y="114.5" fill="#efefef" >saxpy, 16 million numbers</text>
+<path d="M525.0 104.0h76.3a4.0 4.0 0 0 1 4.0 4.0v4.0a4.0 4.0 0 0 1 -4.0 4.0h-76.3z" fill="#338ced"/>
+<text x="612.3" y="114.5" fill="#efefef" >2.6x</text>
+<text x="24.0" y="138.5" fill="#efefef" >ssyrk, 1024 x 1024</text>
+<path d="M525.0 128.0h-21.7a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h21.7z" fill="#d9773d"/>
+<text x="492.3" y="138.5" fill="#efefef" text-anchor="end">1.4x</text>
+<text x="24.0" y="162.5" fill="#efefef" >sgemv, 4096 x 4096</text>
+<path d="M525.0 152.0h-41.3a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h41.3z" fill="#d9773d"/>
+<text x="472.7" y="162.5" fill="#efefef" text-anchor="end">1.7x</text>
+<text x="24.0" y="186.5" fill="#efefef" >dgemm, 1024 x 1024</text>
+<path d="M525.0 176.0h-64.9a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h64.9z" fill="#d9773d"/>
+<text x="449.1" y="186.5" fill="#efefef" text-anchor="end">2.3x</text>
+<text x="24.0" y="210.5" fill="#efefef" >sgemm, 1024 x 1024</text>
+<path d="M525.0 200.0h-108.2a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h108.2z" fill="#d9773d"/>
+<text x="405.8" y="210.5" fill="#efefef" text-anchor="end">3.8x</text>
+<text x="24.0" y="234.5" fill="#efefef" >sgemm, 2048 x 2048</text>
+<path d="M525.0 224.0h-110.7a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h110.7z" fill="#d9773d"/>
+<text x="403.3" y="234.5" fill="#efefef" text-anchor="end">3.9x</text>
+</svg>

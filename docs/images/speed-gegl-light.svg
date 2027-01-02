@@ -24,89 +24,89 @@
 <text x="515.0" y="90.0" fill="#666666" text-anchor="end">← processor faster</text>
 <text x="535.0" y="90.0" fill="#666666" >graphics unit faster →</text>
 <text x="24.0" y="114.5" fill="#191919" >bilateral-filter</text>
-<path d="M525.0 104.0h222.3a4.0 4.0 0 0 1 4.0 4.0v4.0a4.0 4.0 0 0 1 -4.0 4.0h-222.3z" fill="#257de0"/>
-<text x="758.3" y="114.5" fill="#191919" >15x</text>
+<path d="M525.0 104.0h221.9a4.0 4.0 0 0 1 4.0 4.0v4.0a4.0 4.0 0 0 1 -4.0 4.0h-221.9z" fill="#257de0"/>
+<text x="757.9" y="114.5" fill="#191919" >15x</text>
 <text x="24.0" y="138.5" fill="#191919" >motion-blur-linear</text>
-<path d="M525.0 128.0h120.5a4.0 4.0 0 0 1 4.0 4.0v4.0a4.0 4.0 0 0 1 -4.0 4.0h-120.5z" fill="#257de0"/>
-<text x="656.5" y="138.5" fill="#191919" >4.4x</text>
-<text x="24.0" y="162.5" fill="#191919" >edge-laplace</text>
-<path d="M525.0 152.0h30.0a4.0 4.0 0 0 1 4.0 4.0v4.0a4.0 4.0 0 0 1 -4.0 4.0h-30.0z" fill="#257de0"/>
-<text x="566.0" y="162.5" fill="#191919" >1.5x</text>
-<text x="24.0" y="186.5" fill="#191919" >alien-map</text>
-<path d="M525.0 176.0h24.9a4.0 4.0 0 0 1 4.0 4.0v4.0a4.0 4.0 0 0 1 -4.0 4.0h-24.9z" fill="#257de0"/>
-<text x="560.9" y="186.5" fill="#191919" >1.4x</text>
+<path d="M525.0 128.0h116.6a4.0 4.0 0 0 1 4.0 4.0v4.0a4.0 4.0 0 0 1 -4.0 4.0h-116.6z" fill="#257de0"/>
+<text x="652.6" y="138.5" fill="#191919" >4.2x</text>
+<text x="24.0" y="162.5" fill="#191919" >alien-map</text>
+<path d="M525.0 152.0h28.2a4.0 4.0 0 0 1 4.0 4.0v4.0a4.0 4.0 0 0 1 -4.0 4.0h-28.2z" fill="#257de0"/>
+<text x="564.2" y="162.5" fill="#191919" >1.5x</text>
+<text x="24.0" y="186.5" fill="#191919" >edge-laplace</text>
+<path d="M525.0 176.0h27.2a4.0 4.0 0 0 1 4.0 4.0v4.0a4.0 4.0 0 0 1 -4.0 4.0h-27.2z" fill="#257de0"/>
+<text x="563.2" y="186.5" fill="#191919" >1.4x</text>
 <text x="24.0" y="210.5" fill="#191919" >snn-mean</text>
-<path d="M525.0 200.0h18.4a4.0 4.0 0 0 1 4.0 4.0v4.0a4.0 4.0 0 0 1 -4.0 4.0h-18.4z" fill="#257de0"/>
-<text x="554.4" y="210.5" fill="#191919" >1.3x</text>
+<path d="M525.0 200.0h16.0a4.0 4.0 0 0 1 4.0 4.0v4.0a4.0 4.0 0 0 1 -4.0 4.0h-16.0z" fill="#257de0"/>
+<text x="552.0" y="210.5" fill="#191919" >1.3x</text>
 <text x="24.0" y="234.5" fill="#191919" >vignette</text>
-<path d="M525.0 224.0h4.7a4.0 4.0 0 0 1 4.0 4.0v4.0a4.0 4.0 0 0 1 -4.0 4.0h-4.7z" fill="#257de0"/>
-<text x="540.7" y="234.5" fill="#191919" >1.1x</text>
+<path d="M525.0 224.0h3.6a4.0 4.0 0 0 1 4.0 4.0v4.0a4.0 4.0 0 0 1 -4.0 4.0h-3.6z" fill="#a3a3a3"/>
+<text x="539.6" y="234.5" fill="#191919" >1.1x</text>
 <text x="24.0" y="258.5" fill="#191919" >noise-hsv</text>
-<path d="M525.0 248.0h1.9a4.0 4.0 0 0 1 4.0 4.0v4.0a4.0 4.0 0 0 1 -4.0 4.0h-1.9z" fill="#a3a3a3"/>
-<text x="537.9" y="258.5" fill="#191919" >1.1x</text>
+<path d="M525.0 248.0h1.1a4.0 4.0 0 0 1 4.0 4.0v4.0a4.0 4.0 0 0 1 -4.0 4.0h-1.1z" fill="#a3a3a3"/>
+<text x="537.1" y="258.5" fill="#191919" >1.1x</text>
 <text x="24.0" y="282.5" fill="#191919" >color-to-alpha</text>
-<text x="532.3" y="282.5" fill="#191919" >1.0x</text>
+<path d="M525.0 272.0h0.0a1.8 1.8 0 0 1 1.8 1.8v8.4a1.8 1.8 0 0 1 -1.8 1.8h-0.0z" fill="#a3a3a3"/>
+<text x="533.8" y="282.5" fill="#191919" >1.0x</text>
 <text x="24.0" y="306.5" fill="#191919" >box-blur</text>
-<path d="M525.0 296.0h-2.9a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h2.9z" fill="#a3a3a3"/>
-<text x="511.1" y="306.5" fill="#191919" text-anchor="end">1.1x</text>
-<text x="24.0" y="330.5" fill="#191919" >stretch-contrast</text>
-<path d="M525.0 320.0h-7.8a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h7.8z" fill="#d9662b"/>
-<text x="506.2" y="330.5" fill="#191919" text-anchor="end">1.2x</text>
-<text x="24.0" y="354.5" fill="#191919" >pixelize</text>
-<path d="M525.0 344.0h-10.1a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h10.1z" fill="#d9662b"/>
-<text x="503.9" y="354.5" fill="#191919" text-anchor="end">1.2x</text>
+<text x="532.1" y="306.5" fill="#191919" >1.0x</text>
+<text x="24.0" y="330.5" fill="#191919" >pixelize</text>
+<path d="M525.0 320.0h-5.2a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h5.2z" fill="#d9662b"/>
+<text x="508.8" y="330.5" fill="#191919" text-anchor="end">1.1x</text>
+<text x="24.0" y="354.5" fill="#191919" >stretch-contrast</text>
+<path d="M525.0 344.0h-8.2a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h8.2z" fill="#d9662b"/>
+<text x="505.8" y="354.5" fill="#191919" text-anchor="end">1.2x</text>
 <text x="24.0" y="378.5" fill="#191919" >noise-hurl</text>
-<path d="M525.0 368.0h-12.3a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h12.3z" fill="#d9662b"/>
-<text x="501.7" y="378.5" fill="#191919" text-anchor="end">1.2x</text>
-<text x="24.0" y="402.5" fill="#191919" >levels</text>
-<path d="M525.0 392.0h-19.4a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h19.4z" fill="#d9662b"/>
-<text x="494.6" y="402.5" fill="#191919" text-anchor="end">1.3x</text>
-<text x="24.0" y="426.5" fill="#191919" >brightness-contrast</text>
-<path d="M525.0 416.0h-21.7a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h21.7z" fill="#d9662b"/>
-<text x="492.3" y="426.5" fill="#191919" text-anchor="end">1.4x</text>
+<path d="M525.0 368.0h-10.0a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h10.0z" fill="#d9662b"/>
+<text x="504.0" y="378.5" fill="#191919" text-anchor="end">1.2x</text>
+<text x="24.0" y="402.5" fill="#191919" >exposure</text>
+<path d="M525.0 392.0h-19.9a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h19.9z" fill="#d9662b"/>
+<text x="494.1" y="402.5" fill="#191919" text-anchor="end">1.3x</text>
+<text x="24.0" y="426.5" fill="#191919" >levels</text>
+<path d="M525.0 416.0h-21.1a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h21.1z" fill="#d9662b"/>
+<text x="492.9" y="426.5" fill="#191919" text-anchor="end">1.3x</text>
 <text x="24.0" y="450.5" fill="#191919" >hue-chroma</text>
-<path d="M525.0 440.0h-21.7a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h21.7z" fill="#d9662b"/>
-<text x="492.3" y="450.5" fill="#191919" text-anchor="end">1.4x</text>
-<text x="24.0" y="474.5" fill="#191919" >exposure</text>
-<path d="M525.0 464.0h-22.1a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h22.1z" fill="#d9662b"/>
-<text x="491.9" y="474.5" fill="#191919" text-anchor="end">1.4x</text>
-<text x="24.0" y="498.5" fill="#191919" >posterize</text>
-<path d="M525.0 488.0h-23.4a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h23.4z" fill="#d9662b"/>
-<text x="490.6" y="498.5" fill="#191919" text-anchor="end">1.4x</text>
-<text x="24.0" y="522.5" fill="#191919" >shadows-highlights</text>
-<path d="M525.0 512.0h-23.9a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h23.9z" fill="#d9662b"/>
-<text x="490.1" y="522.5" fill="#191919" text-anchor="end">1.4x</text>
-<text x="24.0" y="546.5" fill="#191919" >color-temperature</text>
-<path d="M525.0 536.0h-32.3a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h32.3z" fill="#d9662b"/>
-<text x="481.7" y="546.5" fill="#191919" text-anchor="end">1.5x</text>
-<text x="24.0" y="570.5" fill="#191919" >mono-mixer</text>
-<path d="M525.0 560.0h-33.7a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h33.7z" fill="#d9662b"/>
-<text x="480.3" y="570.5" fill="#191919" text-anchor="end">1.6x</text>
-<text x="24.0" y="594.5" fill="#191919" >video-degradation</text>
-<path d="M525.0 584.0h-34.0a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h34.0z" fill="#d9662b"/>
-<text x="480.0" y="594.5" fill="#191919" text-anchor="end">1.6x</text>
-<text x="24.0" y="618.5" fill="#191919" >invert-linear</text>
-<path d="M525.0 608.0h-37.1a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h37.1z" fill="#d9662b"/>
-<text x="476.9" y="618.5" fill="#191919" text-anchor="end">1.6x</text>
-<text x="24.0" y="642.5" fill="#191919" >value-invert</text>
-<path d="M525.0 632.0h-43.6a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h43.6z" fill="#d9662b"/>
-<text x="470.4" y="642.5" fill="#191919" text-anchor="end">1.8x</text>
-<text x="24.0" y="666.5" fill="#191919" >opacity</text>
-<path d="M525.0 656.0h-43.9a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h43.9z" fill="#d9662b"/>
-<text x="470.1" y="666.5" fill="#191919" text-anchor="end">1.8x</text>
-<text x="24.0" y="690.5" fill="#191919" >texturize-canvas</text>
-<path d="M525.0 680.0h-46.3a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h46.3z" fill="#d9662b"/>
-<text x="467.7" y="690.5" fill="#191919" text-anchor="end">1.8x</text>
-<text x="24.0" y="714.5" fill="#191919" >red-eye-removal</text>
-<path d="M525.0 704.0h-47.1a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h47.1z" fill="#d9662b"/>
-<text x="466.9" y="714.5" fill="#191919" text-anchor="end">1.8x</text>
-<text x="24.0" y="738.5" fill="#191919" >color-exchange</text>
-<path d="M525.0 728.0h-50.6a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h50.6z" fill="#d9662b"/>
-<text x="463.4" y="738.5" fill="#191919" text-anchor="end">1.9x</text>
+<path d="M525.0 440.0h-21.1a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h21.1z" fill="#d9662b"/>
+<text x="492.9" y="450.5" fill="#191919" text-anchor="end">1.3x</text>
+<text x="24.0" y="474.5" fill="#191919" >color-exchange</text>
+<path d="M525.0 464.0h-22.2a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h22.2z" fill="#d9662b"/>
+<text x="491.8" y="474.5" fill="#191919" text-anchor="end">1.4x</text>
+<text x="24.0" y="498.5" fill="#191919" >brightness-contrast</text>
+<path d="M525.0 488.0h-22.3a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h22.3z" fill="#d9662b"/>
+<text x="491.7" y="498.5" fill="#191919" text-anchor="end">1.4x</text>
+<text x="24.0" y="522.5" fill="#191919" >posterize</text>
+<path d="M525.0 512.0h-23.5a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h23.5z" fill="#d9662b"/>
+<text x="490.5" y="522.5" fill="#191919" text-anchor="end">1.4x</text>
+<text x="24.0" y="546.5" fill="#191919" >shadows-highlights</text>
+<path d="M525.0 536.0h-23.6a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h23.6z" fill="#d9662b"/>
+<text x="490.4" y="546.5" fill="#191919" text-anchor="end">1.4x</text>
+<text x="24.0" y="570.5" fill="#191919" >invert-linear</text>
+<path d="M525.0 560.0h-29.2a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h29.2z" fill="#d9662b"/>
+<text x="484.8" y="570.5" fill="#191919" text-anchor="end">1.5x</text>
+<text x="24.0" y="594.5" fill="#191919" >mono-mixer</text>
+<path d="M525.0 584.0h-31.6a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h31.6z" fill="#d9662b"/>
+<text x="482.4" y="594.5" fill="#191919" text-anchor="end">1.5x</text>
+<text x="24.0" y="618.5" fill="#191919" >color-temperature</text>
+<path d="M525.0 608.0h-31.8a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h31.8z" fill="#d9662b"/>
+<text x="482.2" y="618.5" fill="#191919" text-anchor="end">1.5x</text>
+<text x="24.0" y="642.5" fill="#191919" >video-degradation</text>
+<path d="M525.0 632.0h-34.6a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h34.6z" fill="#d9662b"/>
+<text x="479.4" y="642.5" fill="#191919" text-anchor="end">1.6x</text>
+<text x="24.0" y="666.5" fill="#191919" >value-invert</text>
+<path d="M525.0 656.0h-39.6a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h39.6z" fill="#d9662b"/>
+<text x="474.4" y="666.5" fill="#191919" text-anchor="end">1.7x</text>
+<text x="24.0" y="690.5" fill="#191919" >opacity</text>
+<path d="M525.0 680.0h-47.6a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h47.6z" fill="#d9662b"/>
+<text x="466.4" y="690.5" fill="#191919" text-anchor="end">1.8x</text>
+<text x="24.0" y="714.5" fill="#191919" >texturize-canvas</text>
+<path d="M525.0 704.0h-50.3a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h50.3z" fill="#d9662b"/>
+<text x="463.7" y="714.5" fill="#191919" text-anchor="end">1.9x</text>
+<text x="24.0" y="738.5" fill="#191919" >red-eye-removal</text>
+<path d="M525.0 728.0h-50.9a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h50.9z" fill="#d9662b"/>
+<text x="463.1" y="738.5" fill="#191919" text-anchor="end">1.9x</text>
 <text x="24.0" y="762.5" fill="#191919" >threshold</text>
-<path d="M525.0 752.0h-60.6a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h60.6z" fill="#d9662b"/>
-<text x="453.4" y="762.5" fill="#191919" text-anchor="end">2.2x</text>
+<path d="M525.0 752.0h-60.4a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h60.4z" fill="#d9662b"/>
+<text x="453.6" y="762.5" fill="#191919" text-anchor="end">2.2x</text>
 <text x="24.0" y="786.5" fill="#191919" >oilify</text>
-<path d="M525.0 776.0h-103.5a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h103.5z" fill="#d9662b"/>
-<text x="410.5" y="786.5" fill="#191919" text-anchor="end">3.6x</text>
+<path d="M525.0 776.0h-93.6a4.0 4.0 0 0 0 -4.0 4.0v4.0a4.0 4.0 0 0 0 4.0 4.0h93.6z" fill="#d9662b"/>
+<text x="420.4" y="786.5" fill="#191919" text-anchor="end">3.2x</text>
 </svg>

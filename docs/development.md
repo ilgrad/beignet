@@ -52,7 +52,7 @@ program in their name, each of them says what else. With `--speed` they measure 
 
 | Check | What it does |
 |---|---|
-| `utest` | 773 tests of the API and of single features |
+| `utest` | 772 tests of the API and of single features |
 | `kernels-*` | compiles all test kernels for Ivy Bridge, Bay Trail and Haswell, twice, the code must be the same and without a jump to itself |
 | `check-api` | buffers, queues, events, threads, binaries, error codes |
 | `check-images` | 25 formats, 6 image types, all samplers, copies, fills, maps |
