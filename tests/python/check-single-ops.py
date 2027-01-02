@@ -29,4 +29,4 @@ for i,t in enumerate(T):
     getattr(p,f't{i}')(q,(n,),None,o,*B);h=np.empty(n,'u4');cl.enqueue_copy(q,h,o)
     m=np.flatnonzero(h!=w)
     if len(m): bad+=1;j=m[0];print(f'{t}: {len(m)} wrong, a={a[j]:#x} b={b[j]:#x} z={z[j]:#x} gpu {h[j]:#x} right {w[j]:#x}')
-print(len(T),'operations',bad,'bad')
+print(len(T),'operations',bad,'bad'); sys.exit(bad>0)

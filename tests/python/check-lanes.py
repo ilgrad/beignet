@@ -49,6 +49,7 @@ def check(body, name):
     kernel.set_args(numbers, results, np.int32(STEPS), np.float32(3), np.float32(1.5))
     got, wrong = np.empty((ITEMS, 2), "u4"), 0
     for _ in range(4):
+        cl.enqueue_copy(queue, results, np.arange(2 * ITEMS, dtype="u4"))  # a thread that ends too early leaves its numbers there
         cl.enqueue_nd_range_kernel(queue, kernel, (ITEMS,), (16,))
         cl.enqueue_copy(queue, got, results)
         values, counts = np.unique(got, axis=0, return_counts=True)

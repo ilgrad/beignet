@@ -140,4 +140,4 @@ while n < len(given) if files else time.time() < end:
             bad += 1; print("FAILED TO RUN", str(e)[:200], src); break
         if (g != c).any():
             bad += 1; print(f"DIFFERENT in {np.count_nonzero(g != c)} of {4 * N}: {src}"); break
-os.remove(last); os.rmdir(tmp); print(f"{n} random kernels, {bad} bad")
+os.remove(last); os.rmdir(tmp); print(f"{n} random kernels, {bad} bad"); sys.exit(bad > 0)

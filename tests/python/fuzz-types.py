@@ -395,6 +395,6 @@ if __name__ == "__main__":
                 n += 1; s = int(l.split()[0]) + 1
                 if not l.endswith(" ok"): bad += 1; print(l, flush=True)
             if c.returncode: n += 1; bad += 1; print(s, "CRASH", c.returncode, " | ".join(c.stderr.strip().splitlines()[-3:])[:300], flush=True); s += 1
-        print(n, "random kernels,", bad, "bad"); sys.exit()
+        print(n, "random kernels,", bad, "bad"); sys.exit(bad > 0)
     if os.path.exists(last): os.remove(last)
     os.rmdir(tmp)

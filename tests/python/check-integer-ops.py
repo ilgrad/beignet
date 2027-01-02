@@ -15,8 +15,10 @@ T=[("x*y","x=x*y;",x*y),("x*const","x*=2654435761u;",x*U(C)),("x*7","x*=7u;",x*U
 ("mul_hi","x=mul_hi(x,y);",((x.astype(u8)*y)>>np.uint64(32)).astype('u4')),("x<<13","x=x<<13;",x<<U(13)),("x>>17","x=x>>17;",x>>U(17)),("xor","x^=y;",x^y),("x^=x<<13","x^=x<<13;",x^(x<<U(13))),
 ("x+y","x+=y;",x+y),("x/y","x=x/y;",x//y),("x%1000","x%=1000;",x%U(1000)),("mad","x=x*y+7;",x*y+U(7)),("rotate","x=rotate(x,7u);",(x<<U(7))|(x>>U(25))),("ulong mul","x=(uint)(((ulong)x*y)>>17);",((x.astype(u8)*y)>>np.uint64(17)).astype('u4')),
 ("mix x1",M,mix(x,1)),("mix x2",M*2,mix(x,2)),("mix loop 2","for(int k=0;k<2;k++){"+M+"}",mix(x,2)),("mix loop 256","for(int k=0;k<256;k++){"+M+"}",mix(x,256)),("xorshift loop 256","for(int k=0;k<256;k++){x^=x<<13;x^=x>>17;x^=x<<5;}",None),("mul loop 256","for(int k=0;k<256;k++)x*=2654435761u;",x*U(pow(C,256,2**32)))]
+worse=0
 for name,b,w in T:
     if w is None:
         w=x.copy()
         for _ in range(256): w^=w<<U(13); w^=w>>U(17); w^=w<<U(5)
-    r=go(b); bad=np.flatnonzero(r!=w); print(f"{name:18} {'ok' if not len(bad) else f'WRONG {len(bad)}/{n}: got {r[bad[0]]:08x} want {w[bad[0]]:08x}'}")
+    r=go(b); bad=np.flatnonzero(r!=w); worse+=len(bad)>0; print(f"{name:18} {'ok' if not len(bad) else f'WRONG {len(bad)}/{n}: got {r[bad[0]]:08x} want {w[bad[0]]:08x}'}")
+sys.exit(worse>0)
